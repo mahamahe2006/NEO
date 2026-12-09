@@ -66,37 +66,17 @@ class HomeScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: AppConstants.quickActions.length,
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: crossAxisCount,
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
-                        childAspectRatio: crossAxisCount == 4 ? 0.95 : 1.25,
-                      ),
-                      itemBuilder: (BuildContext context, int index) {
-                        final QuickActionItem item =
-                            AppConstants.quickActions[index];
-                        return QuickActionCard(
-                          item: item,
-                          accentColor:
-                              actionAccents[index % actionAccents.length],
-                          onTap: () => controller.startNewChat(
-                            initialDraft: item.promptTemplate,
-                          ),
-                        );
-                      },
-                    ),
+                    _buildQuickActionsGrid(crossAxisCount, actionAccents),
                     const SizedBox(height: 24),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        Text(
-                          'Recent Conversations',
-                          style: textTheme.titleLarge?.copyWith(
-                            color: colorScheme.onSurface,
+                        Expanded(
+                          child: Text(
+                            'Recent Conversations',
+                            style: textTheme.titleLarge?.copyWith(
+                              color: colorScheme.onSurface,
+                            ),
                           ),
                         ),
                         if (controller.conversations.isNotEmpty)
@@ -264,5 +244,54 @@ class HomeScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Widget _buildQuickActionsGrid(
+    int crossAxisCount,
+    List<Color> actionAccents,
+  ) {
+    final List<QuickActionItem> actions = AppConstants.quickActions;
+    final List<Widget> rows = <Widget>[];
+
+    for (int start = 0; start < actions.length; start += crossAxisCount) {
+      final int end = (start + crossAxisCount).clamp(0, actions.length);
+      final List<Widget> rowChildren = <Widget>[];
+
+      for (int i = start; i < start + crossAxisCount; i++) {
+        if (i > start) {
+          rowChildren.add(const SizedBox(width: 12));
+        }
+        if (i < end) {
+          final QuickActionItem item = actions[i];
+          rowChildren.add(
+            Expanded(
+              child: QuickActionCard(
+                item: item,
+                accentColor: actionAccents[i % actionAccents.length],
+                onTap: () => controller.startNewChat(
+                  initialDraft: item.promptTemplate,
+                ),
+              ),
+            ),
+          );
+        } else {
+          rowChildren.add(const Expanded(child: SizedBox.shrink()));
+        }
+      }
+
+      if (rows.isNotEmpty) {
+        rows.add(const SizedBox(height: 12));
+      }
+      rows.add(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rowChildren,
+          ),
+        ),
+      );
+    }
+
+    return Column(children: rows);
   }
 }

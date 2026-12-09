@@ -9,7 +9,7 @@ Flutter Mobile Application (mobile_app/)
         |
         | REST API / HTTPS (JSON)
         v
-Node.js + Express Backend (backend/)
+PHP 8.2+ REST Backend (backend/)
         |
         |------------------------------|
         |                              |
@@ -30,20 +30,17 @@ MySQL Database (database/)      AI Integration Layer (ai/ - Future Phase)
 ### 2.1 Mobile Frontend (`mobile_app/`)
 - Built with **Flutter (Dart)** using **Material 3**.
 - Handles user interface, responsive layouts, local device permissions, and state management.
-- Communicates exclusively with the Node.js backend over REST APIs.
+- Communicates exclusively with the PHP backend over REST APIs.
 - **Security boundary:** Never stores database credentials, backend secrets, or AI provider API keys.
 
 ### 2.2 Backend API (`backend/`)
-- Built with **Node.js** and **Express.js**.
-- Organized into modular layers:
-  - `config/` — Environment and MySQL connection pool configuration.
-  - `routes/` — HTTP route definitions.
-  - `controllers/` — Request parsing and response formatting.
-  - `validators/` — Input validation before business logic runs.
-  - `services/` — Application and future AI orchestration logic.
-  - `repositories/` — Parameterized SQL data access layer.
-  - `middleware/` — Security (`helmet`, `cors`), auth (future phase), and centralized error handling.
-  - `utils/` — Shared helper utilities.
+- Built with **Pure PHP 8.2+** (`public/index.php` front controller + `PDO` MySQL driver).
+- Organized into modular PSR-4 layers under `src/`:
+  - `Config/` — `.env` loader (`Env.php`) and MySQL `PDO` connection setup (`Database.php`).
+  - `Core/` — Request parsing, JSON responses, HTTP exceptions, and routing (`Request.php`, `Response.php`, `HttpException.php`, `Router.php`).
+  - `Routes/` — HTTP route definitions (`api.php`).
+  - `Controllers/` — Request parsing and response formatting (`HealthController.php`).
+  - Future layers (`Validators/`, `Services/`, `Repositories/`, `Middleware/`) can be added under `src/` as features grow.
 
 ### 2.3 Database (`database/`)
 - **MySQL 8.0** using the **InnoDB** engine and `utf8mb4` character encoding.
