@@ -8,36 +8,55 @@ import '../settings/settings_screen.dart';
 import '../voice/voice_screen.dart';
 
 /// Main application shell hosting the five primary Material 3 navigation tabs.
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
     required this.controller,
+    this.autoCheckHealth = true,
   });
 
   final AppStateController controller;
+  final bool autoCheckHealth;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoCheckHealth) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.controller.checkBackendHealth();
+        }
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: controller,
+      listenable: widget.controller,
       builder: (BuildContext context, Widget? child) {
-        final int currentIndex = controller.currentTab.index;
+        final int currentIndex = widget.controller.currentTab.index;
 
         return Scaffold(
           body: IndexedStack(
             index: currentIndex,
             children: <Widget>[
-              HomeScreen(controller: controller),
-              ChatScreen(controller: controller),
-              VoiceScreen(controller: controller),
-              HistoryScreen(controller: controller),
-              SettingsScreen(controller: controller),
+              HomeScreen(controller: widget.controller),
+              ChatScreen(controller: widget.controller),
+              VoiceScreen(controller: widget.controller),
+              HistoryScreen(controller: widget.controller),
+              SettingsScreen(controller: widget.controller),
             ],
           ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: currentIndex,
             onDestinationSelected: (int index) {
-              controller.selectTab(AppTab.values[index]);
+              widget.controller.selectTab(AppTab.values[index]);
             },
             destinations: const <NavigationDestination>[
               NavigationDestination(

@@ -75,3 +75,10 @@ GoogleService-Info.plist
 *credentials*.json
 *serviceAccount*.json
 secrets/
+
+# Python Cache & Large Model Archives
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+ai/**/*.zip

@@ -4,10 +4,18 @@ import 'core/constants/app_constants.dart';
 import 'core/routes/app_routes.dart';
 import 'core/theme/app_theme.dart';
 import 'providers/app_state_provider.dart';
+import 'services/api_service.dart';
 
 /// Root widget configuring Material 3 themes, state controller, and routing.
 class NeoAiApp extends StatefulWidget {
-  const NeoAiApp({super.key});
+  const NeoAiApp({
+    super.key,
+    this.apiService,
+    this.autoCheckHealth = true,
+  });
+
+  final ApiService? apiService;
+  final bool autoCheckHealth;
 
   @override
   State<NeoAiApp> createState() => _NeoAiAppState();
@@ -19,7 +27,7 @@ class _NeoAiAppState extends State<NeoAiApp> {
   @override
   void initState() {
     super.initState();
-    _controller = AppStateController();
+    _controller = AppStateController(apiService: widget.apiService);
   }
 
   @override
@@ -41,7 +49,11 @@ class _NeoAiAppState extends State<NeoAiApp> {
           themeMode: _controller.themeMode,
           initialRoute: AppRoutes.splash,
           onGenerateRoute: (RouteSettings settings) =>
-              AppRoutes.onGenerateRoute(settings, _controller),
+              AppRoutes.onGenerateRoute(
+                settings,
+                _controller,
+                autoCheckHealth: widget.autoCheckHealth,
+              ),
         );
       },
     );

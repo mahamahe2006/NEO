@@ -13,8 +13,9 @@ class AppRoutes {
 
   static Route<dynamic> onGenerateRoute(
     RouteSettings settings,
-    AppStateController controller,
-  ) {
+    AppStateController controller, {
+    bool autoCheckHealth = true,
+  }) {
     switch (settings.name) {
       case shell:
         return PageRouteBuilder<void>(
@@ -27,7 +28,10 @@ class AppRoutes {
           ) {
             return FadeTransition(
               opacity: animation,
-              child: AppShell(controller: controller),
+              child: AppShell(
+                controller: controller,
+                autoCheckHealth: autoCheckHealth,
+              ),
             );
           },
         );

@@ -1,0 +1,10 @@
+{
+    "model": "Qwen/Qwen3-1.7B",
+    "method": "LoRA",
+    "dataset_examples": 35,
+    "epochs": 3,
+    "batch_size": 2,
+    "gradient_accumulation_steps": 4,
+    "learning_rate": 0.0002,
+    "max_length": 512
+}

@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../models/conversation.dart';
 
-/// Chat message bubble supporting user prompts and system status notices,
-/// with Copy and Regenerate action UI.
+/// Chat message bubble supporting user prompts, NEO AI replies, and error notices,
+/// with Copy and Regenerate/Retry actions.
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
@@ -21,13 +21,21 @@ class MessageBubble extends StatelessWidget {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final bool isUser = message.role == MessageRole.user;
+    final bool isAssistant = message.role == MessageRole.assistant;
+    final bool isErrorNotice = message.role == MessageRole.systemNotice;
 
-    final Color bubbleColor = isUser
-        ? colorScheme.primary.withValues(alpha: 0.18)
-        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.45);
-    final Color borderColor = isUser
-        ? colorScheme.primary.withValues(alpha: 0.42)
-        : colorScheme.secondary.withValues(alpha: 0.35);
+    final Color bubbleColor;
+    final Color borderColor;
+    if (isUser) {
+      bubbleColor = colorScheme.primary.withValues(alpha: 0.18);
+      borderColor = colorScheme.primary.withValues(alpha: 0.42);
+    } else if (isAssistant) {
+      bubbleColor = colorScheme.surfaceContainerHighest.withValues(alpha: 0.55);
+      borderColor = colorScheme.primary.withValues(alpha: 0.24);
+    } else {
+      bubbleColor = colorScheme.errorContainer.withValues(alpha: 0.28);
+      borderColor = colorScheme.error.withValues(alpha: 0.4);
+    }
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -56,15 +64,21 @@ class MessageBubble extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     Icon(
-                      Icons.cloud_off_rounded,
+                      isAssistant
+                          ? Icons.auto_awesome_rounded
+                          : Icons.error_outline_rounded,
                       size: 15,
-                      color: colorScheme.secondary,
+                      color: isAssistant
+                          ? colorScheme.primary
+                          : colorScheme.error,
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      'Connection Notice',
+                      isAssistant ? 'NEO AI' : 'Error Notice',
                       style: textTheme.labelMedium?.copyWith(
-                        color: colorScheme.secondary,
+                        color: isAssistant
+                            ? colorScheme.primary
+                            : colorScheme.error,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -91,7 +105,7 @@ class MessageBubble extends StatelessWidget {
                     const SizedBox(width: 8),
                     _BubbleActionButton(
                       icon: Icons.refresh_rounded,
-                      label: 'Regenerate',
+                      label: isErrorNotice ? 'Retry' : 'Regenerate',
                       onTap: onRegenerate!,
                     ),
                   ],

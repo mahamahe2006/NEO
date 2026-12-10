@@ -18,6 +18,7 @@ class QuickActionItem {
 /// Sender role for a local session message.
 enum MessageRole {
   user,
+  assistant,
   systemNotice,
 }
 

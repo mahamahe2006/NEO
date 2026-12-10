@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../core/config/api_config.dart';
 import '../core/constants/app_constants.dart';
 import '../models/conversation.dart';
+import '../models/health_status.dart';
+import '../services/api_service.dart';
 import '../services/connection_status_service.dart';
 
 /// Five primary navigation destinations in NEO AI.
@@ -13,13 +16,17 @@ enum AppTab {
   settings,
 }
 
-/// Lightweight state controller coordinating navigation, local conversations,
-/// voice UI preview state, and user preferences.
+/// Lightweight state controller coordinating navigation, backend health checks,
+/// local conversations, voice UI preview state, and user preferences.
 class AppStateController extends ChangeNotifier {
   AppStateController({
+    ApiService? apiService,
     ConnectionStatusService? connectionService,
-  }) : _connectionService = connectionService ?? const ConnectionStatusService();
+  }) : _apiService = apiService ?? const ApiService(),
+       _connectionService =
+           connectionService ?? const ConnectionStatusService();
 
+  final ApiService _apiService;
   final ConnectionStatusService _connectionService;
 
   AppTab _currentTab = AppTab.home;
@@ -32,6 +39,8 @@ class AppStateController extends ChangeNotifier {
 
   bool _isVoiceListening = false;
   bool _isCheckingBackend = false;
+  String _backendBaseUrl = ApiConfig.baseUrl;
+  HealthCheckResult _healthResult = const HealthCheckResult.initial();
   String _draftPrompt = '';
   String? _activeConversationId;
   final List<Conversation> _conversations = <Conversation>[];
@@ -46,6 +55,14 @@ class AppStateController extends ChangeNotifier {
   bool get saveHistoryEnabled => _saveHistoryEnabled;
   bool get isVoiceListening => _isVoiceListening;
   bool get isCheckingBackend => _isCheckingBackend;
+  String get backendBaseUrl => _backendBaseUrl;
+  HealthCheckResult get healthResult => _healthResult;
+  bool get isRefreshingHealth =>
+      _healthResult.state == BackendHealthState.checking;
+  String get connectionShortLabel =>
+      _connectionService.shortLabelFor(_healthResult);
+  String get connectionDetailMessage =>
+      _connectionService.detailMessageFor(_healthResult, _backendBaseUrl);
   String get draftPrompt => _draftPrompt;
   String? get activeConversationId => _activeConversationId;
 
@@ -70,6 +87,35 @@ class AppStateController extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  Future<void> checkBackendHealth() async {
+    if (_healthResult.state == BackendHealthState.checking) {
+      return;
+    }
+
+    _healthResult = HealthCheckResult(
+      state: BackendHealthState.checking,
+      serverStatus: 'checking...',
+      databaseStatus: 'checking...',
+      message: 'Contacting ${ApiConfig.healthUriFor(_backendBaseUrl)}...',
+      checkedAt: DateTime.now(),
+    );
+    notifyListeners();
+
+    _healthResult = await _apiService.checkHealth(_backendBaseUrl);
+    notifyListeners();
+  }
+
+  Future<bool> updateBackendBaseUrl(String rawUrl) async {
+    final String normalized = ApiConfig.normalizeBaseUrl(rawUrl);
+    if (!ApiConfig.isValidBaseUrl(normalized)) {
+      return false;
+    }
+    _backendBaseUrl = normalized;
+    notifyListeners();
+    await checkBackendHealth();
+    return true;
   }
 
   void selectTab(AppTab tab) {
@@ -105,13 +151,16 @@ class AppStateController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Records the user's message locally and surfaces a clear not-connected notice
-  /// instead of generating a fake AI reply.
+  /// Records the user's message locally and requests a live reply from PHP `POST /api/chat`.
   Future<void> submitUserMessage(String rawText) async {
     final String trimmed = rawText.trim();
-    if (trimmed.isEmpty) {
+    if (trimmed.isEmpty || _isCheckingBackend) {
       return;
     }
+
+    final List<Map<String, String>> history = _buildHistoryPayload(
+      activeConversation?.messages ?? const <ChatMessage>[],
+    );
 
     final DateTime now = DateTime.now();
     final ChatMessage userMessage = ChatMessage(
@@ -138,23 +187,99 @@ class AppStateController extends ChangeNotifier {
     }
 
     _draftPrompt = '';
+    await _requestReplyForConversation(
+      conversationId: _activeConversationId!,
+      prompt: trimmed,
+      history: history,
+    );
+  }
+
+  /// Retries generating an AI response for the most recent user prompt.
+  Future<void> regenerateLastResponse() async {
+    final Conversation? current = activeConversation;
+    if (current == null || _isCheckingBackend) {
+      return;
+    }
+
+    final int lastUserIndex = current.messages.lastIndexWhere(
+      (ChatMessage m) => m.role == MessageRole.user,
+    );
+    if (lastUserIndex == -1) {
+      return;
+    }
+
+    final ChatMessage lastUserMessage = current.messages[lastUserIndex];
+    final List<ChatMessage> trimmedMessages =
+        current.messages.sublist(0, lastUserIndex + 1);
+    final List<Map<String, String>> history = _buildHistoryPayload(
+      current.messages.sublist(0, lastUserIndex),
+    );
+
+    final int convIndex = _conversations.indexWhere(
+      (Conversation c) => c.id == current.id,
+    );
+    if (convIndex != -1) {
+      _conversations[convIndex] = current.copyWith(
+        messages: trimmedMessages,
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    await _requestReplyForConversation(
+      conversationId: current.id,
+      prompt: lastUserMessage.content,
+      history: history,
+    );
+  }
+
+  List<Map<String, String>> _buildHistoryPayload(List<ChatMessage> messages) {
+    final List<Map<String, String>> turns = <Map<String, String>>[];
+    for (final ChatMessage msg in messages) {
+      if (msg.role == MessageRole.user) {
+        turns.add(<String, String>{'role': 'user', 'content': msg.content});
+      } else if (msg.role == MessageRole.assistant) {
+        turns.add(<String, String>{'role': 'assistant', 'content': msg.content});
+      }
+    }
+    if (turns.length > 12) {
+      return turns.sublist(turns.length - 12);
+    }
+    return turns;
+  }
+
+  Future<void> _requestReplyForConversation({
+    required String conversationId,
+    required String prompt,
+    required List<Map<String, String>> history,
+  }) async {
     _isCheckingBackend = true;
     notifyListeners();
 
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-
-    final DateTime noticeTime = DateTime.now();
-    final ChatMessage noticeMessage = ChatMessage(
-      id: 'msg_${noticeTime.microsecondsSinceEpoch}_s',
-      role: MessageRole.systemNotice,
-      content:
-          'Backend not connected. Your message was captured in this local UI session; AI responses will activate once the backend and model engine are connected.',
-      createdAt: noticeTime,
-    );
-
-    if (_activeConversationId != null) {
-      _appendMessage(_activeConversationId!, noticeMessage, noticeTime);
+    ChatMessage responseMessage;
+    try {
+      final String reply = await _apiService.sendChatMessage(
+        message: prompt,
+        history: history,
+        baseUrl: _backendBaseUrl,
+      );
+      final DateTime replyTime = DateTime.now();
+      responseMessage = ChatMessage(
+        id: 'msg_${replyTime.microsecondsSinceEpoch}_a',
+        role: MessageRole.assistant,
+        content: reply,
+        createdAt: replyTime,
+      );
+    } catch (error) {
+      final DateTime noticeTime = DateTime.now();
+      responseMessage = ChatMessage(
+        id: 'msg_${noticeTime.microsecondsSinceEpoch}_s',
+        role: MessageRole.systemNotice,
+        content: error.toString().replaceFirst('Exception: ', ''),
+        createdAt: noticeTime,
+      );
     }
+
+    _appendMessage(conversationId, responseMessage, responseMessage.createdAt);
     _isCheckingBackend = false;
     notifyListeners();
   }

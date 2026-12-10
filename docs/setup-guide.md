@@ -26,24 +26,68 @@ E:\NEO
 
 Directory layout:
 - `mobile_app/` — Flutter mobile project
-- `backend/` — PHP 8.2+ REST backend
-- `database/` — MySQL schema files
-- `ai/` — Prompts, datasets, and evaluation assets
+- `backend/` — PHP 8.2+ REST backend (`public/`, `app/`, `routes/`, `storage/`)
+- `database/` — MySQL schema (`schema.sql`) and `migrations/`
+- `ai/` — Prompts, datasets, models, and evaluation assets
 - `docs/` — Documentation
 
 ---
 
-## 3. Phase 1 Setup Overview
+## 3. Windows Startup & Database Setup
 
-> **Note:** During Phase 1, components are initialized sequentially:
-> 1. Project folders and documentation (`README.md`, `docs/`, `.gitignore`)
-> 2. Flutter application inside `mobile_app/`
-> 3. PHP 8.2+ REST backend inside `backend/` (`php -S 0.0.0.0:5000 -t public`)
-> 4. MySQL database (`neo_ai_db`) from `database/schema.sql`
-> 5. Backend `.env` configuration and `GET /api/health` verification
-> 6. Android Emulator and physical Android phone connectivity verification
+### A. MySQL 8.0 Database Setup
 
-Detailed run commands for the backend, database, and Flutter app will be verified and updated here as each step in Phase 1 is completed.
+1. Ensure your MySQL Server 8.0 Windows service is running.
+2. Create the `neo_ai_db` database and tables using `E:\NEO\database\schema.sql`:
+
+```powershell
+& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p < E:\NEO\database\schema.sql
+```
+
+*(If `mysql` is already on your `PATH`, you can run `mysql -u root -p < E:\NEO\database\schema.sql`.)*
+
+### B. PHP Backend Startup
+
+1. Create `E:\NEO\backend\.env` from `.env.example` and enter your local MySQL credentials:
+
+```powershell
+Copy-Item E:\NEO\backend\.env.example E:\NEO\backend\.env
+```
+
+2. Start PHP's built-in development server from `E:\NEO\backend`:
+
+```powershell
+cd E:\NEO\backend
+php -S 0.0.0.0:5000 -t public
+```
+
+3. Verify in PowerShell or browser:
+   - `http://localhost:5000/` → `{"service":"NEO AI Backend","status":"running"}`
+   - `http://localhost:5000/api/health` → `{"server":"healthy","database":"connected"}`
+
+### C. Flutter Mobile App Startup
+
+**1. Android Emulator (uses default `http://10.0.2.2:5000`):**
+
+```powershell
+cd E:\NEO\mobile_app
+flutter pub get
+flutter run
+```
+
+**2. Physical Android Phone (same Wi-Fi network as your Windows PC):**
+
+1. Find your Windows Wi-Fi IPv4 address with `ipconfig` (for example, `10.143.160.219`).
+2. Start the PHP server bound to all interfaces (`0.0.0.0:5000`):
+   ```powershell
+   cd E:\NEO\backend
+   php -S 0.0.0.0:5000 -t public
+   ```
+3. Launch Flutter pointing to your LAN IPv4 (or update the URL inside **Settings → Backend Server URL**):
+   ```powershell
+   cd E:\NEO\mobile_app
+   flutter run --dart-define=NEO_API_BASE_URL=http://<YOUR_LAN_IPV4>:5000
+   ```
 
 ---
 

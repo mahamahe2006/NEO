@@ -19,7 +19,7 @@ if (PHP_SAPI === 'cli-server') {
 
 $backendRoot = dirname(__DIR__);
 
-// Zero-dependency PSR-4 autoloader for the NeoAi\ namespace under backend/src/.
+// Zero-dependency PSR-4 autoloader for the NeoAi\ namespace under backend/app/.
 spl_autoload_register(static function (string $class) use ($backendRoot): void {
     $prefix = 'NeoAi\\';
     if (!str_starts_with($class, $prefix)) {
@@ -27,7 +27,7 @@ spl_autoload_register(static function (string $class) use ($backendRoot): void {
     }
 
     $relativeClass = substr($class, strlen($prefix));
-    $file = $backendRoot . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR
+    $file = $backendRoot . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR
         . str_replace('\\', DIRECTORY_SEPARATOR, $relativeClass) . '.php';
 
     if (is_file($file)) {
@@ -53,7 +53,7 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'OPTIONS') {
 
 try {
     $router = new Router();
-    $registerRoutes = require $backendRoot . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'Routes' . DIRECTORY_SEPARATOR . 'api.php';
+    $registerRoutes = require $backendRoot . DIRECTORY_SEPARATOR . 'routes' . DIRECTORY_SEPARATOR . 'api.php';
     $registerRoutes($router);
 
     $request = Request::capture();

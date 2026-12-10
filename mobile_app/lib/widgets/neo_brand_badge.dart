@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import '../models/health_status.dart';
 
 /// Glowing gradient emblem representing NEO AI.
 class NeoBrandEmblem extends StatelessWidget {
@@ -52,16 +53,33 @@ class ConnectionStatusPill extends StatelessWidget {
     super.key,
     required this.label,
     this.isConnected = false,
+    this.healthState,
   });
 
   final String label;
   final bool isConnected;
+  final BackendHealthState? healthState;
+
+  Color _resolveTone(ColorScheme colorScheme) {
+    if (healthState != null) {
+      switch (healthState!) {
+        case BackendHealthState.healthy:
+          return const Color(0xFF34D399);
+        case BackendHealthState.degraded:
+        case BackendHealthState.checking:
+          return const Color(0xFFFBBF24);
+        case BackendHealthState.error:
+        case BackendHealthState.unknown:
+          return colorScheme.secondary;
+      }
+    }
+    return isConnected ? const Color(0xFF34D399) : colorScheme.secondary;
+  }
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
-    final Color tone =
-        isConnected ? const Color(0xFF34D399) : colorScheme.secondary;
+    final Color tone = _resolveTone(colorScheme);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

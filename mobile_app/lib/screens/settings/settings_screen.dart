@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/config/api_config.dart';
 import '../../core/constants/app_constants.dart';
+import '../../models/health_status.dart';
 import '../../providers/app_state_provider.dart';
 import '../../widgets/neo_brand_badge.dart';
 
@@ -79,6 +80,96 @@ class SettingsScreen extends StatelessWidget {
 
     if (confirmed == true) {
       controller.clearAllConversations();
+    }
+  }
+
+  Future<void> _showBackendUrlDialog(BuildContext context) async {
+    final TextEditingController urlController = TextEditingController(
+      text: controller.backendBaseUrl,
+    );
+    String? validationError;
+
+    final String? submitted = await showDialog<String>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (
+            BuildContext context,
+            void Function(void Function()) setDialogState,
+          ) {
+            return AlertDialog(
+              title: const Text('Backend Server URL'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  TextField(
+                    controller: urlController,
+                    keyboardType: TextInputType.url,
+                    decoration: InputDecoration(
+                      labelText: 'Base URL',
+                      hintText: 'http://10.0.2.2:5000',
+                      errorText: validationError,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      ActionChip(
+                        label: const Text('Laptop (localhost)'),
+                        onPressed: () {
+                          urlController.text = ApiConfig.localBaseUrl;
+                          setDialogState(() {
+                            validationError = null;
+                          });
+                        },
+                      ),
+                      ActionChip(
+                        label: const Text('Emulator (10.0.2.2)'),
+                        onPressed: () {
+                          urlController.text = ApiConfig.emulatorBaseUrl;
+                          setDialogState(() {
+                            validationError = null;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final String candidate = ApiConfig.normalizeBaseUrl(
+                      urlController.text,
+                    );
+                    if (!ApiConfig.isValidBaseUrl(candidate)) {
+                      setDialogState(() {
+                        validationError =
+                            'Enter a valid http:// or https:// URL';
+                      });
+                      return;
+                    }
+                    Navigator.pop(dialogContext, candidate);
+                  },
+                  child: const Text('Save & Test'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    urlController.dispose();
+
+    if (submitted != null) {
+      await controller.updateBackendBaseUrl(submitted);
     }
   }
 
@@ -250,15 +341,76 @@ class SettingsScreen extends StatelessWidget {
           _SectionLabel(label: 'Connection'),
           const SizedBox(height: 8),
           Card(
-            child: ListTile(
-              leading: const Icon(Icons.dns_outlined),
-              title: const Text('Configured Backend Target'),
-              subtitle: Text(
-                '${ApiConfig.baseUrl} (${controller.connectionService.shortLabel})',
-              ),
-              trailing: ConnectionStatusPill(
-                label: controller.connectionService.shortLabel,
-              ),
+            child: Column(
+              children: <Widget>[
+                ListTile(
+                  leading: const Icon(Icons.dns_outlined),
+                  title: const Text('Backend Server URL'),
+                  subtitle: Text(
+                    '${controller.backendBaseUrl}\n'
+                    'Server: ${controller.healthResult.serverStatus} • '
+                    'DB: ${controller.healthResult.databaseStatus}',
+                  ),
+                  isThreeLine: true,
+                  trailing: ConnectionStatusPill(
+                    label: controller.connectionShortLabel,
+                    healthState: controller.healthResult.state,
+                  ),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _showBackendUrlDialog(context),
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: const Text('Edit URL'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: controller.isRefreshingHealth
+                              ? null
+                              : controller.checkBackendHealth,
+                          icon: controller.isRefreshingHealth
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.refresh_rounded, size: 18),
+                          label: Text(
+                            controller.isRefreshingHealth
+                                ? 'Checking...'
+                                : 'Test Health',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (controller.healthResult.state ==
+                        BackendHealthState.error ||
+                    controller.healthResult.state ==
+                        BackendHealthState.degraded)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        controller.healthResult.message,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ],
@@ -303,7 +455,8 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             ConnectionStatusPill(
-              label: controller.connectionService.shortLabel,
+              label: controller.connectionShortLabel,
+              healthState: controller.healthResult.state,
             ),
           ],
         ),

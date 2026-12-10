@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 class TypingIndicator extends StatefulWidget {
   const TypingIndicator({
     super.key,
-    this.label = 'Checking backend...',
+    this.label = 'NEO AI is thinking...',
   });
 
   final String label;

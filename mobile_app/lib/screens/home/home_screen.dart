@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/conversation.dart';
+import '../../models/health_status.dart';
 import '../../providers/app_state_provider.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/neo_brand_badge.dart';
@@ -56,7 +57,9 @@ class HomeScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
                     _buildHeader(context, colorScheme, textTheme),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
+                    _buildConnectionCard(context, colorScheme, textTheme),
+                    const SizedBox(height: 18),
                     _buildPrimaryActionBanner(colorScheme, textTheme),
                     const SizedBox(height: 24),
                     Text(
@@ -179,9 +182,109 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
         ConnectionStatusPill(
-          label: controller.connectionService.shortLabel,
+          label: controller.connectionShortLabel,
+          healthState: controller.healthResult.state,
         ),
       ],
+    );
+  }
+
+  Widget _buildConnectionCard(
+    BuildContext context,
+    ColorScheme colorScheme,
+    TextTheme textTheme,
+  ) {
+    final HealthCheckResult health = controller.healthResult;
+    final bool checking = health.state == BackendHealthState.checking;
+
+    final Color statusColor;
+    final IconData statusIcon;
+    switch (health.state) {
+      case BackendHealthState.healthy:
+        statusColor = const Color(0xFF34D399);
+        statusIcon = Icons.cloud_done_rounded;
+      case BackendHealthState.degraded:
+        statusColor = const Color(0xFFFBBF24);
+        statusIcon = Icons.warning_amber_rounded;
+      case BackendHealthState.checking:
+        statusColor = colorScheme.primary;
+        statusIcon = Icons.sync_rounded;
+      case BackendHealthState.error:
+      case BackendHealthState.unknown:
+        statusColor = colorScheme.secondary;
+        statusIcon = Icons.cloud_off_rounded;
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: checking
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: statusColor,
+                          ),
+                        )
+                      : Icon(statusIcon, color: statusColor, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'Backend & Database Status',
+                        style: textTheme.labelLarge?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Server: ${health.serverStatus} • DB: ${health.databaseStatus}',
+                        style: textTheme.titleMedium?.copyWith(
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh connection',
+                  onPressed: checking ? null : controller.checkBackendHealth,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Endpoint: ${controller.backendBaseUrl}/api/health',
+              style: textTheme.bodySmall?.copyWith(
+                color: colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              health.message,
+              style: textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

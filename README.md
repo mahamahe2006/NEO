@@ -22,9 +22,9 @@ NEO AI is an All-in-One Personal AI Agent mobile application designed to help in
 
 ```text
 E:\NEO
-├── mobile_app/          # Flutter mobile application (initialized in Step 3)
-├── backend/             # PHP 8.2+ REST API server
-├── database/            # MySQL schema and database scripts (created in Step 5)
+├── mobile_app/          # Flutter mobile application
+├── backend/             # PHP 8.2+ REST API server (public/, app/, routes/, storage/)
+├── database/            # MySQL schema (schema.sql) and migrations/
 ├── ai/                  # Future AI agent assets
 │   ├── prompts/         # System and task prompt templates
 │   ├── datasets/        # Structured evaluation / reference datasets

@@ -64,7 +64,9 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     _textController.clear();
     _lastAppliedDraft = '';
-    await widget.controller.submitUserMessage(text);
+    final Future<void> sendFuture = widget.controller.submitUserMessage(text);
+    _scrollToBottom();
+    await sendFuture;
     _scrollToBottom();
   }
 
@@ -93,13 +95,12 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _handleRegenerate() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Cannot regenerate: AI backend is not connected yet.'),
-        duration: Duration(seconds: 2),
-      ),
-    );
+  Future<void> _handleRegenerate() async {
+    if (widget.controller.isCheckingBackend) {
+      return;
+    }
+    await widget.controller.regenerateLastResponse();
+    _scrollToBottom();
   }
 
   void _showAttachmentSheet() {
@@ -181,7 +182,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       return MessageBubble(
                         message: message,
                         onCopy: () => _copyMessage(message.content),
-                        onRegenerate: message.role == MessageRole.systemNotice
+                        onRegenerate: message.role != MessageRole.user
                             ? _handleRegenerate
                             : null,
                       );
@@ -227,7 +228,8 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           ConnectionStatusPill(
-            label: widget.controller.connectionService.shortLabel,
+            label: widget.controller.connectionShortLabel,
+            healthState: widget.controller.healthResult.state,
           ),
           const SizedBox(width: 6),
           IconButton(
@@ -255,7 +257,7 @@ class _ChatScreenState extends State<ChatScreen> {
               EmptyStateView(
                 icon: Icons.auto_awesome_outlined,
                 title: 'Start a conversation',
-                description: widget.controller.connectionService.detailMessage,
+                description: widget.controller.connectionDetailMessage,
               ),
               const SizedBox(height: 16),
               Wrap(
