@@ -31,6 +31,7 @@ class ChatApiService {
           'message': text,
           'language': 'English (US)',
         },
+        options: Options(receiveTimeout: ApiConfig.chatTimeout),
       );
 
       final dynamic body = response.data;

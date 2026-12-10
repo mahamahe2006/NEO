@@ -10,7 +10,10 @@ class ApiConfig {
     if (_envOverride.isNotEmpty) {
       return _envOverride;
     }
-    return kIsWeb ? 'http://localhost:5000' : 'http://10.0.2.2:5000';
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:5000';
+    }
+    return 'http://localhost:5000';
   }
 
   static const String healthPath = '/api/health';
@@ -20,4 +23,5 @@ class ApiConfig {
   static const String forgotPasswordPath = '/api/auth/forgot-password';
 
   static const Duration requestTimeout = Duration(seconds: 6);
+  static const Duration chatTimeout = Duration(seconds: 65);
 }
