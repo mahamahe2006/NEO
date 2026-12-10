@@ -12,5 +12,6 @@ return static function (Router $router): void {
 
     $router->get('/', [$healthController, 'getRoot']);
     $router->get('/api/health', [$healthController, 'getHealth']);
+    $router->get('/api/topics', [$chatController, 'getTopics']);
     $router->post('/api/chat', [$chatController, 'sendMessage']);
 };

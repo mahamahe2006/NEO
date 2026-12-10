@@ -7,15 +7,51 @@ class QuickActionItem {
     required this.subtitle,
     required this.promptTemplate,
     required this.icon,
+    this.category = 'Top picks',
   });
 
   final String title;
   final String subtitle;
   final String promptTemplate;
   final IconData icon;
+  final String category;
 }
 
-/// Sender role for a local session message.
+/// Interactive button option inside a conversational choice card.
+class ChoiceOption {
+  const ChoiceOption({
+    required this.label,
+    required this.value,
+    this.icon = Icons.auto_awesome_rounded,
+  });
+
+  final String label;
+  final String value;
+  final IconData icon;
+}
+
+/// Interactive preference card embedded in an assistant message.
+class InteractivePromptCard {
+  const InteractivePromptCard({
+    required this.question,
+    required this.options,
+    this.selectedValue,
+  });
+
+  final String question;
+  final List<ChoiceOption> options;
+  final String? selectedValue;
+
+  InteractivePromptCard copyWith({String? selectedValue}) {
+    return InteractivePromptCard(
+      question: question,
+      options: options,
+      selectedValue: selectedValue ?? this.selectedValue,
+    );
+  }
+}
+
+/// Sender role for a session message.
 enum MessageRole {
   user,
   assistant,
@@ -29,12 +65,31 @@ class ChatMessage {
     required this.role,
     required this.content,
     required this.createdAt,
+    this.choiceCard,
+    this.sourceLabel,
   });
 
   final String id;
   final MessageRole role;
   final String content;
   final DateTime createdAt;
+  final InteractivePromptCard? choiceCard;
+  final String? sourceLabel;
+
+  ChatMessage copyWith({
+    String? content,
+    InteractivePromptCard? choiceCard,
+    String? sourceLabel,
+  }) {
+    return ChatMessage(
+      id: id,
+      role: role,
+      content: content ?? this.content,
+      createdAt: createdAt,
+      choiceCard: choiceCard ?? this.choiceCard,
+      sourceLabel: sourceLabel ?? this.sourceLabel,
+    );
+  }
 }
 
 /// Local conversation container created only from real user interaction.

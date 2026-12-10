@@ -8,21 +8,21 @@ import 'package:flutter/foundation.dart';
 ///
 /// For a physical Android phone on the same Wi-Fi network, override at launch:
 /// `flutter run --dart-define=NEO_API_BASE_URL=http://<YOUR_LAN_IP>:5000`
-/// or update the URL in Settings -> Backend Server URL.
+/// or update the URL in Profile -> PHP Backend Endpoint.
 class ApiConfig {
   ApiConfig._();
 
   static const String localBaseUrl = 'http://localhost:5000';
   static const String emulatorBaseUrl = 'http://10.0.2.2:5000';
 
-  static const String _configuredBaseUrl = String.fromEnvironment(
+  static const String _envOverride = String.fromEnvironment(
     'NEO_API_BASE_URL',
     defaultValue: '',
   );
 
   static String get baseUrl {
-    if (_configuredBaseUrl.isNotEmpty) {
-      return _configuredBaseUrl;
+    if (_envOverride.isNotEmpty) {
+      return _envOverride;
     }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return emulatorBaseUrl;
@@ -32,6 +32,7 @@ class ApiConfig {
 
   static const String healthPath = '/api/health';
   static const String chatPath = '/api/chat';
+  static const String topicsPath = '/api/topics';
 
   static const Duration requestTimeout = Duration(seconds: 10);
   static const Duration chatTimeout = Duration(seconds: 65);
@@ -66,4 +67,5 @@ class ApiConfig {
 
   static Uri get healthUri => healthUriFor();
   static Uri get chatUri => chatUriFor();
+  static Uri get topicsUri => Uri.parse('${normalizeBaseUrl(baseUrl)}$topicsPath');
 }

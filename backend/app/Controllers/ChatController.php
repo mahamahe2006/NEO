@@ -9,16 +9,30 @@ use NeoAi\Core\HttpException;
 use NeoAi\Core\Request;
 use NeoAi\Core\Response;
 use NeoAi\Services\AiService;
+use NeoAi\Services\AssistantService;
 use Throwable;
 
 /**
- * Handles AI chat requests and optional MySQL message persistence.
+ * Handles live AI chat (Kaggle Qwen3 + LoRA), optional MySQL persistence,
+ * and curated Explore topics.
  */
 final class ChatController
 {
     public function __construct(
-        private readonly AiService $aiService = new AiService()
+        private readonly AiService $aiService = new AiService(),
+        private readonly AssistantService $assistantService = new AssistantService()
     ) {
+    }
+
+    /**
+     * GET /api/topics
+     * Returns curated topics for the mobile app Explore / Home view.
+     */
+    public function getTopics(Request $request): void
+    {
+        Response::json([
+            'topics' => $this->assistantService->getTopics(),
+        ], 200);
     }
 
     /**
