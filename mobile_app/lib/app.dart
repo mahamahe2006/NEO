@@ -2,21 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/constants/neo_constants.dart';
-import 'core/router/neo_router.dart';
+import 'core/routes/app_routes.dart';
 import 'core/theme/neo_theme.dart';
-import 'shared/providers/neo_providers.dart';
+import 'core/theme/theme_provider.dart';
 
-/// Root NEO application widget configuring Riverpod, GoRouter, and Light/Dark themes.
+/// Root NEO AI application configured dark-first with Obsidian Amber theme and GoRouter.
 class NeoAiApp extends ConsumerWidget {
   const NeoAiApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final router = ref.watch(neoRouterProvider);
+    final router = ref.watch(appRouterProvider);
     final ThemeMode themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp.router(
-      title: NeoConstants.appFullName,
+      title: NeoConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: NeoTheme.lightTheme,
       darkTheme: NeoTheme.darkTheme,

@@ -4,34 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'package:neo_ai/app.dart';
-import 'package:neo_ai/features/voice/voice_screen.dart';
-import 'package:neo_ai/models/health_status.dart';
-import 'package:neo_ai/services/api_service.dart';
-import 'package:neo_ai/shared/providers/neo_providers.dart';
-
-class _FakeApiService extends ApiService {
-  const _FakeApiService();
-
-  @override
-  Future<HealthCheckResult> checkHealth([String? baseUrl]) async {
-    return const HealthCheckResult(
-      state: BackendHealthState.healthy,
-      serverStatus: 'healthy',
-      databaseStatus: 'connected',
-      statusCode: 200,
-      message: 'PHP backend and MySQL database are connected.',
-    );
-  }
-
-  @override
-  Future<String> sendChatMessage({
-    required String message,
-    required List<Map<String, String>> history,
-    String? baseUrl,
-  }) async {
-    return 'Vanakkam! Live reply for: $message';
-  }
-}
+import 'package:neo_ai/features/authentication/presentation/login_screen.dart';
+import 'package:neo_ai/features/authentication/presentation/signup_screen.dart';
+import 'package:neo_ai/features/chat/presentation/chat_screen.dart';
+import 'package:neo_ai/features/splash/presentation/morph_dark_screen.dart';
+import 'package:neo_ai/features/splash/presentation/splash_amber_screen.dart';
+import 'package:neo_ai/features/splash/presentation/welcome_dark_screen.dart';
+import 'package:neo_ai/features/splash/widgets/liquid_orb_cta.dart';
+import 'package:neo_ai/features/voice_assistant/presentation/voice_orb_screen.dart';
 
 void main() {
   setUpAll(() {
@@ -39,88 +19,134 @@ void main() {
   });
 
   testWidgets(
-    'NEO full UI flow: Splash -> Onboarding -> Login -> 5 tabs -> Voice -> Live Chat',
+    'Full Stitch NEO AI flow: Splash Amber -> Morph -> Welcome -> Voice Orb (5 states) -> Sign Up -> Login -> Chat',
     (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: <Override>[
-            apiServiceProvider.overrideWithValue(const _FakeApiService()),
-          ],
-          child: const NeoAiApp(),
-        ),
-      );
+      tester.view.physicalSize = const Size(420, 884);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
-      expect(find.text('NEO'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 1300));
-      await tester.pumpAndSettle();
+      await tester.pumpWidget(const ProviderScope(child: NeoAiApp()));
+      await tester.pump(const Duration(milliseconds: 950));
 
-      expect(find.text('Think, search, and act with NEO'), findsOneWidget);
-      await tester.tap(find.text('Skip'));
-      await tester.pumpAndSettle();
+      Future<void> tapAndWait(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
 
-      expect(find.text('Welcome to NEO'), findsOneWidget);
-      await tester.ensureVisible(find.text('Continue in Local UI Preview'));
-      await tester.tap(find.text('Continue in Local UI Preview'));
-      await tester.pumpAndSettle();
+      // 1. Splash Screen – NEO AI Amber (with 3D emblem reveal, breathe, & orb morph)
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      expect(find.text('NEO AI'), findsOneWidget);
+      expect(find.text('Tap orb to morph'), findsOneWidget);
+      expect(find.byTooltip('Switch to Light Theme'), findsOneWidget);
 
-      expect(find.text('Ask NEO anything'), findsOneWidget);
-      expect(find.text('Connected'), findsOneWidget);
-
-      await tester.tap(find.text('Search'));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Smart Search'), findsOneWidget);
-
-      await tester.tap(find.text('Automations'));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Automation Center'), findsOneWidget);
-      expect(find.text('Google Meet'), findsOneWidget);
-
-      await tester.tap(find.text('History'));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('No conversation history yet'), findsOneWidget);
-
-      await tester.tap(find.text('Profile'));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Profile & Settings'), findsOneWidget);
-
-      await tester.tap(find.text('Home'));
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.tap(find.byTooltip('Voice Assistant'));
+      await tester.ensureVisible(find.byType(LiquidOrbCta));
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump();
+      expect(find.text('Entering workspace...'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.byType(VoiceScreen), findsOneWidget);
-      expect(find.text('Idle — Ready'), findsOneWidget);
+      // 2. Morph Dark
+      expect(find.byType(MorphDarkScreen), findsOneWidget);
+      expect(find.text('Ready to think and create with you'), findsOneWidget);
+      await tester.tap(find.text('Voice'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        find.text('Hands-free natural voice conversations'),
+        findsOneWidget,
+      );
 
-      await tester.ensureVisible(find.text('Processing'));
+      await tapAndWait(find.text('Next →'));
+
+      // 3. Welcome Dark
+      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+      expect(find.text('Private & encrypted workspace'), findsOneWidget);
+      await tapAndWait(find.text('Continue with Google'));
+
+      // 4. Voice Orb (5 states: Idle, Listening, Processing, Speaking, Completed)
+      expect(find.byType(VoiceOrbScreen), findsOneWidget);
+      expect(find.text('Tap to talk'), findsOneWidget);
+
+      await tester.tap(find.text('Listening'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Listening...'), findsOneWidget);
+
       await tester.tap(find.text('Processing'));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Processing speech...'), findsOneWidget);
+      expect(find.text('Processing...'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Speaking'));
       await tester.tap(find.text('Speaking'));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Speaking response...'), findsOneWidget);
+      expect(find.text('Speaking...'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Stop'));
-      await tester.tap(find.text('Stop'));
-      await tester.pumpAndSettle();
-      expect(find.text('Idle — Ready'), findsOneWidget);
+      await tester.tap(find.text('Completed'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Ready'), findsWidgets);
 
-      await tester.tap(find.byTooltip('Back'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Open Conversation'));
-      await tester.tap(find.text('Open Conversation'));
-      await tester.pumpAndSettle();
-      expect(find.text('Start a conversation with NEO'), findsOneWidget);
+      // Completed returns smoothly back to Idle
+      await tester.pump(const Duration(milliseconds: 1700));
+      expect(find.text('Tap to talk'), findsOneWidget);
+
+      // 5. Sign Up Screen + Password Strength + Checklist
+      await tapAndWait(find.text('Sign Up'));
+      expect(find.byType(SignUpScreen), findsOneWidget);
 
       await tester.enterText(
-        find.widgetWithText(TextField, 'Message NEO...'),
-        'Vanakkam NEO',
+        find.widgetWithText(TextField, 'At least 8 characters'),
+        'abc',
+      );
+      await tester.pump();
+      expect(find.text('Weak'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'At least 8 characters'),
+        'NeoStrong1!',
+      );
+      await tester.pump();
+      expect(find.text('Strong'), findsOneWidget);
+
+      // Switch to Login Screen
+      await tapAndWait(find.text('Sign In'));
+
+      // 6. Login Screen + Form Validation + Visibility Toggle + Forgot Password
+      expect(find.byType(LoginScreen), findsOneWidget);
+      await tester.tap(find.text('Sign In'));
+      await tester.pump();
+      expect(
+        find.text('Enter a valid email address (e.g. name@domain.com).'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Password must be at least 6 characters.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Forgot password?'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Reset Password'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      // Back to Voice Orb -> Keyboard -> AI Assistant Chat
+      await tapAndWait(find.byTooltip('Go back'));
+      await tapAndWait(find.byTooltip('Switch to keyboard chat'));
+
+      expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.text('Hi! How may I help you today?'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Type your message...'),
+        'Hello NEO',
       );
       await tester.pump();
       await tester.tap(find.byTooltip('Send message'));
-      await tester.pumpAndSettle();
-      expect(find.text('Vanakkam! Live reply for: Vanakkam NEO'), findsOneWidget);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Hello NEO'), findsOneWidget);
     },
   );
 }

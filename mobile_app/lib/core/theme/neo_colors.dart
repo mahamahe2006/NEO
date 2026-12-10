@@ -1,39 +1,51 @@
 import 'package:flutter/material.dart';
 
-/// Restrained, WCAG-conscious color tokens for NEO across Dark and Light themes.
+/// Exact color tokens from the Stitch "NEO AI — Obsidian Amber" design system.
 class NeoColors {
   NeoColors._();
 
-  // Brand AI Accents (restrained Violet, Blue, Cyan)
-  static const Color violet = Color(0xFF7C5CFF);
-  static const Color blue = Color(0xFF3B82F6);
-  static const Color cyan = Color(0xFF22D3EE);
+  // Core Amber Accents
+  static const Color accentAmber = Color(0xFFF5B041);
+  static const Color accentAmberDeep = Color(0xFFE69A28);
 
-  // Dark surfaces (Deep Navy / Charcoal)
-  static const Color darkBackground = Color(0xFF0B0F19);
-  static const Color darkSurface = Color(0xFF121826);
-  static const Color darkSurfaceElevated = Color(0xFF182032);
-  static const Color darkSurfaceBright = Color(0xFF212B42);
-  static const Color darkBorder = Color(0xFF26314A);
-  static const Color darkTextPrimary = Color(0xFFF8FAFC);
-  static const Color darkTextSecondary = Color(0xFF94A3B8);
+  // Dark Mode (Default)
+  static const Color darkPrimary = Color(0xFFF5B041);
+  static const Color darkOnPrimary = Color(0xFF1C1304);
+  static const Color darkPrimaryContainer = Color(0xFFE69A28);
+  static const Color darkOnPrimaryContainer = Color(0xFF140D02);
+  static const Color darkSecondary = Color(0xFFD8C4A8);
+  static const Color darkOnSecondary = Color(0xFF3B2E1A);
+  static const Color darkSecondaryContainer = Color(0xFF53442F);
+  static const Color darkOnSecondaryContainer = Color(0xFFF5E0C2);
+  static const Color darkBackground = Color(0xFF0E0D10);
+  static const Color darkSurfaceLowest = Color(0xFF0E0D10);
+  static const Color darkSurfaceLow = Color(0xFF161418);
+  static const Color darkSurfaceContainer = Color(0xFF1D1A1F);
+  static const Color darkSurfaceHigh = Color(0xFF262228);
+  static const Color darkSurfaceHighest = Color(0xFF302B33);
+  static const Color darkOnSurface = Color(0xFFF4EFE6);
+  static const Color darkOnSurfaceVariant = Color(0xFFB8B0A4);
+  static const Color darkOutline = Color(0xFF8C8478);
+  static const Color darkOutlineVariant = Color(0xFF322D35);
+  static const Color darkError = Color(0xFFFFB4AB);
+  static const Color darkOnError = Color(0xFF690005);
+  static const Color darkErrorContainer = Color(0xFF93000A);
 
-  // Light surfaces (Clean Neutral)
-  static const Color lightBackground = Color(0xFFF7F9FC);
-  static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightSurfaceElevated = Color(0xFFF0F4FA);
-  static const Color lightSurfaceBright = Color(0xFFE6ECF5);
-  static const Color lightBorder = Color(0xFFDCE3EE);
-  static const Color lightTextPrimary = Color(0xFF0F172A);
-  static const Color lightTextSecondary = Color(0xFF475569);
+  // Semantic feedback
+  static const Color success = Color(0xFF4ADE80);
+  static const Color warning = Color(0xFFFBBF24);
 
-  // Semantic colors
-  static const Color successDark = Color(0xFF34D399);
-  static const Color successLight = Color(0xFF059669);
-  static const Color warningDark = Color(0xFFFBBF24);
-  static const Color warningLight = Color(0xFFD97706);
-  static const Color errorDark = Color(0xFFF87171);
-  static const Color errorLight = Color(0xFFDC2626);
-  static const Color infoDark = Color(0xFF38BDF8);
-  static const Color infoLight = Color(0xFF0284C7);
+  // Light Mode counterpart
+  static const Color lightPrimary = Color(0xFF8F5700);
+  static const Color lightOnPrimary = Color(0xFFFFFFFF);
+  static const Color lightPrimaryContainer = Color(0xFFB36E00);
+  static const Color lightBackground = Color(0xFFFCF9F4);
+  static const Color lightSurfaceLow = Color(0xFFF6F3EE);
+  static const Color lightSurfaceContainer = Color(0xFFF0EDE8);
+  static const Color lightSurfaceHigh = Color(0xFFEAE7E2);
+  static const Color lightOnSurface = Color(0xFF1C1B18);
+  static const Color lightOnSurfaceVariant = Color(0xFF4C463D);
+  static const Color lightOutline = Color(0xFF7D766B);
+  static const Color lightOutlineVariant = Color(0xFFCDC6BA);
+  static const Color lightError = Color(0xFFBA1A1A);
 }

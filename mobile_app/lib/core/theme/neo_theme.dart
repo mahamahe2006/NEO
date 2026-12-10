@@ -1,197 +1,139 @@
 import 'package:flutter/material.dart';
 
 import 'neo_colors.dart';
-import 'neo_spacing.dart';
 import 'neo_typography.dart';
 
-/// Material 3 Light and Dark themes for NEO.
+/// Material 3 Dark-first theme matching "NEO AI — Obsidian Amber".
 class NeoTheme {
   NeoTheme._();
 
   static ThemeData get darkTheme {
-    final ColorScheme colorScheme = ColorScheme(
+    const ColorScheme colorScheme = ColorScheme(
       brightness: Brightness.dark,
-      primary: NeoColors.violet,
-      onPrimary: Colors.white,
-      primaryContainer: NeoColors.violet.withValues(alpha: 0.18),
-      onPrimaryContainer: const Color(0xFFE9E4FF),
-      secondary: NeoColors.blue,
-      onSecondary: Colors.white,
-      secondaryContainer: NeoColors.blue.withValues(alpha: 0.18),
-      onSecondaryContainer: const Color(0xFFDBEAFE),
-      tertiary: NeoColors.cyan,
-      onTertiary: const Color(0xFF042F2E),
-      error: NeoColors.errorDark,
-      onError: const Color(0xFF2B0A0A),
-      surface: NeoColors.darkSurface,
-      onSurface: NeoColors.darkTextPrimary,
-      surfaceContainerHighest: NeoColors.darkSurfaceBright,
-      onSurfaceVariant: NeoColors.darkTextSecondary,
-      outline: NeoColors.darkBorder,
-      outlineVariant: NeoColors.darkBorder,
+      primary: NeoColors.darkPrimary,
+      onPrimary: NeoColors.darkOnPrimary,
+      primaryContainer: NeoColors.darkPrimaryContainer,
+      onPrimaryContainer: NeoColors.darkOnPrimaryContainer,
+      secondary: NeoColors.darkSecondary,
+      onSecondary: NeoColors.darkOnSecondary,
+      secondaryContainer: NeoColors.darkSecondaryContainer,
+      onSecondaryContainer: NeoColors.darkOnSecondaryContainer,
+      tertiary: NeoColors.accentAmber,
+      onTertiary: NeoColors.darkOnPrimary,
+      error: NeoColors.darkError,
+      onError: NeoColors.darkOnError,
+      errorContainer: NeoColors.darkErrorContainer,
+      onErrorContainer: Color(0xFFFFDAD6),
+      surface: NeoColors.darkSurfaceContainer,
+      onSurface: NeoColors.darkOnSurface,
+      surfaceContainerLow: NeoColors.darkSurfaceLow,
+      surfaceContainerLowest: NeoColors.darkSurfaceLowest,
+      surfaceContainerHigh: NeoColors.darkSurfaceHigh,
+      surfaceContainerHighest: NeoColors.darkSurfaceHighest,
+      onSurfaceVariant: NeoColors.darkOnSurfaceVariant,
+      outline: NeoColors.darkOutline,
+      outlineVariant: NeoColors.darkOutlineVariant,
     );
 
     final TextTheme textTheme = NeoTypography.buildTextTheme(
       brightness: Brightness.dark,
-      primaryColor: NeoColors.darkTextPrimary,
-      secondaryColor: NeoColors.darkTextSecondary,
+      onSurface: NeoColors.darkOnSurface,
+      onSurfaceVariant: NeoColors.darkOnSurfaceVariant,
     );
 
     return _buildTheme(
       colorScheme: colorScheme,
       textTheme: textTheme,
-      scaffoldBackground: NeoColors.darkBackground,
-      cardColor: NeoColors.darkSurfaceElevated,
-      borderColor: NeoColors.darkBorder,
-      inputFill: NeoColors.darkSurface,
-      navBackground: NeoColors.darkSurface,
+      scaffoldBg: NeoColors.darkBackground,
+      inputFill: NeoColors.darkSurfaceContainer,
+      borderColor: NeoColors.darkOutlineVariant,
     );
   }
 
   static ThemeData get lightTheme {
-    final ColorScheme colorScheme = ColorScheme(
+    const ColorScheme colorScheme = ColorScheme(
       brightness: Brightness.light,
-      primary: const Color(0xFF5B3DF5),
-      onPrimary: Colors.white,
-      primaryContainer: const Color(0xFFEDE9FE),
-      onPrimaryContainer: const Color(0xFF2E1065),
-      secondary: const Color(0xFF2563EB),
+      primary: NeoColors.lightPrimary,
+      onPrimary: NeoColors.lightOnPrimary,
+      primaryContainer: NeoColors.lightPrimaryContainer,
+      onPrimaryContainer: Color(0xFF141414),
+      secondary: Color(0xFF6F5B40),
       onSecondary: Colors.white,
-      secondaryContainer: const Color(0xFFDBEAFE),
-      onSecondaryContainer: const Color(0xFF1E3A8A),
-      tertiary: const Color(0xFF0891B2),
-      onTertiary: Colors.white,
-      error: NeoColors.errorLight,
+      error: NeoColors.lightError,
       onError: Colors.white,
-      surface: NeoColors.lightSurface,
-      onSurface: NeoColors.lightTextPrimary,
-      surfaceContainerHighest: NeoColors.lightSurfaceBright,
-      onSurfaceVariant: NeoColors.lightTextSecondary,
-      outline: NeoColors.lightBorder,
-      outlineVariant: NeoColors.lightBorder,
+      surface: NeoColors.lightSurfaceContainer,
+      onSurface: NeoColors.lightOnSurface,
+      surfaceContainerLow: NeoColors.lightSurfaceLow,
+      surfaceContainerLowest: Colors.white,
+      surfaceContainerHigh: NeoColors.lightSurfaceHigh,
+      onSurfaceVariant: NeoColors.lightOnSurfaceVariant,
+      outline: NeoColors.lightOutline,
+      outlineVariant: NeoColors.lightOutlineVariant,
     );
 
     final TextTheme textTheme = NeoTypography.buildTextTheme(
       brightness: Brightness.light,
-      primaryColor: NeoColors.lightTextPrimary,
-      secondaryColor: NeoColors.lightTextSecondary,
+      onSurface: NeoColors.lightOnSurface,
+      onSurfaceVariant: NeoColors.lightOnSurfaceVariant,
     );
 
     return _buildTheme(
       colorScheme: colorScheme,
       textTheme: textTheme,
-      scaffoldBackground: NeoColors.lightBackground,
-      cardColor: NeoColors.lightSurface,
-      borderColor: NeoColors.lightBorder,
-      inputFill: NeoColors.lightSurface,
-      navBackground: NeoColors.lightSurface,
+      scaffoldBg: NeoColors.lightBackground,
+      inputFill: NeoColors.lightSurfaceContainer,
+      borderColor: NeoColors.lightOutlineVariant,
     );
   }
 
   static ThemeData _buildTheme({
     required ColorScheme colorScheme,
     required TextTheme textTheme,
-    required Color scaffoldBackground,
-    required Color cardColor,
-    required Color borderColor,
+    required Color scaffoldBg,
     required Color inputFill,
-    required Color navBackground,
+    required Color borderColor,
   }) {
     return ThemeData(
       useMaterial3: true,
       brightness: colorScheme.brightness,
       colorScheme: colorScheme,
       textTheme: textTheme,
-      scaffoldBackgroundColor: scaffoldBackground,
-      appBarTheme: AppBarTheme(
-        backgroundColor: Colors.transparent,
-        foregroundColor: colorScheme.onSurface,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: false,
-      ),
-      cardTheme: CardThemeData(
-        color: cardColor,
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(NeoSpacing.radiusLg),
-          side: BorderSide(color: borderColor),
-        ),
-      ),
-      dividerTheme: DividerThemeData(
-        color: borderColor,
-        thickness: 1,
-        space: 1,
-      ),
+      scaffoldBackgroundColor: scaffoldBg,
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: inputFill,
-        hintStyle: TextStyle(color: colorScheme.onSurfaceVariant),
+        hintStyle: TextStyle(color: colorScheme.outline),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(NeoSpacing.radiusMd),
-          borderSide: BorderSide(color: borderColor),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: borderColor.withValues(alpha: 0.6)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(NeoSpacing.radiusMd),
-          borderSide: BorderSide(color: borderColor),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: borderColor.withValues(alpha: 0.6)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(NeoSpacing.radiusMd),
-          borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: colorScheme.primary, width: 1.4),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(NeoSpacing.radiusMd),
+          borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide(color: colorScheme.error),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 46),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(NeoSpacing.radiusMd),
-          ),
+          minimumSize: const Size(0, 52),
+          shape: const StadiumBorder(),
           textStyle: textTheme.labelLarge,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 46),
-          side: BorderSide(color: borderColor),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(NeoSpacing.radiusMd),
-          ),
+          minimumSize: const Size(0, 48),
+          side: BorderSide(color: borderColor.withValues(alpha: 0.7)),
+          shape: const StadiumBorder(),
           textStyle: textTheme.labelLarge,
-        ),
-      ),
-      chipTheme: ChipThemeData(
-        backgroundColor: cardColor,
-        selectedColor: colorScheme.primary.withValues(alpha: 0.14),
-        side: BorderSide(color: borderColor),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(NeoSpacing.radiusPill),
-        ),
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: navBackground,
-        indicatorColor: colorScheme.primary.withValues(alpha: 0.14),
-        elevation: 0,
-        height: 68,
-        labelTextStyle: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
-          final bool selected = states.contains(WidgetState.selected);
-          return TextStyle(
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
-          );
-        }),
-      ),
-      dialogTheme: DialogThemeData(
-        backgroundColor: cardColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(NeoSpacing.radiusXl),
-          side: BorderSide(color: borderColor),
         ),
       ),
     );

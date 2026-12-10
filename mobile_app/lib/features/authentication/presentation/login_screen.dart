@@ -1,0 +1,364 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/constants/neo_constants.dart';
+import '../../../core/routes/app_routes.dart';
+import '../../../core/utils/validators.dart';
+import '../../../services/authentication/auth_service.dart';
+import '../../../shared/widgets/neo_brand_pill.dart';
+import '../../../shared/widgets/neo_emblem_view.dart';
+import '../../../shared/widgets/neo_pill_button.dart';
+import '../../../shared/widgets/neo_scaffold_frame.dart';
+import '../../../shared/widgets/neo_text_field.dart';
+import '../widgets/auth_status_banner.dart';
+
+/// Screen 3: Login Screen matching the Stitch NEO AI Obsidian Amber design.
+class LoginScreen extends ConsumerStatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends ConsumerState<LoginScreen> {
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+
+  bool _obscurePassword = true;
+  bool _isLoading = false;
+  String? _emailError;
+  String? _passwordError;
+  String? _statusMessage;
+  bool _statusIsError = false;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _validateEmailLive(String value) {
+    setState(() {
+      _emailError =
+          value.isEmpty ? null : NeoValidators.validateEmail(value);
+    });
+  }
+
+  void _validatePasswordLive(String value) {
+    setState(() {
+      _passwordError =
+          value.isEmpty ? null : NeoValidators.validateLoginPassword(value);
+    });
+  }
+
+  Future<void> _handleSignIn() async {
+    final String? emailErr = NeoValidators.validateEmail(_emailController.text);
+    final String? passErr =
+        NeoValidators.validateLoginPassword(_passwordController.text);
+
+    setState(() {
+      _emailError = emailErr;
+      _passwordError = passErr;
+      _statusMessage = null;
+    });
+
+    if (emailErr != null || passErr != null) {
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    final AuthApiResult result = await ref.read(authServiceProvider).login(
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+        );
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _isLoading = false;
+      _statusMessage = result.message;
+      _statusIsError = !result.success;
+    });
+
+    if (result.success) {
+      context.go(AppRoutes.chat);
+    }
+  }
+
+  Future<void> _showForgotPasswordDialog() async {
+    final TextEditingController resetController =
+        TextEditingController(text: _emailController.text.trim());
+    String? resetError;
+
+    final String? submittedEmail = await showDialog<String>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setDialogState) {
+            return AlertDialog(
+              title: const Text('Reset Password'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Enter your registered email address to request a password reset.',
+                    style: Theme.of(ctx).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: resetController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: InputDecoration(
+                      hintText: 'alex.mercer@studio.ai',
+                      errorText: resetError,
+                    ),
+                  ),
+                ],
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final String? err =
+                        NeoValidators.validateEmail(resetController.text);
+                    if (err != null) {
+                      setDialogState(() => resetError = err);
+                      return;
+                    }
+                    Navigator.pop(dialogContext, resetController.text.trim());
+                  },
+                  child: const Text('Send Reset'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    resetController.dispose();
+
+    if (submittedEmail == null || !mounted) {
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    final AuthApiResult res = await ref
+        .read(authServiceProvider)
+        .forgotPassword(email: submittedEmail);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _isLoading = false;
+      _statusMessage = res.message;
+      _statusIsError = !res.success;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final TextTheme textTheme = Theme.of(context).textTheme;
+    final bool emailValid = NeoValidators.isValidEmail(_emailController.text);
+
+    return NeoScaffoldFrame(
+      padding: const EdgeInsets.symmetric(
+        horizontal: NeoConstants.pageMargin,
+        vertical: NeoConstants.gutterMd,
+      ),
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          return SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      SizedBox(
+                        height: 44,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: <Widget>[
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: NeoCircleIconButton(
+                                icon: Icons.arrow_back_rounded,
+                                tooltip: 'Go back',
+                                onPressed: () => context.go(AppRoutes.voiceOrb),
+                              ),
+                            ),
+                            const NeoBrandPill(),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: NeoConstants.gutterMd),
+                      const Center(
+                        child: NeoEmblemView(size: 92, glowIntensity: 0.25),
+                      ),
+                      const SizedBox(height: NeoConstants.gutterMd),
+                      Text.rich(
+                        TextSpan(
+                          text: 'Welcome back to ',
+                          style: textTheme.headlineMedium,
+                          children: <InlineSpan>[
+                            TextSpan(
+                              text: 'NEO AI',
+                              style: textTheme.headlineMedium?.copyWith(
+                                fontStyle: FontStyle.italic,
+                                fontWeight: FontWeight.w500,
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: NeoConstants.gutterXs),
+                      Text(
+                        'Sign in to continue your chats, voice sessions, and personal assistant.',
+                        textAlign: TextAlign.center,
+                        style: textTheme.bodySmall,
+                      ),
+                      if (_statusMessage != null) ...<Widget>[
+                        const SizedBox(height: NeoConstants.gutterMd),
+                        AuthStatusBanner(
+                          message: _statusMessage!,
+                          isError: _statusIsError,
+                        ),
+                      ],
+                      const SizedBox(height: NeoConstants.gutterMd),
+                      NeoTextField(
+                        label: 'Email address',
+                        hintText: 'alex.mercer@studio.ai',
+                        prefixIcon: Icons.mail_outline_rounded,
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        errorText: _emailError,
+                        showValidBadge: emailValid,
+                        onChanged: _validateEmailLive,
+                      ),
+                      const SizedBox(height: NeoConstants.gutterMd),
+                      NeoTextField(
+                        label: 'Password',
+                        hintText: 'Enter your password',
+                        prefixIcon: Icons.lock_outline_rounded,
+                        controller: _passwordController,
+                        obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.done,
+                        errorText: _passwordError,
+                        onChanged: _validatePasswordLive,
+                        suffixWidget: IconButton(
+                          tooltip: _obscurePassword
+                              ? 'Show password'
+                              : 'Hide password',
+                          onPressed: () {
+                            setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            );
+                          },
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            size: 20,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed:
+                              _isLoading ? null : _showForgotPasswordDialog,
+                          child: Text(
+                            'Forgot password?',
+                            style: textTheme.labelMedium?.copyWith(
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: NeoConstants.gutterXs),
+                      NeoPrimaryPillButton(
+                        label: 'Sign In',
+                        isLoading: _isLoading,
+                        onPressed: _handleSignIn,
+                      ),
+                      const SizedBox(height: NeoConstants.gutterMd),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Divider(
+                              color: colorScheme.outlineVariant
+                                  .withValues(alpha: 0.5),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              'or continue with',
+                              style: textTheme.labelMedium,
+                            ),
+                          ),
+                          Expanded(
+                            child: Divider(
+                              color: colorScheme.outlineVariant
+                                  .withValues(alpha: 0.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: NeoConstants.gutterMd),
+                      NeoSecondaryPillButton(
+                        label: 'Continue with Google',
+                        leadingIcon: const GoogleLogoMark(size: 20),
+                        onPressed: () {
+                          setState(() {
+                            _statusMessage =
+                                'Google OAuth requires the PHP authentication backend endpoint.';
+                            _statusIsError = true;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: NeoConstants.gutterMd),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        Text('New to NEO AI?', style: textTheme.bodySmall),
+                        TextButton(
+                          onPressed: () => context.go(AppRoutes.signup),
+                          child: Text(
+                            'Sign Up',
+                            style: textTheme.labelLarge?.copyWith(
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

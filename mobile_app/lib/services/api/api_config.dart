@@ -1,0 +1,23 @@
+import 'package:flutter/foundation.dart';
+
+/// Backend API configuration for NEO AI (PHP + Python/Qwen2.5 architecture).
+class ApiConfig {
+  ApiConfig._();
+
+  static const String _envOverride = String.fromEnvironment('NEO_API_BASE_URL');
+
+  static String get baseUrl {
+    if (_envOverride.isNotEmpty) {
+      return _envOverride;
+    }
+    return kIsWeb ? 'http://localhost:5000' : 'http://10.0.2.2:5000';
+  }
+
+  static const String healthPath = '/api/health';
+  static const String chatPath = '/api/chat';
+  static const String loginPath = '/api/auth/login';
+  static const String signupPath = '/api/auth/signup';
+  static const String forgotPasswordPath = '/api/auth/forgot-password';
+
+  static const Duration requestTimeout = Duration(seconds: 6);
+}

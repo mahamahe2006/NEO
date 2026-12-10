@@ -1,108 +1,132 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Inter-based typography scale with Tamil-friendly fallbacks.
+/// Typography scale matching the Stitch design system:
+/// Wix Madefor Display for headlines, Instrument Sans for body/inputs/labels,
+/// and Spline Sans Mono for technical metadata.
 class NeoTypography {
   NeoTypography._();
 
-  static const List<String> _fallbacks = <String>[
-    'Noto Sans Tamil',
-    'Latha',
-    'Roboto',
-    'sans-serif',
-  ];
+  static TextStyle displayFont(TextStyle base) {
+    try {
+      return GoogleFonts.wixMadeforDisplay(textStyle: base);
+    } catch (_) {
+      return base;
+    }
+  }
+
+  static TextStyle bodyFont(TextStyle base) {
+    try {
+      return GoogleFonts.instrumentSans(textStyle: base);
+    } catch (_) {
+      return base;
+    }
+  }
+
+  static TextStyle monoFont(TextStyle base) {
+    try {
+      return GoogleFonts.splineSansMono(textStyle: base);
+    } catch (_) {
+      return base;
+    }
+  }
 
   static TextTheme buildTextTheme({
     required Brightness brightness,
-    required Color primaryColor,
-    required Color secondaryColor,
+    required Color onSurface,
+    required Color onSurfaceVariant,
   }) {
     final TextTheme base = brightness == Brightness.dark
         ? Typography.material2021().white
         : Typography.material2021().black;
 
-    TextStyle inter(TextStyle style) {
-      try {
-        return GoogleFonts.inter(textStyle: style).copyWith(
-          fontFamilyFallback: _fallbacks,
-        );
-      } catch (_) {
-        return style.copyWith(fontFamilyFallback: _fallbacks);
-      }
-    }
-
     return base.copyWith(
-      headlineMedium: inter(
+      displaySmall: displayFont(
         TextStyle(
-          fontSize: 28,
+          fontSize: 30,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.6,
-          height: 1.2,
-          color: primaryColor,
-        ),
-      ),
-      headlineSmall: inter(
-        TextStyle(
-          fontSize: 22,
-          fontWeight: FontWeight.w700,
+          height: 36 / 30,
           letterSpacing: -0.4,
-          height: 1.25,
-          color: primaryColor,
+          color: onSurface,
         ),
       ),
-      titleLarge: inter(
+      headlineMedium: displayFont(
         TextStyle(
-          fontSize: 18,
+          fontSize: 26,
           fontWeight: FontWeight.w600,
-          letterSpacing: -0.2,
-          height: 1.3,
-          color: primaryColor,
+          height: 32 / 26,
+          letterSpacing: -0.25,
+          color: onSurface,
         ),
       ),
-      titleMedium: inter(
+      headlineSmall: displayFont(
         TextStyle(
-          fontSize: 15.5,
+          fontSize: 20,
           fontWeight: FontWeight.w600,
-          height: 1.35,
-          color: primaryColor,
+          height: 26 / 20,
+          letterSpacing: -0.15,
+          color: onSurface,
         ),
       ),
-      bodyLarge: inter(
+      titleMedium: bodyFont(
+        TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          height: 22 / 16,
+          letterSpacing: 0,
+          color: onSurface,
+        ),
+      ),
+      bodyLarge: bodyFont(
         TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w400,
-          height: 1.5,
-          color: primaryColor,
+          height: 22 / 15,
+          color: onSurface,
         ),
       ),
-      bodyMedium: inter(
+      bodyMedium: bodyFont(
         TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w400,
-          height: 1.45,
-          color: secondaryColor,
+          height: 20 / 14,
+          color: onSurfaceVariant,
         ),
       ),
-      bodySmall: inter(
+      bodySmall: bodyFont(
         TextStyle(
-          fontSize: 12,
+          fontSize: 13,
           fontWeight: FontWeight.w400,
-          height: 1.4,
-          color: secondaryColor,
+          height: 18 / 13,
+          letterSpacing: 0.1,
+          color: onSurfaceVariant,
         ),
       ),
-      labelLarge: inter(
+      labelLarge: bodyFont(
         TextStyle(
-          fontSize: 13.5,
+          fontSize: 15,
           fontWeight: FontWeight.w600,
-          color: primaryColor,
+          height: 20 / 15,
+          letterSpacing: 0.1,
+          color: onSurface,
         ),
       ),
-      labelMedium: inter(
+      labelMedium: bodyFont(
         TextStyle(
           fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: secondaryColor,
+          fontWeight: FontWeight.w500,
+          height: 16 / 12,
+          letterSpacing: 0.4,
+          color: onSurfaceVariant,
+        ),
+      ),
+      labelSmall: monoFont(
+        TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          height: 16 / 12,
+          letterSpacing: 0.2,
+          color: onSurfaceVariant,
         ),
       ),
     );
