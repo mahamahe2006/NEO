@@ -204,7 +204,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       const SizedBox(height: NeoConstants.gutterMd),
                       const Center(
-                        child: NeoEmblemView(size: 92, glowIntensity: 0.25),
+                        child: NeoEmblemView(size: 76, glowIntensity: 0.25),
                       ),
                       const SizedBox(height: NeoConstants.gutterMd),
                       Text.rich(
@@ -327,7 +327,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         onPressed: () {
                           setState(() {
                             _statusMessage =
-                                'Google OAuth requires the PHP authentication backend endpoint.';
+                                'Google OAuth sign-in is not enabled yet. Please sign in with your Email and Password above.';
                             _statusIsError = true;
                           });
                         },
@@ -335,7 +335,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ],
                   ),
                   Padding(
-                    padding: const EdgeInsets.only(top: NeoConstants.gutterMd),
+                    padding: const EdgeInsets.only(
+                      top: NeoConstants.gutterMd,
+                      bottom: NeoConstants.gutterSm,
+                    ),
                     child: Wrap(
                       alignment: WrapAlignment.center,
                       crossAxisAlignment: WrapCrossAlignment.center,

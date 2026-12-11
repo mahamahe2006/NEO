@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -149,12 +151,29 @@ class AuthService {
   }
 
   String _extractDioError(DioException error, String fallbackTitle) {
-    final dynamic data = error.response?.data;
-    if (data is Map<String, dynamic> && data['error'] is String) {
-      return data['error'] as String;
+    final dynamic rawData = error.response?.data;
+    Map<String, dynamic>? parsed;
+    if (rawData is Map<String, dynamic>) {
+      parsed = rawData;
+    } else if (rawData is String && rawData.trim().isNotEmpty) {
+      try {
+        final dynamic decoded = jsonDecode(rawData);
+        if (decoded is Map<String, dynamic>) {
+          parsed = decoded;
+        }
+      } catch (_) {}
+    }
+
+    if (parsed != null && parsed['error'] is String) {
+      return parsed['error'] as String;
     }
     if (error.response?.statusCode == 404) {
       return '$fallbackTitle on PHP backend (${ApiConfig.baseUrl}).';
+    }
+    if (error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout) {
+      return 'Request to PHP backend (${ApiConfig.baseUrl}) timed out. Please try again.';
     }
     return 'Cannot connect to PHP backend (${ApiConfig.baseUrl}). Please ensure the server is running.';
   }

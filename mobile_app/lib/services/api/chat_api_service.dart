@@ -23,12 +23,16 @@ class ChatApiService {
 
   final DioClient _dioClient;
 
-  Future<ChatApiResponse> sendMessage(String text) async {
+  Future<ChatApiResponse> sendMessage(
+    String text, {
+    List<Map<String, String>> history = const <Map<String, String>>[],
+  }) async {
     try {
       final Response<dynamic> response = await _dioClient.client.post<dynamic>(
         ApiConfig.chatPath,
         data: <String, dynamic>{
           'message': text,
+          'history': history,
           'language': 'English (US)',
         },
         options: Options(receiveTimeout: ApiConfig.chatTimeout),

@@ -55,6 +55,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
 
+    final List<Map<String, String>> history = _messages
+        .where((_ChatEntry entry) => !entry.isNotice && entry.text.trim().isNotEmpty)
+        .skip(_messages.length > 13 ? _messages.length - 13 : 0)
+        .map((_ChatEntry entry) => <String, String>{
+              'role': entry.isUser ? 'user' : 'assistant',
+              'content': entry.text,
+            })
+        .toList();
+
     _inputController.clear();
     setState(() {
       _messages.add(_ChatEntry(text: text, isUser: true));
@@ -62,8 +71,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
     _scrollToBottom();
 
-    final ChatApiResponse reply =
-        await ref.read(chatApiServiceProvider).sendMessage(text);
+    final ChatApiResponse reply = await ref
+        .read(chatApiServiceProvider)
+        .sendMessage(text, history: history);
     if (!mounted) {
       return;
     }
