@@ -35,17 +35,25 @@ class NeoColors {
   static const Color success = Color(0xFF4ADE80);
   static const Color warning = Color(0xFFFBBF24);
 
-  // Light Mode counterpart
-  static const Color lightPrimary = Color(0xFF8F5700);
-  static const Color lightOnPrimary = Color(0xFFFFFFFF);
+  // Light Mode counterpart (Figma "Wabi" tokens from 22:984 Design System)
+  static const Color lightPrimary = Color(0xFFD88A17);
+  static const Color lightOnPrimary = Color(0xFF211503);
   static const Color lightPrimaryContainer = Color(0xFFB36E00);
-  static const Color lightBackground = Color(0xFFFCF9F4);
-  static const Color lightSurfaceLow = Color(0xFFF6F3EE);
-  static const Color lightSurfaceContainer = Color(0xFFF0EDE8);
-  static const Color lightSurfaceHigh = Color(0xFFEAE7E2);
-  static const Color lightOnSurface = Color(0xFF1C1B18);
-  static const Color lightOnSurfaceVariant = Color(0xFF4C463D);
-  static const Color lightOutline = Color(0xFF7D766B);
-  static const Color lightOutlineVariant = Color(0xFFCDC6BA);
-  static const Color lightError = Color(0xFFBA1A1A);
+  static const Color lightAccentText = Color(0xFF995408);
+  static const Color lightBackground = Color(0xFFFAF4EC);
+  static const Color lightBackgroundWarmBottom = Color(0xFFF3E3D3);
+  static const Color lightSurfaceLow = Color(0xFFFFFAF3);
+  static const Color lightSurfaceContainer = Color(0xFFFFFFFF);
+  static const Color lightSurfaceHigh = Color(0xFFF2E7D8);
+  static const Color lightOnSurface = Color(0xFF1E1B18);
+  static const Color lightOnSurfaceVariant = Color(0xFF655D56);
+  static const Color lightOutline = Color(0xFF8C8478);
+  static const Color lightOutlineVariant = Color(0xFFD5C7B6);
+  static const Color lightError = Color(0xFFA12C25);
+
+  /// Accessible amber highlight color for text/icons per active brightness.
+  static Color accentTextFor(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? darkPrimary
+          : lightAccentText;
 }

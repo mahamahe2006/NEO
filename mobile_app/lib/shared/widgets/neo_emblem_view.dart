@@ -19,22 +19,33 @@ class NeoEmblemView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color ringColor = NeoColors.accentTextFor(context);
+    final String assetPath = isDark
+        ? NeoConstants.emblemAssetPath
+        : NeoConstants.emblemLightAssetPath;
+
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: const Color(0xFF141215),
+        color: isDark ? const Color(0xFF141215) : NeoColors.lightSurfaceContainer,
         border: showBorder
             ? Border.all(
-                color: NeoColors.accentAmber.withValues(alpha: 0.6),
-                width: 2,
+                color: isDark
+                    ? NeoColors.accentAmber.withValues(alpha: 0.6)
+                    : NeoColors.lightOutlineVariant,
+                width: isDark ? 2 : 1,
               )
             : null,
         boxShadow: glowIntensity > 0
             ? <BoxShadow>[
                 BoxShadow(
-                  color: NeoColors.accentAmber.withValues(alpha: glowIntensity),
+                  color: (isDark ? NeoColors.accentAmber : NeoColors.lightPrimary)
+                      .withValues(
+                    alpha: isDark ? glowIntensity : glowIntensity * 0.45,
+                  ),
                   blurRadius: size * 0.34,
                   spreadRadius: size * 0.02,
                 ),
@@ -45,12 +56,12 @@ class NeoEmblemView extends StatelessWidget {
       child: Transform.scale(
         scale: 1.16,
         child: Image.asset(
-          NeoConstants.emblemAssetPath,
+          assetPath,
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => Icon(
             Icons.diamond_rounded,
             size: size * 0.45,
-            color: NeoColors.accentAmber,
+            color: ringColor,
           ),
         ),
       ),

@@ -64,7 +64,7 @@ class NeoTheme {
       surface: NeoColors.lightSurfaceContainer,
       onSurface: NeoColors.lightOnSurface,
       surfaceContainerLow: NeoColors.lightSurfaceLow,
-      surfaceContainerLowest: Colors.white,
+      surfaceContainerLowest: NeoColors.lightBackground,
       surfaceContainerHigh: NeoColors.lightSurfaceHigh,
       onSurfaceVariant: NeoColors.lightOnSurfaceVariant,
       outline: NeoColors.lightOutline,

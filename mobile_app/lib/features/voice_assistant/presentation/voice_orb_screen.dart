@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
+import '../../../core/theme/neo_colors.dart';
 import '../../../services/api/permission_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_pill_button.dart';
@@ -25,23 +26,54 @@ class VoiceOrbScreen extends ConsumerStatefulWidget {
 
 class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
   VoiceOrbState _voiceState = VoiceOrbState.idle;
-  Timer? _completedResetTimer;
+  Timer? _autoAdvanceTimer;
 
   @override
   void dispose() {
-    _completedResetTimer?.cancel();
+    _autoAdvanceTimer?.cancel();
     super.dispose();
   }
 
-  void _setVoiceState(VoiceOrbState next) {
-    _completedResetTimer?.cancel();
+  /// Sets the orb state and schedules Figma `AFTER_DELAY` progression
+  /// (`Listening -> Processing -> Speaking -> Completed -> Idle`) when [autoChain]
+  /// is enabled.
+  void _setVoiceState(VoiceOrbState next, {bool autoChain = false}) {
+    _autoAdvanceTimer?.cancel();
     setState(() => _voiceState = next);
 
-    // Completed state shows smooth success animation, then returns cleanly to Idle.
     if (next == VoiceOrbState.completed) {
-      _completedResetTimer = Timer(const Duration(milliseconds: 1600), () {
+      _autoAdvanceTimer = Timer(const Duration(milliseconds: 1600), () {
         if (mounted && _voiceState == VoiceOrbState.completed) {
           setState(() => _voiceState = VoiceOrbState.idle);
+        }
+      });
+      return;
+    }
+
+    if (!autoChain) {
+      return;
+    }
+
+    final (Duration delay, VoiceOrbState? followUp) = switch (next) {
+      VoiceOrbState.listening => (
+          const Duration(milliseconds: 2200),
+          VoiceOrbState.processing,
+        ),
+      VoiceOrbState.processing => (
+          const Duration(milliseconds: 1800),
+          VoiceOrbState.speaking,
+        ),
+      VoiceOrbState.speaking => (
+          const Duration(milliseconds: 2200),
+          VoiceOrbState.completed,
+        ),
+      _ => (Duration.zero, null),
+    };
+
+    if (followUp != null) {
+      _autoAdvanceTimer = Timer(delay, () {
+        if (mounted) {
+          _setVoiceState(followUp, autoChain: true);
         }
       });
     }
@@ -64,21 +96,29 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
           ),
         );
       }
-      _setVoiceState(VoiceOrbState.listening);
+      _setVoiceState(VoiceOrbState.listening, autoChain: true);
       return;
     }
 
     final int nextIndex =
         (_voiceState.index + 1) % VoiceOrbState.values.length;
-    _setVoiceState(VoiceOrbState.values[nextIndex]);
+    final VoiceOrbState next = VoiceOrbState.values[nextIndex];
+    _setVoiceState(
+      next,
+      autoChain: next == VoiceOrbState.listening ||
+          next == VoiceOrbState.processing ||
+          next == VoiceOrbState.speaking,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
+    final Color accentText = NeoColors.accentTextFor(context);
 
     return NeoScaffoldFrame(
+      useWarmLightGradient: true,
       padding: const EdgeInsets.symmetric(
         horizontal: NeoConstants.pageMargin,
         vertical: NeoConstants.gutterMd,
@@ -119,7 +159,12 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
                               ),
                             ),
                             child: InkWell(
-                              onTap: () => _setVoiceState(s),
+                              onTap: () => _setVoiceState(
+                                s,
+                                autoChain: s == VoiceOrbState.listening ||
+                                    s == VoiceOrbState.processing ||
+                                    s == VoiceOrbState.speaking,
+                              ),
                               customBorder: const StadiumBorder(),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -130,7 +175,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
                                   s.label,
                                   style: textTheme.labelMedium?.copyWith(
                                     color: selected
-                                        ? colorScheme.primary
+                                        ? accentText
                                         : colorScheme.onSurfaceVariant,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -163,64 +208,76 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
                           style: textTheme.bodySmall?.copyWith(
                             color: _voiceState == VoiceOrbState.idle
                                 ? colorScheme.onSurfaceVariant
-                                : colorScheme.primary,
+                                : accentText,
                           ),
                         ),
                       ),
                       const SizedBox(height: NeoConstants.gutterLg),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: <Widget>[
-                          NeoCircleIconButton(
-                            icon: Icons.keyboard_rounded,
-                            tooltip: 'Switch to keyboard chat',
-                            onPressed: () => context.push(AppRoutes.chat),
-                          ),
-                          const SizedBox(width: NeoConstants.gutterXl),
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: colorScheme.surface,
-                              border: Border.all(
-                                color: colorScheme.primary.withValues(
-                                  alpha: _voiceState == VoiceOrbState.idle
-                                      ? 0.35
-                                      : 0.85,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            NeoCircleIconButton(
+                              icon: Icons.keyboard_rounded,
+                              tooltip: 'Switch to keyboard chat',
+                              onPressed: () => context.push(AppRoutes.chat),
+                            ),
+                            SizedBox(
+                              width: constraints.maxWidth < 260
+                                  ? NeoConstants.gutterMd
+                                  : NeoConstants.gutterXl,
+                            ),
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: colorScheme.surface,
+                                border: Border.all(
+                                  color: colorScheme.primary.withValues(
+                                    alpha: _voiceState == VoiceOrbState.idle
+                                        ? 0.35
+                                        : 0.85,
+                                  ),
                                 ),
                               ),
-                            ),
-                            child: Material(
-                              color: colorScheme.primary,
-                              shape: const CircleBorder(),
-                              child: InkWell(
-                                onTap: _handleMicTap,
-                                customBorder: const CircleBorder(),
-                                child: Tooltip(
-                                  message: 'Start voice assistant',
-                                  child: SizedBox(
-                                    width: 64,
-                                    height: 64,
-                                    child: Icon(
-                                      _voiceState == VoiceOrbState.listening
-                                          ? Icons.graphic_eq_rounded
-                                          : Icons.mic_rounded,
-                                      size: 28,
-                                      color: colorScheme.onPrimary,
+                              child: Material(
+                                color: colorScheme.primary,
+                                shape: const CircleBorder(),
+                                child: InkWell(
+                                  onTap: _handleMicTap,
+                                  customBorder: const CircleBorder(),
+                                  child: Tooltip(
+                                    message: 'Start voice assistant',
+                                    child: SizedBox(
+                                      width: 64,
+                                      height: 64,
+                                      child: Icon(
+                                        _voiceState == VoiceOrbState.listening
+                                            ? Icons.graphic_eq_rounded
+                                            : Icons.mic_rounded,
+                                        size: 28,
+                                        color: colorScheme.onPrimary,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: NeoConstants.gutterXl),
-                          NeoCircleIconButton(
-                            icon: Icons.history_rounded,
-                            tooltip: 'Voice history',
-                            onPressed: () =>
-                                _setVoiceState(VoiceOrbState.completed),
-                          ),
-                        ],
+                            SizedBox(
+                              width: constraints.maxWidth < 260
+                                  ? NeoConstants.gutterMd
+                                  : NeoConstants.gutterXl,
+                            ),
+                            NeoCircleIconButton(
+                              icon: Icons.history_rounded,
+                              tooltip: 'Voice history',
+                              onPressed: () =>
+                                  _setVoiceState(VoiceOrbState.completed),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: NeoConstants.gutterLg),
                       Row(

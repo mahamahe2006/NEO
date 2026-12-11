@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
+import '../../../core/theme/neo_colors.dart';
 import '../../../core/utils/validators.dart';
 import '../../../services/authentication/auth_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
@@ -166,9 +167,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
+    final Color accentText = NeoColors.accentTextFor(context);
     final bool emailValid = NeoValidators.isValidEmail(_emailController.text);
 
     return NeoScaffoldFrame(
+      useWarmLightGradient: true,
       padding: const EdgeInsets.symmetric(
         horizontal: NeoConstants.pageMargin,
         vertical: NeoConstants.gutterMd,
@@ -204,7 +207,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       const SizedBox(height: NeoConstants.gutterMd),
                       const Center(
-                        child: NeoEmblemView(size: 92, glowIntensity: 0.25),
+                        child: NeoEmblemView(size: 80, glowIntensity: 0.24),
                       ),
                       const SizedBox(height: NeoConstants.gutterMd),
                       Text.rich(
@@ -217,7 +220,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               style: textTheme.headlineMedium?.copyWith(
                                 fontStyle: FontStyle.italic,
                                 fontWeight: FontWeight.w500,
-                                color: colorScheme.primary,
+                                color: accentText,
                               ),
                             ),
                           ],
@@ -226,7 +229,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       const SizedBox(height: NeoConstants.gutterXs),
                       Text(
-                        'Sign in to continue your chats, voice sessions, and personal assistant.',
+                        'Sign in to continue your chats, voice sessions, and smart wallet.',
                         textAlign: TextAlign.center,
                         style: textTheme.bodySmall,
                       ),
@@ -285,7 +288,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           child: Text(
                             'Forgot password?',
                             style: textTheme.labelMedium?.copyWith(
-                              color: colorScheme.primary,
+                              color: accentText,
                             ),
                           ),
                         ),
@@ -293,6 +296,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       const SizedBox(height: NeoConstants.gutterXs),
                       NeoPrimaryPillButton(
                         label: 'Sign In',
+                        height: 56,
                         isLoading: _isLoading,
                         onPressed: _handleSignIn,
                       ),
@@ -346,7 +350,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           child: Text(
                             'Sign Up',
                             style: textTheme.labelLarge?.copyWith(
-                              color: colorScheme.primary,
+                              color: accentText,
                             ),
                           ),
                         ),

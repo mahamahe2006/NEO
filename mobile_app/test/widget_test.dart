@@ -19,7 +19,7 @@ void main() {
   });
 
   testWidgets(
-    'Full Stitch NEO AI flow: Splash Amber -> Morph -> Welcome -> Voice Orb (5 states) -> Sign Up -> Login -> Chat',
+    'Full Figma NEO AI prototype flow (Dark + Wabi Light): Splash -> Morph -> Welcome -> Voice Orb (5 states) -> Sign Up -> Login -> Chat',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(420, 884);
       tester.view.devicePixelRatio = 1.0;
@@ -35,10 +35,15 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
       }
 
-      // 1. Splash Screen – NEO AI Amber (with 3D emblem reveal, breathe, & orb morph)
+      // 1. Splash Screen – NEO AI Amber & Wabi Light theme toggle
       expect(find.byType(SplashAmberScreen), findsOneWidget);
       expect(find.text('NEO AI'), findsOneWidget);
       expect(find.text('Tap orb to morph'), findsOneWidget);
+      expect(find.byTooltip('Switch to Light Theme'), findsOneWidget);
+
+      await tapAndWait(find.byTooltip('Switch to Light Theme'));
+      expect(find.byTooltip('Switch to Dark Theme'), findsOneWidget);
+      await tapAndWait(find.byTooltip('Switch to Dark Theme'));
       expect(find.byTooltip('Switch to Light Theme'), findsOneWidget);
 
       await tester.ensureVisible(find.byType(LiquidOrbCta));
@@ -60,29 +65,28 @@ void main() {
 
       await tapAndWait(find.text('Next →'));
 
-      // 3. Welcome Dark
+      // 3. Welcome Dark -> Try voice demo -> Voice Orb (Figma 22:321)
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       expect(find.text('Private & encrypted workspace'), findsOneWidget);
-      await tapAndWait(find.text('Continue with Google'));
+      expect(find.text('Try voice demo →'), findsOneWidget);
+      await tapAndWait(find.text('Try voice demo →'));
 
-      // 4. Voice Orb (5 states: Idle, Listening, Processing, Speaking, Completed)
+      // 4. Voice Orb (5 states: Idle -> Listening -> Processing -> Speaking -> Completed)
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
       expect(find.text('Tap to talk'), findsOneWidget);
 
+      // Verify Figma AFTER_DELAY auto-advance progression from Listening
       await tester.tap(find.text('Listening'));
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Listening...'), findsOneWidget);
 
-      await tester.tap(find.text('Processing'));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 2250));
       expect(find.text('Processing...'), findsOneWidget);
 
-      await tester.tap(find.text('Speaking'));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 1850));
       expect(find.text('Speaking...'), findsOneWidget);
 
-      await tester.tap(find.text('Completed'));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 2250));
       expect(find.text('Ready'), findsWidgets);
 
       // Completed returns smoothly back to Idle
@@ -136,7 +140,9 @@ void main() {
       await tapAndWait(find.byTooltip('Switch to keyboard chat'));
 
       expect(find.byType(ChatScreen), findsOneWidget);
-      expect(find.text('Hi! How may I help you today?'), findsOneWidget);
+      expect(find.text('Hi Alex! How may I help you today?'), findsOneWidget);
+      expect(find.text('Brew & Co.'), findsOneWidget);
+      expect(find.text('Green Leaf Café'), findsOneWidget);
 
       await tester.enterText(
         find.widgetWithText(TextField, 'Type your message...'),
@@ -147,6 +153,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('Hello NEO'), findsOneWidget);
+
+      // Back to home from Chat header menu -> SplashAmberScreen
+      await tapAndWait(find.byTooltip('Back to home'));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
     },
   );
 }
