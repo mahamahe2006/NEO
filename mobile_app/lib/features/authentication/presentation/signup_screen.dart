@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
+import '../../../core/theme/neo_colors.dart';
 import '../../../core/utils/validators.dart';
 import '../../../services/authentication/auth_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
@@ -113,8 +114,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
+    final Color accentText = NeoColors.accentTextFor(context);
 
     return NeoScaffoldFrame(
+      useWarmLightGradient: true,
       padding: const EdgeInsets.symmetric(
         horizontal: NeoConstants.pageMargin,
         vertical: NeoConstants.gutterMd,
@@ -150,7 +153,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                       ),
                       const SizedBox(height: NeoConstants.gutterSm),
                       const Center(
-                        child: NeoEmblemView(size: 68, glowIntensity: 0.25),
+                        child: NeoEmblemView(size: 68, glowIntensity: 0.24),
                       ),
                       const SizedBox(height: NeoConstants.gutterSm),
                       Text.rich(
@@ -163,7 +166,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                               style: textTheme.headlineMedium?.copyWith(
                                 fontStyle: FontStyle.italic,
                                 fontWeight: FontWeight.w500,
-                                color: colorScheme.primary,
+                                color: accentText,
                               ),
                             ),
                           ],
@@ -172,7 +175,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                       ),
                       const SizedBox(height: NeoConstants.gutterXs),
                       Text(
-                        'Set up your profile to unlock smart chat and voice tools.',
+                        'Set up your profile to unlock smart chat, voice, and wallet tools.',
                         textAlign: TextAlign.center,
                         style: textTheme.bodySmall,
                       ),
@@ -238,6 +241,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                       const SizedBox(height: NeoConstants.gutterMd),
                       NeoPrimaryPillButton(
                         label: 'Create Account',
+                        height: 56,
                         isLoading: _isLoading,
                         onPressed: _handleCreateAccount,
                       ),
@@ -294,7 +298,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                           child: Text(
                             'Sign In',
                             style: textTheme.labelLarge?.copyWith(
-                              color: colorScheme.primary,
+                              color: accentText,
                             ),
                           ),
                         ),

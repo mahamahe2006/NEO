@@ -99,6 +99,8 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final ThemeMode themeMode = ref.watch(themeModeProvider);
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color accentText = NeoColors.accentTextFor(context);
 
     final Animation<double> logoCurve = CurvedAnimation(
       parent: _logo3dController,
@@ -113,6 +115,11 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       opacity: _enteringWorkspace ? 0.85 : 1.0,
       duration: const Duration(milliseconds: 300),
       child: NeoScaffoldFrame(
+        useWarmLightGradient: true,
+        padding: const EdgeInsets.symmetric(
+          horizontal: 20,
+          vertical: 18,
+        ),
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             return SingleChildScrollView(
@@ -154,18 +161,18 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                           const SizedBox(height: NeoConstants.gutterMd),
                           Text.rich(
                             TextSpan(
-                              text: 'Your Personal ',
+                              text: 'Your Personal\n',
                               style: textTheme.displaySmall,
                               children: <InlineSpan>[
                                 TextSpan(
-                                  text: 'Intelligence',
+                                  text: 'Intelligence\n',
                                   style: textTheme.displaySmall?.copyWith(
                                     fontStyle: FontStyle.italic,
                                     fontWeight: FontWeight.w500,
-                                    color: colorScheme.primary,
+                                    color: accentText,
                                   ),
                                 ),
-                                const TextSpan(text: '\nBuilt for Clarity'),
+                                const TextSpan(text: 'Built for Clarity'),
                               ],
                             ),
                             textAlign: TextAlign.center,
@@ -174,7 +181,9 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 280),
                             child: Text(
-                              'Voice, smart chat, and daily decisions in one calm obsidian workspace.',
+                              isDark
+                                  ? 'Voice, smart chat, and daily decisions in one calm obsidian workspace.'
+                                  : 'Voice, smart chat, and daily decisions in one calm workspace.',
                               textAlign: TextAlign.center,
                               style: textTheme.bodyLarge?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
@@ -240,14 +249,16 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                                 Colors.white,
                                 Colors.transparent,
                               ],
-                              stops: <double>[0.0, 0.7, 1.0],
+                              stops: <double>[0.0, 0.52, 0.78],
                             ).createShader(bounds);
                           },
                           blendMode: BlendMode.dstIn,
                           child: Transform.scale(
                             scale: 1.12,
                             child: Image.asset(
-                              NeoConstants.emblemAssetPath,
+                              isDark
+                                  ? NeoConstants.emblemAssetPath
+                                  : NeoConstants.emblemLightAssetPath,
                               fit: BoxFit.cover,
                             ),
                           ),
@@ -268,14 +279,14 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                         );
                       },
                       child: Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.only(bottom: 4),
                         child: Column(
                           children: <Widget>[
                             LiquidOrbCta(
                               size: 124,
                               onTap: _handleOrbTap,
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 8),
                             Text(
                               _enteringWorkspace
                                   ? 'Entering workspace...'
@@ -313,7 +324,9 @@ class _ThemeLightbulbButton extends StatelessWidget {
       color: colorScheme.surface,
       shape: CircleBorder(
         side: BorderSide(
-          color: colorScheme.primary.withValues(alpha: 0.6),
+          color: isDark
+              ? colorScheme.primary.withValues(alpha: 0.6)
+              : colorScheme.outlineVariant,
         ),
       ),
       elevation: 0,
@@ -327,17 +340,19 @@ class _ThemeLightbulbButton extends StatelessWidget {
             height: 40,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              boxShadow: <BoxShadow>[
-                BoxShadow(
-                  color: NeoColors.accentAmber.withValues(alpha: 0.38),
-                  blurRadius: 18,
-                ),
-              ],
+              boxShadow: isDark
+                  ? <BoxShadow>[
+                      BoxShadow(
+                        color: NeoColors.accentAmber.withValues(alpha: 0.38),
+                        blurRadius: 18,
+                      ),
+                    ]
+                  : null,
             ),
             child: Icon(
-              Icons.lightbulb_rounded,
+              isDark ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
               size: 19,
-              color: colorScheme.primary,
+              color: isDark ? colorScheme.primary : colorScheme.onSurface,
             ),
           ),
         ),

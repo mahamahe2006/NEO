@@ -85,17 +85,27 @@ class NeoSecondaryPillButton extends StatelessWidget {
     required this.onPressed,
     this.leadingIcon,
     this.height = 50,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.borderColor,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final Widget? leadingIcon;
   final double height;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
+    final Color effectiveBg = backgroundColor ?? colorScheme.surfaceContainerLow;
+    final Color effectiveFg = foregroundColor ?? colorScheme.onSurface;
+    final Color effectiveBorder =
+        borderColor ?? colorScheme.outlineVariant.withValues(alpha: 0.65);
 
     return SizedBox(
       width: double.infinity,
@@ -103,12 +113,10 @@ class NeoSecondaryPillButton extends StatelessWidget {
       child: OutlinedButton(
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
-          backgroundColor: colorScheme.surfaceContainerLow,
-          foregroundColor: colorScheme.onSurface,
+          backgroundColor: effectiveBg,
+          foregroundColor: effectiveFg,
           padding: const EdgeInsets.symmetric(horizontal: 14),
-          side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.65),
-          ),
+          side: BorderSide(color: effectiveBorder),
           shape: const StadiumBorder(),
         ),
         child: Row(
@@ -126,7 +134,7 @@ class NeoSecondaryPillButton extends StatelessWidget {
                   label,
                   maxLines: 1,
                   style: textTheme.labelLarge?.copyWith(
-                    color: colorScheme.onSurface,
+                    color: effectiveFg,
                   ),
                 ),
               ),

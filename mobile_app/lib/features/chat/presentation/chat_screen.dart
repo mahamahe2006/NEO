@@ -4,24 +4,42 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
+import '../../../core/theme/neo_colors.dart';
 import '../../../services/api/chat_api_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
+
+class _PlaceRecommendation {
+  const _PlaceRecommendation({
+    required this.name,
+    required this.distance,
+    required this.rating,
+    required this.icon,
+  });
+
+  final String name;
+  final String distance;
+  final String rating;
+  final IconData icon;
+}
 
 class _ChatEntry {
   const _ChatEntry({
     required this.text,
     required this.isUser,
     this.isNotice = false,
+    this.places = const <_PlaceRecommendation>[],
   });
 
   final String text;
   final bool isUser;
   final bool isNotice;
+  final List<_PlaceRecommendation> places;
 }
 
-/// Stitch AI Assistant Chat screen wired to the PHP `/api/chat` backend.
+/// Figma AI Assistant Chat screen (`19:1428` Dark & `22:238` Wabi Light)
+/// wired to the PHP `/api/chat` backend.
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
 
@@ -35,7 +53,33 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   final List<_ChatEntry> _messages = <_ChatEntry>[
     const _ChatEntry(
-      text: 'Hi! How may I help you today?',
+      text: 'Hi Alex! How may I help you today?',
+      isUser: false,
+    ),
+    const _ChatEntry(
+      text: 'Find me a 5-star coffee near me.',
+      isUser: true,
+    ),
+    const _ChatEntry(
+      text: 'Sure! Here are some great coffee shops near you.',
+      isUser: false,
+      places: <_PlaceRecommendation>[
+        _PlaceRecommendation(
+          name: 'Brew & Co.',
+          distance: '0.4 km',
+          rating: '4.8',
+          icon: Icons.coffee_rounded,
+        ),
+        _PlaceRecommendation(
+          name: 'Green Leaf Café',
+          distance: '1.2 km',
+          rating: '4.5',
+          icon: Icons.local_cafe_rounded,
+        ),
+      ],
+    ),
+    const _ChatEntry(
+      text: 'What type of coffee do you prefer?\nEspresso, latte, or something else?',
       isUser: false,
     ),
   ];
@@ -49,8 +93,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     super.dispose();
   }
 
-  Future<void> _sendMessage() async {
-    final String text = _inputController.text.trim();
+  Future<void> _sendMessage([String? presetText]) async {
+    final String text = (presetText ?? _inputController.text).trim();
     if (text.isEmpty || _isSending) {
       return;
     }
@@ -64,7 +108,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             })
         .toList();
 
-    _inputController.clear();
+    if (presetText == null) {
+      _inputController.clear();
+    }
     setState(() {
       _messages.add(_ChatEntry(text: text, isUser: true));
       _isSending = true;
@@ -107,8 +153,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
+    final Color accentText = NeoColors.accentTextFor(context);
 
     return NeoScaffoldFrame(
+      useWarmLightGradient: true,
       padding: const EdgeInsets.symmetric(
         horizontal: NeoConstants.pageMargin,
         vertical: NeoConstants.gutterMd,
@@ -121,15 +169,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: <Widget>[
                 NeoCircleIconButton(
-                  icon: Icons.arrow_back_rounded,
-                  tooltip: 'Back to Voice Orb',
-                  onPressed: () => context.go(AppRoutes.voiceOrb),
+                  icon: Icons.menu_rounded,
+                  tooltip: 'Back to home',
+                  onPressed: () => context.go(AppRoutes.splashAmber),
                 ),
                 Text(NeoConstants.appName, style: textTheme.titleMedium),
                 NeoCircleIconButton(
                   icon: Icons.graphic_eq_rounded,
                   tooltip: 'Switch to voice mode',
-                  iconColor: colorScheme.primary,
+                  iconColor: accentText,
                   onPressed: () => context.go(AppRoutes.voiceOrb),
                 ),
               ],
@@ -137,7 +185,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ),
           Divider(
             height: 1,
-            color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+            color: colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
           Expanded(
             child: ListView.builder(
@@ -152,20 +200,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     padding: const EdgeInsets.only(top: 6),
                     child: Row(
                       children: <Widget>[
-                        const NeoEmblemView(size: 32, glowIntensity: 0.15),
+                        const NeoEmblemView(
+                          size: 34,
+                          glowIntensity: 0.12,
+                          showBorder: true,
+                        ),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
+                              horizontal: 16,
                               vertical: 10,
                             ),
                             decoration: BoxDecoration(
                               color: colorScheme.surface,
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: const BorderRadius.only(
+                                topLeft: Radius.circular(24),
+                                topRight: Radius.circular(24),
+                                bottomRight: Radius.circular(24),
+                                bottomLeft: Radius.circular(8),
+                              ),
                               border: Border.all(
                                 color: colorScheme.outlineVariant
-                                    .withValues(alpha: 0.4),
+                                    .withValues(alpha: 0.55),
                               ),
                             ),
                             child: Text(
@@ -184,7 +241,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   return Align(
                     alignment: Alignment.centerRight,
                     child: Container(
-                      margin: const EdgeInsets.only(bottom: 12),
+                      margin: const EdgeInsets.only(bottom: 14),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 10,
@@ -193,13 +250,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       decoration: BoxDecoration(
                         color: colorScheme.surfaceContainerHigh,
                         borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(16),
-                          topRight: Radius.circular(16),
-                          bottomLeft: Radius.circular(16),
-                          bottomRight: Radius.circular(4),
+                          topLeft: Radius.circular(24),
+                          topRight: Radius.circular(24),
+                          bottomLeft: Radius.circular(24),
+                          bottomRight: Radius.circular(8),
                         ),
                         border: Border.all(
-                          color: colorScheme.primary.withValues(alpha: 0.35),
+                          color: accentText.withValues(alpha: 0.72),
                         ),
                       ),
                       child: Text(
@@ -213,43 +270,163 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 }
 
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      const NeoEmblemView(size: 32, glowIntensity: 0.15),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: <Widget>[
+                          const NeoEmblemView(
+                            size: 34,
+                            glowIntensity: 0.12,
+                            showBorder: true,
                           ),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surface,
-                            borderRadius: const BorderRadius.only(
-                              topLeft: Radius.circular(16),
-                              topRight: Radius.circular(16),
-                              bottomRight: Radius.circular(16),
-                              bottomLeft: Radius.circular(4),
-                            ),
-                            border: Border.all(
-                              color: entry.isNotice
-                                  ? colorScheme.error.withValues(alpha: 0.4)
-                                  : colorScheme.outlineVariant
-                                      .withValues(alpha: 0.4),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colorScheme.surface,
+                                borderRadius: const BorderRadius.only(
+                                  topLeft: Radius.circular(24),
+                                  topRight: Radius.circular(24),
+                                  bottomRight: Radius.circular(24),
+                                  bottomLeft: Radius.circular(8),
+                                ),
+                                border: Border.all(
+                                  color: entry.isNotice
+                                      ? colorScheme.error
+                                          .withValues(alpha: 0.45)
+                                      : colorScheme.outlineVariant
+                                          .withValues(alpha: 0.55),
+                                ),
+                              ),
+                              child: Text(
+                                entry.text,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: entry.isNotice
+                                      ? colorScheme.error
+                                      : colorScheme.onSurface,
+                                ),
+                              ),
                             ),
                           ),
-                          child: Text(
-                            entry.text,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: entry.isNotice
-                                  ? colorScheme.error
-                                  : colorScheme.onSurface,
-                            ),
+                        ],
+                      ),
+                      if (entry.places.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 10),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 42),
+                          child: Row(
+                            children: entry.places.map((_PlaceRecommendation p) {
+                              final bool isLast = p == entry.places.last;
+                              return Expanded(
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    right: isLast ? 0 : 8,
+                                  ),
+                                  child: InkWell(
+                                    onTap: () => _sendMessage(
+                                      'Tell me about ${p.name}',
+                                    ),
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(9),
+                                      decoration: BoxDecoration(
+                                        color: colorScheme.surfaceContainerLow,
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                          color: colorScheme.outlineVariant
+                                              .withValues(alpha: 0.7),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: <Widget>[
+                                          Container(
+                                            height: 82,
+                                            width: double.infinity,
+                                            decoration: BoxDecoration(
+                                              color: colorScheme
+                                                  .surfaceContainerLowest,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: Center(
+                                              child: Icon(
+                                                p.icon,
+                                                size: 26,
+                                                color: accentText
+                                                    .withValues(alpha: 0.55),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            p.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: textTheme.labelMedium
+                                                ?.copyWith(
+                                              color: colorScheme.onSurface,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: <Widget>[
+                                              Flexible(
+                                                child: Text(
+                                                  p.distance,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: textTheme.labelMedium
+                                                      ?.copyWith(
+                                                    color: colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: <Widget>[
+                                                  Icon(
+                                                    Icons.star_rounded,
+                                                    size: 14,
+                                                    color: colorScheme.primary,
+                                                  ),
+                                                  const SizedBox(width: 2),
+                                                  Text(
+                                                    p.rating,
+                                                    style: textTheme.labelMedium
+                                                        ?.copyWith(
+                                                      color:
+                                                          colorScheme.onSurface,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
                           ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 );
@@ -257,30 +434,35 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
           ),
           Container(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
               color: colorScheme.surface,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
-                color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                color: colorScheme.outlineVariant.withValues(alpha: 0.7),
               ),
             ),
             child: Row(
               children: <Widget>[
-                IconButton(
-                  tooltip: 'Attach file',
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'File uploads activate when backend storage is connected.',
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: IconButton(
+                    tooltip: 'Attach file',
+                    onPressed: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'File uploads activate when backend storage is connected.',
+                          ),
                         ),
-                      ),
-                    );
-                  },
-                  icon: Icon(
-                    Icons.attach_file_rounded,
-                    color: colorScheme.onSurfaceVariant,
+                      );
+                    },
+                    icon: Icon(
+                      Icons.attach_file_rounded,
+                      size: 20,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
                 Expanded(

@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/neo_constants.dart';
 import '../../../core/theme/neo_colors.dart';
-import '../../../shared/widgets/neo_emblem_view.dart';
 
 /// Five animated voice interaction states matching the Stitch Voice Orb design.
 enum VoiceOrbState {
@@ -56,6 +56,8 @@ class _VoiceOrbStageState extends State<VoiceOrbStage>
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color accentColor = isDark ? NeoColors.accentAmber : NeoColors.lightPrimary;
     final bool isCompleted = widget.state == VoiceOrbState.completed;
 
     return GestureDetector(
@@ -74,6 +76,8 @@ class _VoiceOrbStageState extends State<VoiceOrbStage>
                     painter: _VoiceRingsPainter(
                       progress: _controller.value,
                       state: widget.state,
+                      ringColor: accentColor,
+                      secondaryDotColor: colorScheme.onSurface,
                     ),
                   );
                 },
@@ -91,21 +95,55 @@ class _VoiceOrbStageState extends State<VoiceOrbStage>
                   VoiceOrbState.completed => 1.04,
                 };
                 final double glow = switch (widget.state) {
-                  VoiceOrbState.idle => 0.24,
-                  VoiceOrbState.listening => 0.42,
-                  VoiceOrbState.processing => 0.34,
-                  VoiceOrbState.speaking => 0.46,
-                  VoiceOrbState.completed => 0.38,
+                  VoiceOrbState.idle => 0.18,
+                  VoiceOrbState.listening => 0.36,
+                  VoiceOrbState.processing => 0.28,
+                  VoiceOrbState.speaking => 0.40,
+                  VoiceOrbState.completed => 0.32,
                 };
 
                 return Transform.scale(
                   scale: scale,
-                  child: NeoEmblemView(
-                    size: 168,
-                    glowIntensity: glow,
+                  child: Container(
+                    width: 204,
+                    height: 204,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: isDark
+                          ? <BoxShadow>[
+                              BoxShadow(
+                                color: accentColor.withValues(alpha: glow),
+                                blurRadius: 42,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: child,
                   ),
                 );
               },
+              child: ShaderMask(
+                shaderCallback: (Rect bounds) {
+                  return const RadialGradient(
+                    colors: <Color>[
+                      Colors.white,
+                      Colors.white,
+                      Colors.transparent,
+                    ],
+                    stops: <double>[0.0, 0.54, 0.80],
+                  ).createShader(bounds);
+                },
+                blendMode: BlendMode.dstIn,
+                child: Transform.scale(
+                  scale: 1.1,
+                  child: Image.asset(
+                    isDark
+                        ? NeoConstants.emblemAssetPath
+                        : NeoConstants.emblemLightAssetPath,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
             ),
             Positioned(
               bottom: 10,
@@ -161,10 +199,14 @@ class _VoiceRingsPainter extends CustomPainter {
   _VoiceRingsPainter({
     required this.progress,
     required this.state,
+    required this.ringColor,
+    required this.secondaryDotColor,
   });
 
   final double progress;
   final VoiceOrbState state;
+  final Color ringColor;
+  final Color secondaryDotColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -172,36 +214,40 @@ class _VoiceRingsPainter extends CustomPainter {
     final double maxR = size.shortestSide * 0.48;
     final double t = progress * 2 * math.pi;
 
-    // Subtle ambient amber particles across active states
-    final List<(Offset, double)> particles = <(Offset, double)>[
-      (Offset(size.width * 0.16, size.height * 0.14), 2.5),
-      (Offset(size.width * 0.86, size.height * 0.78), 2.5),
-      (Offset(size.width * 0.84, size.height * 0.22), 1.8),
+    // Subtle ambient orbital dots matching Figma Voice Orb (19:142)
+    final List<(Offset, double, Color)> particles = <(Offset, double, Color)>[
+      (Offset(size.width * 0.17, size.height * 0.14), 3.0, ringColor),
+      (Offset(size.width * 0.85, size.height * 0.82), 3.0, ringColor),
+      (
+        Offset(size.width * 0.85, size.height * 0.20),
+        2.0,
+        secondaryDotColor.withValues(alpha: 0.75),
+      ),
     ];
     for (int i = 0; i < particles.length; i++) {
-      final (Offset basePos, double r) = particles[i];
-      final double driftY = math.sin(t + (i * 1.4)) * 5.0;
-      final double alpha = state == VoiceOrbState.idle ? 0.35 : 0.78;
+      final (Offset basePos, double r, Color c) = particles[i];
+      final double driftY = math.sin(t + (i * 1.4)) * 4.5;
+      final double alpha = state == VoiceOrbState.idle ? 0.85 : 1.0;
       canvas.drawCircle(
         Offset(basePos.dx, basePos.dy + driftY),
         r,
-        Paint()..color = NeoColors.accentAmber.withValues(alpha: alpha),
+        Paint()..color = c.withValues(alpha: alpha),
       );
     }
 
-    // Listening: two expanding circular ripple rings
+    // Listening / Speaking: expanding circular ripple rings
     if (state == VoiceOrbState.listening || state == VoiceOrbState.speaking) {
       for (final double phase in <double>[0.0, 0.5]) {
         final double p = (progress + phase) % 1.0;
-        final double radius = (maxR * 0.72) + (p * maxR * 0.28);
-        final double alpha = (1.0 - p) * 0.6;
+        final double radius = (maxR * 0.74) + (p * maxR * 0.26);
+        final double alpha = (1.0 - p) * 0.58;
         canvas.drawCircle(
           center,
           radius,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6
-            ..color = NeoColors.accentAmber.withValues(alpha: alpha),
+            ..strokeWidth = 1.5
+            ..color = ringColor.withValues(alpha: alpha),
         );
       }
     }
@@ -217,8 +263,8 @@ class _VoiceRingsPainter extends CustomPainter {
           transform: GradientRotation(t),
           colors: <Color>[
             Colors.transparent,
-            NeoColors.accentAmber.withValues(alpha: 0.35),
-            NeoColors.accentAmber,
+            ringColor.withValues(alpha: 0.35),
+            ringColor,
           ],
           stops: const <double>[0.0, 0.55, 1.0],
         ).createShader(orbitRect);
@@ -233,13 +279,16 @@ class _VoiceRingsPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.0
-          ..color = NeoColors.accentAmber.withValues(alpha: 0.7),
+          ..color = ringColor.withValues(alpha: 0.72),
       );
     }
   }
 
   @override
   bool shouldRepaint(covariant _VoiceRingsPainter oldDelegate) {
-    return oldDelegate.progress != progress || oldDelegate.state != state;
+    return oldDelegate.progress != progress ||
+        oldDelegate.state != state ||
+        oldDelegate.ringColor != ringColor ||
+        oldDelegate.secondaryDotColor != secondaryDotColor;
   }
 }

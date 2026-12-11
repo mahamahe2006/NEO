@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/neo_constants.dart';
 import '../../../core/theme/neo_colors.dart';
 
 /// Animated smoked-obsidian & warm amber liquid glass orb CTA reproducing
@@ -13,12 +14,14 @@ class LiquidOrbCta extends StatefulWidget {
     this.size = 124,
     this.child,
     this.morphContour = false,
+    this.showRippleRing = true,
   });
 
   final VoidCallback onTap;
   final double size;
   final Widget? child;
   final bool morphContour;
+  final bool showRippleRing;
 
   @override
   State<LiquidOrbCta> createState() => _LiquidOrbCtaState();
@@ -88,26 +91,103 @@ class _LiquidOrbCtaState extends State<LiquidOrbCta>
         duration: const Duration(milliseconds: 140),
         child: SizedBox(
           width: widget.size + 32,
-          height: widget.size + 16,
+          height: widget.morphContour ? widget.size + 16 : widget.size + 4,
           child: AnimatedBuilder(
             animation: Listenable.merge(<Listenable>[domeEase, rippleEase]),
             builder: (BuildContext context, Widget? child) {
-              final double floatY = -6.0 * domeEase.value;
-              final double domeScale = 1.0 + (0.025 * domeEase.value);
-              return CustomPaint(
-                painter: _LiquidSpherePainter(
-                  domeProgress: domeEase.value,
-                  rippleProgress: rippleEase.value,
-                  floatOffsetY: floatY,
-                  domeScale: domeScale,
-                  morphContour: widget.morphContour,
-                ),
-                child: Center(
-                  child: Transform.translate(
+              final double floatY =
+                  widget.morphContour ? 0.0 : -6.0 * domeEase.value;
+              final double domeScale = widget.morphContour
+                  ? 1.0 + (0.04 * domeEase.value)
+                  : 1.0 + (0.025 * domeEase.value);
+              final double morphTilt =
+                  widget.morphContour ? (2 * math.pi / 180) * domeEase.value : 0.0;
+              final double sphereDiameter =
+                  widget.morphContour ? widget.size * 0.84 : widget.size * 0.88;
+
+              final bool isDark =
+                  Theme.of(context).brightness == Brightness.dark;
+              final Color ringColor = NeoColors.accentTextFor(context);
+              final String orbAssetPath = isDark
+                  ? NeoConstants.glassOrbAssetPath
+                  : NeoConstants.glassOrbLightAssetPath;
+
+              return Stack(
+                alignment: Alignment.center,
+                children: <Widget>[
+                  if (widget.showRippleRing)
+                    CustomPaint(
+                      size: Size(
+                        widget.size + 32,
+                        widget.morphContour ? widget.size + 16 : widget.size + 4,
+                      ),
+                      painter: _RippleRingPainter(
+                        rippleProgress: rippleEase.value,
+                        ringColor: ringColor,
+                      ),
+                    ),
+                  Transform.translate(
                     offset: Offset(0, floatY),
-                    child: child,
+                    child: Transform.scale(
+                      scale: domeScale,
+                      child: Transform.rotate(
+                        angle: morphTilt,
+                        child: Container(
+                          width: sphereDiameter,
+                          height: sphereDiameter,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            boxShadow: isDark
+                                ? <BoxShadow>[
+                                    BoxShadow(
+                                      color: NeoColors.accentAmber.withValues(
+                                        alpha: 0.24 + (0.08 * domeEase.value),
+                                      ),
+                                      blurRadius: 24,
+                                    ),
+                                  ]
+                                : <BoxShadow>[
+                                    BoxShadow(
+                                      color: const Color(0xFF995408)
+                                          .withValues(alpha: 0.12),
+                                      blurRadius: 20,
+                                      offset: const Offset(0, 6),
+                                    ),
+                                  ],
+                          ),
+                          child: ShaderMask(
+                            shaderCallback: (Rect bounds) {
+                              return const RadialGradient(
+                                colors: <Color>[
+                                  Colors.white,
+                                  Colors.white,
+                                  Colors.transparent,
+                                ],
+                                stops: <double>[0.0, 0.78, 1.0],
+                              ).createShader(bounds);
+                            },
+                            blendMode: BlendMode.dstIn,
+                            child: ClipOval(
+                              child: Transform.scale(
+                                scale: 1.06,
+                                child: Image.asset(
+                                  orbAssetPath,
+                                  fit: BoxFit.cover,
+                                  filterQuality: FilterQuality.high,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  if (child != null)
+                    Transform.translate(
+                      offset: Offset(0, floatY),
+                      child: child,
+                    ),
+                ],
               );
             },
             child: widget.child,
@@ -118,174 +198,90 @@ class _LiquidOrbCtaState extends State<LiquidOrbCta>
   }
 }
 
-class _LiquidSpherePainter extends CustomPainter {
-  _LiquidSpherePainter({
-    required this.domeProgress,
+class _RippleRingPainter extends CustomPainter {
+  _RippleRingPainter({
     required this.rippleProgress,
-    required this.floatOffsetY,
-    required this.domeScale,
-    required this.morphContour,
+    required this.ringColor,
   });
 
-  final double domeProgress;
   final double rippleProgress;
-  final double floatOffsetY;
-  final double domeScale;
-  final bool morphContour;
+  final Color ringColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Offset baseCenter = Offset(size.width / 2, size.height / 2);
-    final double baseRadius = (size.shortestSide * 0.42) * domeScale;
+    final Offset center = Offset(size.width / 2, size.height / 2);
+    // Matches Stitch `w-40 h-32` with `inset-2 rounded-full` elliptical halo
+    final double baseWidth = size.width - 14;
+    final double baseHeight = size.height - 12;
 
-    // Stitch ringRipple: scale(0.9 -> 1.28), opacity(0.55 -> 0.0)
-    final double rippleRadius =
-        (size.shortestSide * 0.42) * (0.9 + (rippleProgress * 0.38));
-    final double rippleAlpha = (1.0 - rippleProgress).clamp(0.0, 1.0) * 0.52;
-    canvas.drawCircle(
-      baseCenter,
-      rippleRadius,
+    // Subtle resting golden hairline oval around the smoked glass sphere
+    canvas.drawOval(
+      Rect.fromCenter(center: center, width: baseWidth, height: baseHeight),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4
-        ..color = NeoColors.accentAmber.withValues(alpha: rippleAlpha),
+        ..strokeWidth = 1.0
+        ..color = ringColor.withValues(alpha: 0.45),
     );
 
-    final Offset center = Offset(baseCenter.dx, baseCenter.dy + floatOffsetY);
-    final double t = domeProgress * 2 * math.pi;
-
-    // Ambient drop-shadow glow beneath the dome
-    canvas.drawCircle(
-      center,
-      baseRadius * 1.06,
-      Paint()
-        ..color = NeoColors.accentAmber.withValues(alpha: 0.22)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
-    );
-
-    final Path spherePath = Path();
-    if (!morphContour) {
-      spherePath.addOval(Rect.fromCircle(center: center, radius: baseRadius));
-    } else {
-      const int count = 28;
-      final List<Offset> pts = List<Offset>.generate(count, (int i) {
-        final double theta = (i / count) * 2 * math.pi;
-        final double wobble =
-            0.045 * math.sin((theta * 3) + t) + 0.03 * math.cos((theta * 2) - t);
-        final double r = baseRadius * (1 + wobble);
-        return Offset(
-          center.dx + r * math.cos(theta),
-          center.dy + r * math.sin(theta),
-        );
-      });
-      final Offset startMid = Offset(
-        (pts.last.dx + pts.first.dx) / 2,
-        (pts.last.dy + pts.first.dy) / 2,
-      );
-      spherePath.moveTo(startMid.dx, startMid.dy);
-      for (int i = 0; i < count; i++) {
-        final Offset p0 = pts[i];
-        final Offset p1 = pts[(i + 1) % count];
-        spherePath.quadraticBezierTo(
-          p0.dx,
-          p0.dy,
-          (p0.dx + p1.dx) / 2,
-          (p0.dy + p1.dy) / 2,
-        );
-      }
-      spherePath.close();
-    }
-
-    // Feathered smoked obsidian & warm amber inner gradient (`orb-glass-dark`)
-    final Rect bounds = Rect.fromCircle(center: center, radius: baseRadius);
-    final Paint fillPaint = Paint()
-      ..shader = RadialGradient(
-        center: Alignment(0.18 * math.cos(t), -0.24 + 0.14 * math.sin(t)),
-        radius: 1.0,
-        colors: <Color>[
-          NeoColors.accentAmber.withValues(alpha: 0.52),
-          const Color(0xFF4B3014),
-          const Color(0xFF171319),
-          const Color(0xFF0E0D10).withValues(alpha: 0.0),
-        ],
-        stops: const <double>[0.0, 0.34, 0.72, 1.0],
-      ).createShader(bounds);
-    canvas.drawPath(spherePath, fillPaint);
-
-    // Subtle specular glass arc
+    // Stitch ringRipple: scale(0.9 -> 1.28), opacity(0.55 -> 0.0)
+    final double scale = 0.9 + (rippleProgress * 0.36);
+    final double rippleAlpha = (1.0 - rippleProgress).clamp(0.0, 1.0) * 0.55;
     canvas.drawOval(
       Rect.fromCenter(
-        center: Offset(center.dx - baseRadius * 0.22, center.dy - baseRadius * 0.32),
-        width: baseRadius * 0.52,
-        height: baseRadius * 0.2,
+        center: center,
+        width: baseWidth * scale,
+        height: baseHeight * scale,
       ),
-      Paint()..color = Colors.white.withValues(alpha: 0.22),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = ringColor.withValues(alpha: rippleAlpha),
     );
   }
 
   @override
-  bool shouldRepaint(covariant _LiquidSpherePainter oldDelegate) {
-    return oldDelegate.domeProgress != domeProgress ||
-        oldDelegate.rippleProgress != rippleProgress ||
-        oldDelegate.morphContour != morphContour;
-  }
+  bool shouldRepaint(covariant _RippleRingPainter oldDelegate) =>
+      oldDelegate.rippleProgress != rippleProgress ||
+      oldDelegate.ringColor != ringColor;
 }
 
-/// Floating cluster of smoked obsidian and amber glass spheres for Welcome Dark.
+/// Floating 3D translucent glass sphere cluster from Figma Welcome (Dark & Wabi Light).
 class ObsidianOrbCluster extends StatelessWidget {
-  const ObsidianOrbCluster({super.key, this.height = 175});
+  const ObsidianOrbCluster({super.key, this.height = 200});
 
   final double height;
 
   @override
   Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final String assetPath = isDark
+        ? NeoConstants.welcomeClusterDarkAssetPath
+        : NeoConstants.welcomeClusterLightAssetPath;
+
     return SizedBox(
       width: double.infinity,
       height: height,
-      child: CustomPaint(
-        painter: const _ClusterPainter(),
+      child: ShaderMask(
+        shaderCallback: (Rect bounds) {
+          return const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[
+              Colors.white,
+              Colors.white,
+              Colors.transparent,
+            ],
+            stops: <double>[0.0, 0.76, 1.0],
+          ).createShader(bounds);
+        },
+        blendMode: BlendMode.dstIn,
+        child: Image.asset(
+          assetPath,
+          fit: BoxFit.cover,
+          alignment: Alignment.topCenter,
+          filterQuality: FilterQuality.high,
+        ),
       ),
     );
   }
-}
-
-class _ClusterPainter extends CustomPainter {
-  const _ClusterPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final List<({Offset offset, double radius, double amber})> spheres =
-        <({Offset offset, double radius, double amber})>[
-      (offset: Offset(size.width * 0.18, size.height * 0.38), radius: 34, amber: 0.22),
-      (offset: Offset(size.width * 0.82, size.height * 0.35), radius: 38, amber: 0.25),
-      (offset: Offset(size.width * 0.35, size.height * 0.24), radius: 22, amber: 0.35),
-      (offset: Offset(size.width * 0.66, size.height * 0.62), radius: 26, amber: 0.3),
-      (offset: Offset(size.width * 0.50, size.height * 0.46), radius: 56, amber: 0.42),
-    ];
-
-    for (final sphere in spheres) {
-      final Rect rect =
-          Rect.fromCircle(center: sphere.offset, radius: sphere.radius);
-      final Paint fill = Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.32, -0.36),
-          colors: <Color>[
-            NeoColors.accentAmber.withValues(alpha: sphere.amber),
-            const Color(0xFF282129),
-            const Color(0xFF121014),
-          ],
-          stops: const <double>[0.0, 0.55, 1.0],
-        ).createShader(rect);
-      canvas.drawCircle(sphere.offset, sphere.radius, fill);
-
-      final Paint rim = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..color = NeoColors.accentAmber.withValues(alpha: 0.3);
-      canvas.drawCircle(sphere.offset, sphere.radius, rim);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ClusterPainter oldDelegate) => false;
 }

@@ -4,6 +4,14 @@ class NeoConstants {
 
   static const String appName = 'NEO AI';
   static const String emblemAssetPath = 'assets/images/neo_emblem.png';
+  static const String emblemLightAssetPath = 'assets/images/neo_emblem_light.png';
+  static const String glassOrbAssetPath = 'assets/images/neo_glass_orb.png';
+  static const String glassOrbLightAssetPath =
+      'assets/images/neo_glass_orb_light.png';
+  static const String welcomeClusterDarkAssetPath =
+      'assets/images/welcome_orb_cluster_dark.png';
+  static const String welcomeClusterLightAssetPath =
+      'assets/images/welcome_orb_cluster_light.png';
 
   // Spacing scale from ai_assistant_design_system.md
   static const double gutterXs = 4;
