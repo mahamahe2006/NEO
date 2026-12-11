@@ -189,7 +189,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                       const SizedBox(height: NeoConstants.gutterMd),
                       NeoTextField(
                         label: 'Full name',
-                        hintText: 'Alex Mercer',
+                        hintText: 'Your full name',
                         prefixIcon: Icons.person_outline_rounded,
                         controller: _nameController,
                         textInputAction: TextInputAction.next,
@@ -199,7 +199,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                       const SizedBox(height: NeoConstants.gutterMd),
                       NeoTextField(
                         label: 'Email address',
-                        hintText: 'alex.mercer@studio.ai',
+                        hintText: 'you@example.com',
                         prefixIcon: Icons.mail_outline_rounded,
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,

@@ -18,6 +18,11 @@ class ApiConfig {
 
   static const String healthPath = '/api/health';
   static const String chatPath = '/api/chat';
+  static const String chatHistoryPath = '/api/chat/history';
+  static const String agentTurnPath = '/api/agent/turn';
+  static const String actionsPath = '/api/actions';
+  static const String actionStatusPath = '/api/actions/status';
+  static const String aiTunnelPath = '/api/ai/tunnel';
   static const String loginPath = '/api/auth/login';
   static const String signupPath = '/api/auth/signup';
   static const String forgotPasswordPath = '/api/auth/forgot-password';

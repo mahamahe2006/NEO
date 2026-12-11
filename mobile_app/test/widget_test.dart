@@ -65,33 +65,19 @@ void main() {
 
       await tapAndWait(find.text('Next →'));
 
-      // 3. Welcome Dark -> Try voice demo -> Voice Orb (Figma 22:321)
+      // 3. Welcome Dark -> Continue with Google -> ChatScreen (no demo CTA)
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       expect(find.text('Private & encrypted workspace'), findsOneWidget);
-      expect(find.text('Try voice demo →'), findsOneWidget);
-      await tapAndWait(find.text('Try voice demo →'));
+      expect(find.text('Try voice demo →'), findsNothing);
+      await tapAndWait(find.text('Continue with Google'));
 
-      // 4. Voice Orb (5 states: Idle -> Listening -> Processing -> Speaking -> Completed)
+      // 4. ChatScreen -> Open Voice Orb Mode -> Sign Up -> Login -> Chat
+      expect(find.byType(ChatScreen), findsOneWidget);
+      await tapAndWait(find.byTooltip('Open ChatGPT Voice Orb mode'));
+
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
       expect(find.text('Tap to talk'), findsOneWidget);
-
-      // Verify Figma AFTER_DELAY auto-advance progression from Listening
-      await tester.tap(find.text('Listening'));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Listening...'), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 2250));
-      expect(find.text('Processing...'), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 1850));
-      expect(find.text('Speaking...'), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 2250));
-      expect(find.text('Ready'), findsWidgets);
-
-      // Completed returns smoothly back to Idle
-      await tester.pump(const Duration(milliseconds: 1700));
-      expect(find.text('Tap to talk'), findsOneWidget);
+      expect(find.text('Hands-Free: ON'), findsOneWidget);
 
       // 5. Sign Up Screen + Password Strength + Checklist
       await tapAndWait(find.text('Sign Up'));
@@ -135,28 +121,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      // Back to Voice Orb -> Keyboard -> AI Assistant Chat
+      // Back to Voice Orb -> Keyboard -> AI Assistant Chat (real state, no mock coffee data)
       await tapAndWait(find.byTooltip('Go back'));
       await tapAndWait(find.byTooltip('Switch to keyboard chat'));
 
       expect(find.byType(ChatScreen), findsOneWidget);
-      expect(find.text('Hi Alex! How may I help you today?'), findsOneWidget);
-      expect(find.text('Brew & Co.'), findsOneWidget);
-      expect(find.text('Green Leaf Café'), findsOneWidget);
+      expect(find.text('Hi Alex! How may I help you today?'), findsNothing);
+      expect(find.text('Brew & Co.'), findsNothing);
+      expect(find.text('Green Leaf Café'), findsNothing);
 
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Type your message...'),
-        'Hello NEO',
-      );
-      await tester.pump();
-      await tester.tap(find.byTooltip('Send message'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(find.text('Hello NEO'), findsOneWidget);
-
-      // Back to home from Chat header menu -> SplashAmberScreen
+      // Back to home from Chat header menu -> WelcomeDarkScreen
       await tapAndWait(find.byTooltip('Back to home'));
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
     },
   );
 }

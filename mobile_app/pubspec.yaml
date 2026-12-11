@@ -40,6 +40,9 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   permission_handler: ^13.1.1
   google_fonts: ^9.0.0
+  speech_to_text: ^7.5.0
+  flutter_tts: ^4.2.5
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

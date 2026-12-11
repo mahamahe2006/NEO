@@ -114,7 +114,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     controller: resetController,
                     keyboardType: TextInputType.emailAddress,
                     decoration: InputDecoration(
-                      hintText: 'alex.mercer@studio.ai',
+                      hintText: 'you@example.com',
                       errorText: resetError,
                     ),
                   ),
@@ -243,7 +243,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       const SizedBox(height: NeoConstants.gutterMd),
                       NeoTextField(
                         label: 'Email address',
-                        hintText: 'alex.mercer@studio.ai',
+                        hintText: 'you@example.com',
                         prefixIcon: Icons.mail_outline_rounded,
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,

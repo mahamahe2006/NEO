@@ -11,7 +11,7 @@ import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../widgets/liquid_orb_cta.dart';
 
 /// NEO AI Welcome screen (Obsidian Dark & Wabi Light): top 3D glass orbs
-/// cluster, emblem, encrypted workspace badge, Try voice demo CTA, and auth.
+/// cluster, emblem, encrypted workspace badge, and auth entry points.
 class WelcomeDarkScreen extends StatelessWidget {
   const WelcomeDarkScreen({super.key});
 
@@ -153,17 +153,6 @@ class WelcomeDarkScreen extends StatelessWidget {
                     ),
                     child: Column(
                       children: <Widget>[
-                        TextButton(
-                          onPressed: () => context.go(AppRoutes.voiceOrb),
-                          child: Text(
-                            'Try voice demo →',
-                            style: textTheme.labelLarge?.copyWith(
-                              fontSize: 14,
-                              color: accentText,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
                         if (isDark)
                           NeoPrimaryPillButton(
                             label: 'Continue with Google',
