@@ -20,6 +20,7 @@ class ApiConfig {
   static const String chatPath = '/api/chat';
   static const String loginPath = '/api/auth/login';
   static const String signupPath = '/api/auth/signup';
+  static const String mePath = '/api/auth/me';
   static const String forgotPasswordPath = '/api/auth/forgot-password';
 
   static const Duration requestTimeout = Duration(seconds: 20);

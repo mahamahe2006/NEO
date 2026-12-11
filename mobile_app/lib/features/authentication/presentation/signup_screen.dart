@@ -28,11 +28,16 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final FocusNode _nameFocus = FocusNode();
+  final FocusNode _emailFocus = FocusNode();
+  final FocusNode _passwordFocus = FocusNode();
 
   bool _obscurePassword = true;
   bool _isLoading = false;
+  bool _submittedOnce = false;
   String? _nameError;
   String? _emailError;
+  String? _passwordError;
   String? _statusMessage;
   bool _statusIsError = false;
   PasswordStrengthResult _strength = NeoValidators.evaluatePassword('');
@@ -42,57 +47,70 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _nameFocus.dispose();
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
   void _onNameChanged(String value) {
     setState(() {
-      _nameError =
-          value.isEmpty ? null : NeoValidators.validateFullName(value);
+      _statusMessage = null;
+      _nameError = (value.isEmpty && !_submittedOnce)
+          ? null
+          : NeoValidators.validateFullName(value);
     });
   }
 
   void _onEmailChanged(String value) {
     setState(() {
-      _emailError = value.isEmpty ? null : NeoValidators.validateEmail(value);
+      _statusMessage = null;
+      _emailError = (value.isEmpty && !_submittedOnce)
+          ? null
+          : NeoValidators.validateEmail(value);
     });
   }
 
   void _onPasswordChanged(String value) {
     setState(() {
+      _statusMessage = null;
       _strength = NeoValidators.evaluatePassword(value);
+      _passwordError = (value.isEmpty && !_submittedOnce)
+          ? null
+          : NeoValidators.validateSignUpPassword(value);
     });
   }
 
   Future<void> _handleCreateAccount() async {
+    FocusScope.of(context).unfocus();
     final String? nameErr =
         NeoValidators.validateFullName(_nameController.text);
     final String? emailErr = NeoValidators.validateEmail(_emailController.text);
+    final String? passErr =
+        NeoValidators.validateSignUpPassword(_passwordController.text);
     final PasswordStrengthResult pwd =
         NeoValidators.evaluatePassword(_passwordController.text);
 
     setState(() {
+      _submittedOnce = true;
       _nameError = nameErr;
       _emailError = emailErr;
+      _passwordError = passErr;
       _strength = pwd;
       _statusMessage = null;
     });
 
-    if (nameErr != null || emailErr != null || !pwd.meetsMinimum) {
-      if (!pwd.meetsMinimum) {
-        setState(() {
-          _statusMessage =
-              'Password must include at least 8 characters, an uppercase letter, and a number.';
-          _statusIsError = true;
-        });
-      }
+    if (nameErr != null || emailErr != null || passErr != null) {
       return;
     }
 
     setState(() => _isLoading = true);
+    final String trimmedName =
+        _nameController.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final String normalizedEmail = _emailController.text.trim().toLowerCase();
     final AuthApiResult result = await ref.read(authServiceProvider).signup(
-          fullName: _nameController.text.trim(),
-          email: _emailController.text.trim(),
+          fullName: trimmedName,
+          email: normalizedEmail,
           password: _passwordController.text,
         );
     if (!mounted) {
@@ -106,6 +124,12 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     });
 
     if (result.success) {
+      if (result.user != null && result.token != null) {
+        ref.read(authSessionProvider.notifier).setSession(
+              user: result.user!,
+              token: result.token!,
+            );
+      }
       context.go(AppRoutes.chat);
     }
   }
@@ -187,53 +211,83 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                         ),
                       ],
                       const SizedBox(height: NeoConstants.gutterMd),
-                      NeoTextField(
-                        label: 'Full name',
-                        hintText: 'Alex Mercer',
-                        prefixIcon: Icons.person_outline_rounded,
-                        controller: _nameController,
-                        textInputAction: TextInputAction.next,
-                        errorText: _nameError,
-                        onChanged: _onNameChanged,
-                      ),
-                      const SizedBox(height: NeoConstants.gutterMd),
-                      NeoTextField(
-                        label: 'Email address',
-                        hintText: 'alex.mercer@studio.ai',
-                        prefixIcon: Icons.mail_outline_rounded,
-                        controller: _emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: TextInputAction.next,
-                        errorText: _emailError,
-                        showValidBadge:
-                            NeoValidators.isValidEmail(_emailController.text),
-                        onChanged: _onEmailChanged,
-                      ),
-                      const SizedBox(height: NeoConstants.gutterMd),
-                      NeoTextField(
-                        label: 'Create password',
-                        hintText: 'At least 8 characters',
-                        prefixIcon: Icons.lock_outline_rounded,
-                        controller: _passwordController,
-                        obscureText: _obscurePassword,
-                        textInputAction: TextInputAction.done,
-                        onChanged: _onPasswordChanged,
-                        suffixWidget: IconButton(
-                          tooltip: _obscurePassword
-                              ? 'Show password'
-                              : 'Hide password',
-                          onPressed: () {
-                            setState(
-                              () => _obscurePassword = !_obscurePassword,
-                            );
-                          },
-                          icon: Icon(
-                            _obscurePassword
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
-                            size: 20,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
+                      AutofillGroup(
+                        child: Column(
+                          children: <Widget>[
+                            NeoTextField(
+                              label: 'Full name',
+                              hintText: 'Alex Mercer',
+                              prefixIcon: Icons.person_outline_rounded,
+                              controller: _nameController,
+                              focusNode: _nameFocus,
+                              enabled: !_isLoading,
+                              textCapitalization: TextCapitalization.words,
+                              textInputAction: TextInputAction.next,
+                              autofillHints: const <String>[AutofillHints.name],
+                              errorText: _nameError,
+                              showValidBadge: NeoValidators.isValidFullName(
+                                _nameController.text,
+                              ),
+                              onChanged: _onNameChanged,
+                              onSubmitted: (_) => _emailFocus.requestFocus(),
+                            ),
+                            const SizedBox(height: NeoConstants.gutterMd),
+                            NeoTextField(
+                              label: 'Email address',
+                              hintText: 'alex.mercer@studio.ai',
+                              prefixIcon: Icons.mail_outline_rounded,
+                              controller: _emailController,
+                              focusNode: _emailFocus,
+                              enabled: !_isLoading,
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              autofillHints: const <String>[
+                                AutofillHints.email,
+                              ],
+                              errorText: _emailError,
+                              showValidBadge: NeoValidators.isValidEmail(
+                                _emailController.text,
+                              ),
+                              onChanged: _onEmailChanged,
+                              onSubmitted: (_) =>
+                                  _passwordFocus.requestFocus(),
+                            ),
+                            const SizedBox(height: NeoConstants.gutterMd),
+                            NeoTextField(
+                              label: 'Create password',
+                              hintText: 'At least 8 characters',
+                              prefixIcon: Icons.lock_outline_rounded,
+                              controller: _passwordController,
+                              focusNode: _passwordFocus,
+                              enabled: !_isLoading,
+                              obscureText: _obscurePassword,
+                              textInputAction: TextInputAction.done,
+                              autofillHints: const <String>[
+                                AutofillHints.newPassword,
+                              ],
+                              errorText: _passwordError,
+                              onChanged: _onPasswordChanged,
+                              onSubmitted: (_) => _handleCreateAccount(),
+                              suffixWidget: IconButton(
+                                tooltip: _obscurePassword
+                                    ? 'Show password'
+                                    : 'Hide password',
+                                onPressed: () {
+                                  setState(
+                                    () =>
+                                        _obscurePassword = !_obscurePassword,
+                                  );
+                                },
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  size: 20,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: NeoConstants.gutterSm),

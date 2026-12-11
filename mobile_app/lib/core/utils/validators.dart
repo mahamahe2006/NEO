@@ -26,14 +26,25 @@ class NeoValidators {
   static final RegExp _emailRegex = RegExp(
     r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$',
   );
+  static final RegExp _letterRegex = RegExp(r'[A-Za-z\u00C0-\u024F\u0B80-\u0BFF]');
   static final RegExp _upperRegex = RegExp(r'[A-Z]');
   static final RegExp _numberRegex = RegExp(r'[0-9]');
   static final RegExp _specialRegex = RegExp(r'[^A-Za-z0-9]');
 
   static bool isValidEmail(String raw) => _emailRegex.hasMatch(raw.trim());
 
+  static bool isValidFullName(String raw) {
+    final String normalized = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    return normalized.length >= 2 &&
+        normalized.length <= 120 &&
+        _letterRegex.hasMatch(normalized);
+  }
+
   static String? validateEmail(String? raw) {
     final String value = (raw ?? '').trim();
+    if (value.isEmpty) {
+      return 'Email address is required.';
+    }
     if (!isValidEmail(value)) {
       return 'Enter a valid email address (e.g. name@domain.com).';
     }
@@ -41,15 +52,47 @@ class NeoValidators {
   }
 
   static String? validateLoginPassword(String? raw) {
-    if ((raw ?? '').length < 6) {
+    final String value = raw ?? '';
+    if (value.isEmpty) {
+      return 'Password is required.';
+    }
+    if (value.length < 6) {
       return 'Password must be at least 6 characters.';
     }
     return null;
   }
 
   static String? validateFullName(String? raw) {
-    if ((raw ?? '').trim().length < 2) {
-      return 'Please enter your full name.';
+    final String normalized = (raw ?? '').trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (normalized.isEmpty) {
+      return 'Full name is required.';
+    }
+    if (normalized.length < 2) {
+      return 'Full name must be at least 2 characters.';
+    }
+    if (normalized.length > 120) {
+      return 'Full name cannot exceed 120 characters.';
+    }
+    if (!_letterRegex.hasMatch(normalized)) {
+      return 'Please enter a valid full name.';
+    }
+    return null;
+  }
+
+  static String? validateSignUpPassword(String? raw) {
+    final String value = raw ?? '';
+    if (value.isEmpty) {
+      return 'Password is required.';
+    }
+    final PasswordStrengthResult strength = evaluatePassword(value);
+    if (!strength.hasMinLength) {
+      return 'Use at least 8 characters.';
+    }
+    if (!strength.hasUppercase) {
+      return 'Include at least 1 uppercase letter.';
+    }
+    if (!strength.hasNumber) {
+      return 'Include at least 1 number.';
     }
     return null;
   }

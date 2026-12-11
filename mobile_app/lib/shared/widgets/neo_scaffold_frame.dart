@@ -23,15 +23,14 @@ class NeoScaffoldFrame extends StatelessWidget {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final bool isLight = Theme.of(context).brightness == Brightness.light;
     final double screenWidth = MediaQuery.sizeOf(context).width;
-    final double frameMargin = screenWidth < 380 ? 8 : 14;
+    final double frameInset = screenWidth < 380 ? 12 : 18;
 
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
-            child: Container(
-              margin: EdgeInsets.all(frameMargin),
+            child: DecoratedBox(
               decoration: BoxDecoration(
                 color: useWarmLightGradient && isLight
                     ? null
@@ -48,15 +47,29 @@ class NeoScaffoldFrame extends StatelessWidget {
                         stops: <double>[0.0, 0.5, 1.0],
                       )
                     : null,
-                borderRadius: BorderRadius.circular(NeoConstants.radiusLg),
-                border: Border.all(
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.65),
-                ),
               ),
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding: padding,
-                child: child,
+              child: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Container(
+                        margin: EdgeInsets.all(frameInset),
+                        decoration: BoxDecoration(
+                          borderRadius:
+                              BorderRadius.circular(NeoConstants.radiusLg),
+                          border: Border.all(
+                            color: colorScheme.outlineVariant
+                                .withValues(alpha: 0.45),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: padding,
+                    child: child,
+                  ),
+                ],
               ),
             ),
           ),

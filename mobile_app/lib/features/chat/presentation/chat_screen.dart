@@ -6,6 +6,7 @@ import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../services/api/chat_api_service.dart';
+import '../../../services/authentication/auth_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
@@ -100,12 +101,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
 
     final List<Map<String, String>> history = _messages
-        .where((_ChatEntry entry) => !entry.isNotice && entry.text.trim().isNotEmpty)
+        .where(
+          (_ChatEntry entry) =>
+              !entry.isNotice && entry.text.trim().isNotEmpty,
+        )
         .skip(_messages.length > 13 ? _messages.length - 13 : 0)
-        .map((_ChatEntry entry) => <String, String>{
-              'role': entry.isUser ? 'user' : 'assistant',
-              'content': entry.text,
-            })
+        .map(
+          (_ChatEntry entry) => <String, String>{
+            'role': entry.isUser ? 'user' : 'assistant',
+            'content': entry.text,
+          },
+        )
         .toList();
 
     if (presetText == null) {
@@ -149,11 +155,113 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
+  void _openAccountMenu(AuthSession session) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (BuildContext sheetContext) {
+        final ColorScheme colorScheme = Theme.of(sheetContext).colorScheme;
+        final TextTheme textTheme = Theme.of(sheetContext).textTheme;
+        final Color accentText = NeoColors.accentTextFor(sheetContext);
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (session.isAuthenticated) ...<Widget>[
+                  Row(
+                    children: <Widget>[
+                      const NeoEmblemView(size: 40, showBorder: true),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              session.user!.fullName.isNotEmpty
+                                  ? session.user!.fullName
+                                  : session.user!.firstName,
+                              style: textTheme.titleMedium,
+                            ),
+                            Text(
+                              session.user!.email,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Divider(height: 1),
+                  const SizedBox(height: 8),
+                  ListTile(
+                    leading: Icon(Icons.logout_rounded, color: colorScheme.error),
+                    title: Text(
+                      'Sign Out',
+                      style: textTheme.bodyLarge?.copyWith(
+                        color: colorScheme.error,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      ref.read(authSessionProvider.notifier).signOut();
+                      context.go(AppRoutes.login);
+                    },
+                  ),
+                ] else ...<Widget>[
+                  ListTile(
+                    leading: Icon(Icons.login_rounded, color: accentText),
+                    title: const Text('Sign In'),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      context.go(AppRoutes.login);
+                    },
+                  ),
+                  ListTile(
+                    leading: Icon(Icons.person_add_outlined, color: accentText),
+                    title: const Text('Create Account'),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      context.go(AppRoutes.signup);
+                    },
+                  ),
+                ],
+                ListTile(
+                  leading: Icon(
+                    Icons.home_outlined,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                  title: const Text('Back to Home'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    context.go(AppRoutes.splashAmber);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final Color accentText = NeoColors.accentTextFor(context);
+    final AuthSession authSession = ref.watch(authSessionProvider);
+    final String greetingName =
+        authSession.isAuthenticated ? authSession.user!.firstName : 'Alex';
 
     return NeoScaffoldFrame(
       useWarmLightGradient: true,
@@ -170,8 +278,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               children: <Widget>[
                 NeoCircleIconButton(
                   icon: Icons.menu_rounded,
-                  tooltip: 'Back to home',
-                  onPressed: () => context.go(AppRoutes.splashAmber),
+                  tooltip: 'Account & menu',
+                  onPressed: () => _openAccountMenu(authSession),
                 ),
                 Text(NeoConstants.appName, style: textTheme.titleMedium),
                 NeoCircleIconButton(
@@ -237,6 +345,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 }
 
                 final _ChatEntry entry = _messages[index];
+                final String displayText = index == 0
+                    ? 'Hi $greetingName! How may I help you today?'
+                    : entry.text;
                 if (entry.isUser) {
                   return Align(
                     alignment: Alignment.centerRight,
@@ -306,7 +417,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 ),
                               ),
                               child: Text(
-                                entry.text,
+                                displayText,
                                 style: textTheme.bodySmall?.copyWith(
                                   color: entry.isNotice
                                       ? colorScheme.error

@@ -10,31 +10,42 @@ class NeoTextField extends StatelessWidget {
     required this.hintText,
     required this.prefixIcon,
     required this.controller,
+    this.focusNode,
     this.keyboardType,
     this.textInputAction,
+    this.textCapitalization = TextCapitalization.none,
+    this.autofillHints,
+    this.enabled = true,
     this.obscureText = false,
     this.errorText,
     this.showValidBadge = false,
     this.suffixWidget,
     this.onChanged,
+    this.onSubmitted,
   });
 
   final String label;
   final String hintText;
   final IconData prefixIcon;
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
+  final TextCapitalization textCapitalization;
+  final Iterable<String>? autofillHints;
+  final bool enabled;
   final bool obscureText;
   final String? errorText;
   final bool showValidBadge;
   final Widget? suffixWidget;
   final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
+    final bool hasError = errorText != null && errorText!.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -42,23 +53,40 @@ class NeoTextField extends StatelessWidget {
         Text(
           label,
           style: textTheme.labelMedium?.copyWith(
-            color: colorScheme.onSurfaceVariant,
+            color: hasError ? colorScheme.error : colorScheme.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 6),
         TextField(
           controller: controller,
+          focusNode: focusNode,
+          enabled: enabled,
           keyboardType: keyboardType,
           textInputAction: textInputAction,
+          textCapitalization: textCapitalization,
+          autofillHints: autofillHints,
           obscureText: obscureText,
           onChanged: onChanged,
+          onSubmitted: onSubmitted,
           style: textTheme.bodyLarge,
           decoration: InputDecoration(
             hintText: hintText,
+            enabledBorder: hasError
+                ? OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: colorScheme.error),
+                  )
+                : null,
+            focusedBorder: hasError
+                ? OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: colorScheme.error, width: 1.4),
+                  )
+                : null,
             prefixIcon: Icon(
               prefixIcon,
               size: 20,
-              color: colorScheme.onSurfaceVariant,
+              color: hasError ? colorScheme.error : colorScheme.onSurfaceVariant,
             ),
             suffixIcon: suffixWidget ??
                 (showValidBadge
@@ -70,7 +98,7 @@ class NeoTextField extends StatelessWidget {
                     : null),
           ),
         ),
-        if (errorText != null) ...<Widget>[
+        if (hasError) ...<Widget>[
           const SizedBox(height: 5),
           Text(
             errorText!,
