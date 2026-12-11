@@ -7,6 +7,7 @@ import 'package:neo_ai/app.dart';
 import 'package:neo_ai/features/authentication/presentation/login_screen.dart';
 import 'package:neo_ai/features/authentication/presentation/signup_screen.dart';
 import 'package:neo_ai/features/chat/presentation/chat_screen.dart';
+import 'package:neo_ai/features/chat/widgets/chat_sidebar.dart';
 import 'package:neo_ai/features/splash/presentation/morph_dark_screen.dart';
 import 'package:neo_ai/features/splash/presentation/splash_amber_screen.dart';
 import 'package:neo_ai/features/splash/presentation/welcome_dark_screen.dart';
@@ -18,7 +19,7 @@ import 'package:neo_ai/services/authentication/secure_storage_service.dart';
 
 class _InMemoryAuthService extends AuthService {
   _InMemoryAuthService()
-      : super(dioClient: DioClient(), storage: SecureStorageService());
+    : super(dioClient: DioClient(), storage: SecureStorageService());
 
   final Map<String, ({String name, String password})> _accounts =
       <String, ({String name, String password})>{};
@@ -206,24 +207,27 @@ void main() {
       await tapAndWait(find.byTooltip('Switch to keyboard chat'));
 
       expect(find.byType(ChatScreen), findsOneWidget);
-      expect(find.text('Hi Alex! How may I help you today?'), findsOneWidget);
-      expect(find.text('Brew & Co.'), findsOneWidget);
-      expect(find.text('Green Leaf Café'), findsOneWidget);
+      expect(
+        find.text('Start a new conversation by typing or tapping the mic.'),
+        findsOneWidget,
+      );
 
       await tester.enterText(
-        find.widgetWithText(TextField, 'Type your message...'),
+        find.widgetWithText(TextField, 'Message NEO AI...'),
         'Hello NEO',
       );
       await tester.pump();
       await tester.tap(find.byTooltip('Send message'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
-      expect(find.text('Hello NEO'), findsOneWidget);
+      expect(find.text('Hello NEO'), findsWidgets);
 
-      // Account & menu -> Back to Home -> SplashAmberScreen
-      await tapAndWait(find.byTooltip('Account & menu'));
-      await tapAndWait(find.text('Back to Home'));
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      // Open ChatSidebar and confirm New Chat + History + Lightbulb theme toggle
+      await tapAndWait(find.byTooltip('Open sidebar'));
+      expect(find.byType(ChatSidebar), findsOneWidget);
+      expect(find.text('New Chat'), findsOneWidget);
+      expect(find.text('History'), findsOneWidget);
+      await tapAndWait(find.byTooltip('Close sidebar'));
     },
   );
 
@@ -282,13 +286,13 @@ void main() {
       await tapAndWait(find.text('Create Account'));
 
       expect(find.byType(ChatScreen), findsOneWidget);
-      expect(find.text('Hi Maya! How may I help you today?'), findsOneWidget);
+      expect(find.textContaining('Hi Maya,'), findsOneWidget);
 
-      // Sign out via Account menu -> returns to LoginScreen
-      await tapAndWait(find.byTooltip('Account & menu'));
+      // Sign out via Sidebar footer -> returns to LoginScreen
+      await tapAndWait(find.byTooltip('Open sidebar'));
       expect(find.text('Maya Patel'), findsOneWidget);
       expect(find.text('maya@studio.ai'), findsOneWidget);
-      await tapAndWait(find.text('Sign Out'));
+      await tapAndWait(find.byTooltip('Sign Out'));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(LoginScreen), findsOneWidget);
 
@@ -313,7 +317,7 @@ void main() {
       await tester.pump();
       await tapAndWait(find.text('Sign In'));
       expect(find.byType(ChatScreen), findsOneWidget);
-      expect(find.text('Hi Maya! How may I help you today?'), findsOneWidget);
+      expect(find.textContaining('Hi Maya,'), findsOneWidget);
     },
   );
 }

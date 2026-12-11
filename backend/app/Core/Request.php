@@ -16,14 +16,33 @@ final class Request
     /**
      * @param array<string, string> $query
      * @param array<string, mixed>  $body
+     * @param array<string, string> $params
      */
     public function __construct(
         public readonly string $method,
         public readonly string $path,
         public readonly array $query,
         public readonly array $body,
-        public readonly ?string $authorizationHeader = null
+        public readonly ?string $authorizationHeader = null,
+        public readonly array $params = []
     ) {
+    }
+
+    /**
+     * Returns a clone of the request with extracted route parameters.
+     *
+     * @param array<string, string> $params
+     */
+    public function withParams(array $params): self
+    {
+        return new self(
+            $this->method,
+            $this->path,
+            $this->query,
+            $this->body,
+            $this->authorizationHeader,
+            $params
+        );
     }
 
     /**

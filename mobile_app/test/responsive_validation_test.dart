@@ -135,4 +135,33 @@ void main() {
       themeMode: ThemeMode.light,
     );
   });
+
+  testWidgets(
+      'ChatScreen handles narrow 284x640 viewport and open keyboard in Dark & Light themes',
+      (WidgetTester tester) async {
+    await pumpScreen(
+      tester,
+      const ChatScreen(),
+      size: const Size(284, 640),
+      viewInsets: const EdgeInsets.only(bottom: 260),
+      themeMode: ThemeMode.dark,
+    );
+    await pumpScreen(
+      tester,
+      const ChatScreen(),
+      size: const Size(284, 640),
+      viewInsets: const EdgeInsets.only(bottom: 260),
+      themeMode: ThemeMode.light,
+    );
+    // Also verify ChatSidebar drawer opens cleanly at 360x640 without overflow.
+    await pumpScreen(
+      tester,
+      const ChatScreen(),
+      size: const Size(360, 640),
+      themeMode: ThemeMode.dark,
+    );
+    await tester.tap(find.byTooltip('Open sidebar'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

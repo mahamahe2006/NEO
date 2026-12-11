@@ -5,42 +5,18 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
-import '../../../services/api/chat_api_service.dart';
+import '../../../core/theme/theme_provider.dart';
 import '../../../services/authentication/auth_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
-import '../../../shared/widgets/neo_scaffold_frame.dart';
+import '../providers/chat_provider.dart';
+import '../widgets/chat_input_bar.dart';
+import '../widgets/chat_message_bubble.dart';
+import '../widgets/chat_sidebar.dart';
 
-class _PlaceRecommendation {
-  const _PlaceRecommendation({
-    required this.name,
-    required this.distance,
-    required this.rating,
-    required this.icon,
-  });
-
-  final String name;
-  final String distance;
-  final String rating;
-  final IconData icon;
-}
-
-class _ChatEntry {
-  const _ChatEntry({
-    required this.text,
-    required this.isUser,
-    this.isNotice = false,
-    this.places = const <_PlaceRecommendation>[],
-  });
-
-  final String text;
-  final bool isUser;
-  final bool isNotice;
-  final List<_PlaceRecommendation> places;
-}
-
-/// Figma AI Assistant Chat screen (`19:1428` Dark & `22:238` Wabi Light)
-/// wired to the PHP `/api/chat` backend.
+/// NEO AI Chat screen featuring a ChatGPT-style sliding conversation drawer,
+/// clean New Chat welcome screen, lightbulb Dark/Light theme switcher,
+/// animated message bubbles, typing indicator, and real PHP/MySQL history.
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
 
@@ -49,43 +25,9 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-
-  final List<_ChatEntry> _messages = <_ChatEntry>[
-    const _ChatEntry(
-      text: 'Hi Alex! How may I help you today?',
-      isUser: false,
-    ),
-    const _ChatEntry(
-      text: 'Find me a 5-star coffee near me.',
-      isUser: true,
-    ),
-    const _ChatEntry(
-      text: 'Sure! Here are some great coffee shops near you.',
-      isUser: false,
-      places: <_PlaceRecommendation>[
-        _PlaceRecommendation(
-          name: 'Brew & Co.',
-          distance: '0.4 km',
-          rating: '4.8',
-          icon: Icons.coffee_rounded,
-        ),
-        _PlaceRecommendation(
-          name: 'Green Leaf Café',
-          distance: '1.2 km',
-          rating: '4.5',
-          icon: Icons.local_cafe_rounded,
-        ),
-      ],
-    ),
-    const _ChatEntry(
-      text: 'What type of coffee do you prefer?\nEspresso, latte, or something else?',
-      isUser: false,
-    ),
-  ];
-
-  bool _isSending = false;
 
   @override
   void dispose() {
@@ -94,52 +36,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     super.dispose();
   }
 
-  Future<void> _sendMessage([String? presetText]) async {
-    final String text = (presetText ?? _inputController.text).trim();
-    if (text.isEmpty || _isSending) {
+  Future<void> _handleSend([String? presetText]) async {
+    final String raw = presetText ?? _inputController.text;
+    if (raw.trim().isEmpty) {
       return;
     }
-
-    final List<Map<String, String>> history = _messages
-        .where(
-          (_ChatEntry entry) =>
-              !entry.isNotice && entry.text.trim().isNotEmpty,
-        )
-        .skip(_messages.length > 13 ? _messages.length - 13 : 0)
-        .map(
-          (_ChatEntry entry) => <String, String>{
-            'role': entry.isUser ? 'user' : 'assistant',
-            'content': entry.text,
-          },
-        )
-        .toList();
-
     if (presetText == null) {
       _inputController.clear();
     }
-    setState(() {
-      _messages.add(_ChatEntry(text: text, isUser: true));
-      _isSending = true;
-    });
-    _scrollToBottom();
-
-    final ChatApiResponse reply = await ref
-        .read(chatApiServiceProvider)
-        .sendMessage(text, history: history);
-    if (!mounted) {
-      return;
-    }
-
-    setState(() {
-      _isSending = false;
-      _messages.add(
-        _ChatEntry(
-          text: reply.message,
-          isUser: false,
-          isNotice: !reply.success,
-        ),
-      );
-    });
+    await ref.read(chatProvider.notifier).sendMessage(raw);
     _scrollToBottom();
   }
 
@@ -155,463 +60,335 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
-  void _openAccountMenu(AuthSession session) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (BuildContext sheetContext) {
-        final ColorScheme colorScheme = Theme.of(sheetContext).colorScheme;
-        final TextTheme textTheme = Theme.of(sheetContext).textTheme;
-        final Color accentText = NeoColors.accentTextFor(sheetContext);
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final TextTheme textTheme = Theme.of(context).textTheme;
+    final ThemeMode themeMode = ref.watch(themeModeProvider);
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color accentText = NeoColors.accentTextFor(context);
 
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                if (session.isAuthenticated) ...<Widget>[
-                  Row(
-                    children: <Widget>[
-                      const NeoEmblemView(size: 40, showBorder: true),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              session.user!.fullName.isNotEmpty
-                                  ? session.user!.fullName
-                                  : session.user!.firstName,
-                              style: textTheme.titleMedium,
-                            ),
-                            Text(
-                              session.user!.email,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  const Divider(height: 1),
-                  const SizedBox(height: 8),
-                  ListTile(
-                    leading: Icon(Icons.logout_rounded, color: colorScheme.error),
-                    title: Text(
-                      'Sign Out',
-                      style: textTheme.bodyLarge?.copyWith(
-                        color: colorScheme.error,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      ref.read(authSessionProvider.notifier).signOut();
-                      context.go(AppRoutes.login);
-                    },
-                  ),
-                ] else ...<Widget>[
-                  ListTile(
-                    leading: Icon(Icons.login_rounded, color: accentText),
-                    title: const Text('Sign In'),
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      context.go(AppRoutes.login);
-                    },
-                  ),
-                  ListTile(
-                    leading: Icon(Icons.person_add_outlined, color: accentText),
-                    title: const Text('Create Account'),
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      context.go(AppRoutes.signup);
-                    },
-                  ),
-                ],
-                ListTile(
-                  leading: Icon(
-                    Icons.home_outlined,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  title: const Text('Back to Home'),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    context.go(AppRoutes.splashAmber);
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
+    final ChatState chatState = ref.watch(chatProvider);
+    final AuthSession authSession = ref.watch(authSessionProvider);
+    final String activeTitle =
+        chatState.activeConversation?.title ?? NeoConstants.appName;
+
+    ref.listen<int>(
+      chatProvider.select((ChatState s) => s.activeMessages.length),
+      (int? prev, int next) {
+        if (next > (prev ?? 0)) {
+          _scrollToBottom();
+        }
       },
     );
+
+    return Scaffold(
+      key: _scaffoldKey,
+      drawer: const ChatSidebar(),
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isDark ? NeoColors.darkBackground : null,
+          gradient: isDark
+              ? null
+              : const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[
+                    NeoColors.lightBackground,
+                    NeoColors.lightBackground,
+                    NeoColors.lightBackgroundWarmBottom,
+                  ],
+                  stops: <double>[0.0, 0.55, 1.0],
+                ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Column(
+                children: <Widget>[
+                  // Top Bar: Sidebar Button | Conversation Title | Lightbulb & New Chat
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                    child: Row(
+                      children: <Widget>[
+                        NeoCircleIconButton(
+                          icon: Icons.menu_rounded,
+                          tooltip: 'Open sidebar',
+                          onPressed: () =>
+                              _scaffoldKey.currentState?.openDrawer(),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            activeTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _ThemeLightButton(
+                          isDark: isDark,
+                          tooltip: themeMode == ThemeMode.dark
+                              ? 'Switch to Light Theme'
+                              : 'Switch to Dark Theme',
+                          onTap: () =>
+                              ref.read(themeModeProvider.notifier).toggle(),
+                        ),
+                        const SizedBox(width: 8),
+                        NeoCircleIconButton(
+                          icon: Icons.edit_note_rounded,
+                          tooltip: 'New chat',
+                          iconColor: accentText,
+                          onPressed: () =>
+                              ref.read(chatProvider.notifier).startNewChat(),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  Divider(
+                    height: 1,
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+                  ),
+
+                  // Conversation Feed or Empty New Chat Welcome View
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      child: chatState.isLoadingConversation &&
+                              chatState.activeMessages.isEmpty
+                          ? Center(
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: colorScheme.primary,
+                              ),
+                            )
+                          : chatState.activeMessages.isEmpty
+                              ? _NewChatWelcomeView(
+                                  userName: authSession.isAuthenticated
+                                      ? authSession.user!.firstName
+                                      : null,
+                                  onQuickPrompt: (String prompt) =>
+                                      _handleSend(prompt),
+                                )
+                              : ListView.builder(
+                                  key: ValueKey<int?>(
+                                    chatState.activeConversationId,
+                                  ),
+                                  controller: _scrollController,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 16,
+                                  ),
+                                  itemCount: chatState.activeMessages.length +
+                                      (chatState.isSending ? 1 : 0),
+                                  itemBuilder:
+                                      (BuildContext context, int index) {
+                                    if (index ==
+                                        chatState.activeMessages.length) {
+                                      return const _TypingStatusRow();
+                                    }
+                                    return ChatMessageBubble(
+                                      message: chatState.activeMessages[index],
+                                    );
+                                  },
+                                ),
+                    ),
+                  ),
+
+                  // Unified Message Input Bar (Text + Mic + Send)
+                  ChatInputBar(
+                    controller: _inputController,
+                    isSending: chatState.isSending,
+                    onSend: _handleSend,
+                    onVoicePressed: () => context.go(AppRoutes.voiceOrb),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
+}
+
+class _ThemeLightButton extends StatelessWidget {
+  const _ThemeLightButton({
+    required this.isDark,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final bool isDark;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.surface,
+      shape: CircleBorder(
+        side: BorderSide(
+          color: isDark
+              ? colorScheme.primary.withValues(alpha: 0.55)
+              : colorScheme.outlineVariant,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Tooltip(
+          message: tooltip,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(
+              isDark
+                  ? Icons.lightbulb_rounded
+                  : Icons.lightbulb_outline_rounded,
+              size: 19,
+              color: isDark ? colorScheme.primary : colorScheme.onSurface,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NewChatWelcomeView extends StatelessWidget {
+  const _NewChatWelcomeView({
+    required this.userName,
+    required this.onQuickPrompt,
+  });
+
+  final String? userName;
+  final ValueChanged<String> onQuickPrompt;
+
+  static const List<String> _starterPrompts = <String>[
+    'Summarize my day and top priorities',
+    'Draft a clear follow-up message',
+    'Explain a complex topic simply',
+  ];
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final Color accentText = NeoColors.accentTextFor(context);
-    final AuthSession authSession = ref.watch(authSessionProvider);
-    final String greetingName =
-        authSession.isAuthenticated ? authSession.user!.firstName : 'Alex';
 
-    return NeoScaffoldFrame(
-      useWarmLightGradient: true,
-      padding: const EdgeInsets.symmetric(
-        horizontal: NeoConstants.pageMargin,
-        vertical: NeoConstants.gutterMd,
-      ),
-      child: Column(
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.only(bottom: NeoConstants.gutterMd),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: <Widget>[
-                NeoCircleIconButton(
-                  icon: Icons.menu_rounded,
-                  tooltip: 'Account & menu',
-                  onPressed: () => _openAccountMenu(authSession),
-                ),
-                Text(NeoConstants.appName, style: textTheme.titleMedium),
-                NeoCircleIconButton(
-                  icon: Icons.graphic_eq_rounded,
-                  tooltip: 'Switch to voice mode',
-                  iconColor: accentText,
-                  onPressed: () => context.go(AppRoutes.voiceOrb),
-                ),
-              ],
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const NeoEmblemView(
+              size: 72,
+              glowIntensity: 0.22,
+              showBorder: true,
             ),
-          ),
-          Divider(
-            height: 1,
-            color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-          ),
-          Expanded(
-            child: ListView.builder(
-              controller: _scrollController,
-              padding: const EdgeInsets.symmetric(
-                vertical: NeoConstants.gutterMd,
-              ),
-              itemCount: _messages.length + (_isSending ? 1 : 0),
-              itemBuilder: (BuildContext context, int index) {
-                if (index == _messages.length) {
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Row(
-                      children: <Widget>[
-                        const NeoEmblemView(
-                          size: 34,
-                          glowIntensity: 0.12,
-                          showBorder: true,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colorScheme.surface,
-                              borderRadius: const BorderRadius.only(
-                                topLeft: Radius.circular(24),
-                                topRight: Radius.circular(24),
-                                bottomRight: Radius.circular(24),
-                                bottomLeft: Radius.circular(8),
-                              ),
-                              border: Border.all(
-                                color: colorScheme.outlineVariant
-                                    .withValues(alpha: 0.55),
-                              ),
-                            ),
-                            child: Text(
-                              'Connecting to PHP backend...',
-                              style: textTheme.bodySmall,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-
-                final _ChatEntry entry = _messages[index];
-                final String displayText = index == 0
-                    ? 'Hi $greetingName! How may I help you today?'
-                    : entry.text;
-                if (entry.isUser) {
-                  return Align(
-                    alignment: Alignment.centerRight,
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
-                      constraints: const BoxConstraints(maxWidth: 280),
-                      decoration: BoxDecoration(
-                        color: colorScheme.surfaceContainerHigh,
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(24),
-                          topRight: Radius.circular(24),
-                          bottomLeft: Radius.circular(24),
-                          bottomRight: Radius.circular(8),
-                        ),
-                        border: Border.all(
-                          color: accentText.withValues(alpha: 0.72),
-                        ),
-                      ),
-                      child: Text(
-                        entry.text,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
-                    ),
-                  );
-                }
-
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: <Widget>[
-                          const NeoEmblemView(
-                            size: 34,
-                            glowIntensity: 0.12,
-                            showBorder: true,
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colorScheme.surface,
-                                borderRadius: const BorderRadius.only(
-                                  topLeft: Radius.circular(24),
-                                  topRight: Radius.circular(24),
-                                  bottomRight: Radius.circular(24),
-                                  bottomLeft: Radius.circular(8),
-                                ),
-                                border: Border.all(
-                                  color: entry.isNotice
-                                      ? colorScheme.error
-                                          .withValues(alpha: 0.45)
-                                      : colorScheme.outlineVariant
-                                          .withValues(alpha: 0.55),
-                                ),
-                              ),
-                              child: Text(
-                                displayText,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: entry.isNotice
-                                      ? colorScheme.error
-                                      : colorScheme.onSurface,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (entry.places.isNotEmpty) ...<Widget>[
-                        const SizedBox(height: 10),
-                        Padding(
-                          padding: const EdgeInsets.only(left: 42),
-                          child: Row(
-                            children: entry.places.map((_PlaceRecommendation p) {
-                              final bool isLast = p == entry.places.last;
-                              return Expanded(
-                                child: Padding(
-                                  padding: EdgeInsets.only(
-                                    right: isLast ? 0 : 8,
-                                  ),
-                                  child: InkWell(
-                                    onTap: () => _sendMessage(
-                                      'Tell me about ${p.name}',
-                                    ),
-                                    borderRadius: BorderRadius.circular(16),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(9),
-                                      decoration: BoxDecoration(
-                                        color: colorScheme.surfaceContainerLow,
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: Border.all(
-                                          color: colorScheme.outlineVariant
-                                              .withValues(alpha: 0.7),
-                                        ),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: <Widget>[
-                                          Container(
-                                            height: 82,
-                                            width: double.infinity,
-                                            decoration: BoxDecoration(
-                                              color: colorScheme
-                                                  .surfaceContainerLowest,
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                            ),
-                                            child: Center(
-                                              child: Icon(
-                                                p.icon,
-                                                size: 26,
-                                                color: accentText
-                                                    .withValues(alpha: 0.55),
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            p.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: textTheme.labelMedium
-                                                ?.copyWith(
-                                              color: colorScheme.onSurface,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.spaceBetween,
-                                            children: <Widget>[
-                                              Flexible(
-                                                child: Text(
-                                                  p.distance,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: textTheme.labelMedium
-                                                      ?.copyWith(
-                                                    color: colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: <Widget>[
-                                                  Icon(
-                                                    Icons.star_rounded,
-                                                    size: 14,
-                                                    color: colorScheme.primary,
-                                                  ),
-                                                  const SizedBox(width: 2),
-                                                  Text(
-                                                    p.rating,
-                                                    style: textTheme.labelMedium
-                                                        ?.copyWith(
-                                                      color:
-                                                          colorScheme.onSurface,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              color: colorScheme.surface,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-              ),
-            ),
-            child: Row(
-              children: <Widget>[
-                SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: IconButton(
-                    tooltip: 'Attach file',
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'File uploads activate when backend storage is connected.',
-                          ),
-                        ),
-                      );
-                    },
-                    icon: Icon(
-                      Icons.attach_file_rounded,
-                      size: 20,
-                      color: colorScheme.onSurfaceVariant,
+            const SizedBox(height: 18),
+            Text.rich(
+              TextSpan(
+                text: userName != null ? 'Hi $userName, ' : 'How can ',
+                style: textTheme.headlineMedium,
+                children: <InlineSpan>[
+                  TextSpan(
+                    text: userName != null ? 'how can NEO help?' : 'NEO AI help?',
+                    style: textTheme.headlineMedium?.copyWith(
+                      fontStyle: FontStyle.italic,
+                      color: accentText,
                     ),
                   ),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _inputController,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _sendMessage(),
+                ],
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Start a new conversation by typing or tapping the mic.',
+              textAlign: TextAlign.center,
+              style: textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 22),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: _starterPrompts.map((String prompt) {
+                return ActionChip(
+                  label: Text(
+                    prompt,
                     style: textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurface,
                     ),
-                    decoration: const InputDecoration(
-                      hintText: 'Type your message...',
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 6),
-                    ),
+                  ),
+                  backgroundColor: colorScheme.surfaceContainerLow,
+                  side: BorderSide(
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                  ),
+                  shape: const StadiumBorder(),
+                  onPressed: () => onQuickPrompt(prompt),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TypingStatusRow extends StatelessWidget {
+  const _TypingStatusRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final TextTheme textTheme = Theme.of(context).textTheme;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: <Widget>[
+          const NeoEmblemView(size: 32, glowIntensity: 0.12, showBorder: true),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: colorScheme.primary,
                   ),
                 ),
-                Material(
-                  color: colorScheme.primary,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    onTap: _isSending ? null : _sendMessage,
-                    customBorder: const CircleBorder(),
-                    child: Tooltip(
-                      message: 'Send message',
-                      child: SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: Icon(
-                          Icons.send_rounded,
-                          size: 20,
-                          color: colorScheme.onPrimary,
-                        ),
-                      ),
-                    ),
+                const SizedBox(width: 8),
+                Text(
+                  'NEO AI is thinking...',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],

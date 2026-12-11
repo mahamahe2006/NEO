@@ -33,6 +33,26 @@ final class Router
     }
 
     /**
+     * Registers a PATCH route handler.
+     *
+     * @param callable(Request): void $handler
+     */
+    public function patch(string $path, callable $handler): void
+    {
+        $this->add('PATCH', $path, $handler);
+    }
+
+    /**
+     * Registers a DELETE route handler.
+     *
+     * @param callable(Request): void $handler
+     */
+    public function delete(string $path, callable $handler): void
+    {
+        $this->add('DELETE', $path, $handler);
+    }
+
+    /**
      * Registers a route for a specific HTTP method.
      *
      * @param callable(Request): void $handler
@@ -49,13 +69,31 @@ final class Router
      */
     public function dispatch(Request $request): void
     {
-        $handler = $this->routes[$request->method][$request->path] ?? null;
+        $methodRoutes = $this->routes[$request->method] ?? [];
+        $exactHandler = $methodRoutes[$request->path] ?? null;
 
-        if ($handler === null) {
-            Response::json(['error' => 'Route not found'], 404);
+        if ($exactHandler !== null) {
+            $exactHandler($request);
             return;
         }
 
-        $handler($request);
+        foreach ($methodRoutes as $patternPath => $handler) {
+            if (!str_contains($patternPath, '{')) {
+                continue;
+            }
+            $regex = '#^' . preg_replace('/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/', '(?P<$1>[^/]+)', $patternPath) . '$#';
+            if ($regex !== null && preg_match($regex, $request->path, $matches) === 1) {
+                $params = [];
+                foreach ($matches as $key => $value) {
+                    if (is_string($key)) {
+                        $params[$key] = urldecode($value);
+                    }
+                }
+                $handler($request->withParams($params));
+                return;
+            }
+        }
+
+        Response::json(['error' => 'Route not found'], 404);
     }
 }

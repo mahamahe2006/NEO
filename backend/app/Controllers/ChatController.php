@@ -10,6 +10,8 @@ use NeoAi\Core\Request;
 use NeoAi\Core\Response;
 use NeoAi\Services\AiService;
 use NeoAi\Services\AssistantService;
+use NeoAi\Services\AuthService;
+use NeoAi\Services\ConversationService;
 use Throwable;
 
 /**
@@ -20,7 +22,9 @@ final class ChatController
 {
     public function __construct(
         private readonly AiService $aiService = new AiService(),
-        private readonly AssistantService $assistantService = new AssistantService()
+        private readonly AssistantService $assistantService = new AssistantService(),
+        private readonly AuthService $authService = new AuthService(),
+        private readonly ConversationService $conversationService = new ConversationService()
     ) {
     }
 
@@ -56,17 +60,38 @@ final class ChatController
             $history = $this->normalizeHistory($request->body['history'] ?? []);
             $reply = $this->aiService->generateReply($message, $history);
 
-            $conversationId = $request->body['conversation_id'] ?? null;
-            $this->tryPersistExchange(
-                is_int($conversationId) ? $conversationId : null,
-                $message,
-                $reply
-            );
+            $rawConversationId = $request->body['conversation_id'] ?? null;
+            $conversationId = is_int($rawConversationId)
+                ? $rawConversationId
+                : (is_string($rawConversationId) && ctype_digit($rawConversationId) ? (int) $rawConversationId : null);
 
-            Response::json([
+            $persistedConversation = null;
+            $bearerToken = $request->bearerToken();
+            if ($bearerToken !== null) {
+                try {
+                    $user = $this->authService->authenticateToken($bearerToken);
+                    $persistedConversation = $this->conversationService->appendExchange(
+                        $user['id'],
+                        $conversationId,
+                        $message,
+                        $reply
+                    );
+                } catch (Throwable $exception) {
+                    error_log('[Auth Chat Persistence Skipped] ' . $exception->getMessage());
+                }
+            } else {
+                $this->tryPersistExchange($conversationId, $message, $reply);
+            }
+
+            $payload = [
                 'success' => true,
                 'reply' => $reply,
-            ], 200);
+            ];
+            if ($persistedConversation !== null) {
+                $payload['conversation'] = $persistedConversation;
+            }
+
+            Response::json($payload, 200);
         } catch (HttpException $exception) {
             Response::json([
                 'success' => false,
