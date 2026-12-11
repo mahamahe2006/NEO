@@ -7,21 +7,78 @@ import '../api/api_config.dart';
 import '../api/dio_client.dart';
 import 'secure_storage_service.dart';
 
+/// Authenticated user identity returned by the PHP backend.
+class AuthUser {
+  const AuthUser({
+    required this.id,
+    required this.fullName,
+    required this.email,
+  });
+
+  final int id;
+  final String fullName;
+  final String email;
+
+  String get firstName {
+    final String trimmed = fullName.trim();
+    if (trimmed.isEmpty) {
+      return email.split('@').first;
+    }
+    return trimmed.split(RegExp(r'\s+')).first;
+  }
+
+  factory AuthUser.fromJson(
+    Map<String, dynamic> json, {
+    String fallbackEmail = '',
+    String fallbackName = '',
+  }) {
+    final dynamic rawId = json['id'];
+    final int id = rawId is int
+        ? rawId
+        : (rawId is String ? int.tryParse(rawId) ?? 0 : 0);
+    return AuthUser(
+      id: id,
+      fullName: (json['fullName'] as String?) ??
+          (json['name'] as String?) ??
+          fallbackName,
+      email: (json['email'] as String?) ?? fallbackEmail,
+    );
+  }
+}
+
 /// Result returned by PHP authentication endpoints.
 class AuthApiResult {
   const AuthApiResult({
     required this.success,
     required this.message,
     this.token,
+    this.user,
   });
 
   final bool success;
   final String message;
   final String? token;
+  final AuthUser? user;
 }
 
-/// Handles Sign In, Sign Up, and password reset calls to the PHP backend.
-/// Never fabricates successful authentication when the backend is unavailable.
+/// Active client-side authentication state synced with SecureStorageService.
+class AuthSession {
+  const AuthSession({
+    this.user,
+    this.token,
+    this.isRestoring = false,
+  });
+
+  final AuthUser? user;
+  final String? token;
+  final bool isRestoring;
+
+  bool get isAuthenticated =>
+      token != null && token!.isNotEmpty && user != null;
+}
+
+/// Handles Sign In, Sign Up, session verification, and password reset calls to
+/// the PHP backend. Never fabricates authentication when the backend fails.
 class AuthService {
   AuthService({
     required this.dioClient,
@@ -46,12 +103,22 @@ class AuthService {
           data is Map<String, dynamic> &&
           data['token'] is String) {
         final String token = data['token'] as String;
-        await storage.saveSession(token: token, email: email);
+        final dynamic rawUser = data['user'];
+        final AuthUser user = rawUser is Map<String, dynamic>
+            ? AuthUser.fromJson(rawUser, fallbackEmail: email)
+            : AuthUser(id: 0, fullName: '', email: email);
+
+        await storage.saveSession(
+          token: token,
+          email: user.email,
+          fullName: user.fullName,
+        );
         dioClient.setAuthToken(token);
         return AuthApiResult(
           success: true,
           message: (data['message'] as String?) ?? 'Signed in successfully.',
           token: token,
+          user: user,
         );
       }
 
@@ -91,14 +158,28 @@ class AuthService {
       if ((response.statusCode == 200 || response.statusCode == 201) &&
           data is Map<String, dynamic>) {
         final String? token = data['token'] as String?;
+        final dynamic rawUser = data['user'];
+        final AuthUser user = rawUser is Map<String, dynamic>
+            ? AuthUser.fromJson(
+                rawUser,
+                fallbackEmail: email,
+                fallbackName: fullName,
+              )
+            : AuthUser(id: 0, fullName: fullName, email: email);
+
         if (token != null && token.isNotEmpty) {
-          await storage.saveSession(token: token, email: email);
+          await storage.saveSession(
+            token: token,
+            email: user.email,
+            fullName: user.fullName,
+          );
           dioClient.setAuthToken(token);
         }
         return AuthApiResult(
           success: true,
           message: (data['message'] as String?) ?? 'Account created.',
           token: token,
+          user: user,
         );
       }
 
@@ -116,6 +197,28 @@ class AuthService {
         success: false,
         message: 'Unexpected error while creating account.',
       );
+    }
+  }
+
+  Future<AuthUser?> fetchCurrentUser() async {
+    try {
+      final Response<dynamic> response =
+          await dioClient.client.get<dynamic>(ApiConfig.mePath);
+      final dynamic data = response.data;
+      if (response.statusCode == 200 &&
+          data is Map<String, dynamic> &&
+          data['user'] is Map<String, dynamic>) {
+        return AuthUser.fromJson(data['user'] as Map<String, dynamic>);
+      }
+      return null;
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 401) {
+        await storage.clearSession();
+        dioClient.setAuthToken(null);
+      }
+      return null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -185,3 +288,74 @@ final authServiceProvider = Provider<AuthService>((Ref ref) {
     storage: ref.watch(secureStorageProvider),
   );
 });
+
+/// Reactive authentication session state persisted across app restarts.
+class AuthSessionNotifier extends Notifier<AuthSession> {
+  @override
+  AuthSession build() {
+    Future<void>.microtask(restoreSession);
+    return const AuthSession();
+  }
+
+  Future<void> restoreSession() async {
+    final SecureStorageService storage = ref.read(secureStorageProvider);
+    final ({String token, String email, String fullName})? saved =
+        await storage.readSession();
+    if (saved == null) {
+      return;
+    }
+
+    ref.read(dioClientProvider).setAuthToken(saved.token);
+    state = AuthSession(
+      token: saved.token,
+      user: AuthUser(
+        id: 0,
+        fullName: saved.fullName,
+        email: saved.email,
+      ),
+      isRestoring: true,
+    );
+
+    final AuthUser? remoteUser =
+        await ref.read(authServiceProvider).fetchCurrentUser();
+    if (remoteUser != null) {
+      await storage.saveSession(
+        token: saved.token,
+        email: remoteUser.email,
+        fullName: remoteUser.fullName,
+      );
+      state = AuthSession(
+        token: saved.token,
+        user: remoteUser,
+        isRestoring: false,
+      );
+      return;
+    }
+
+    final String? remainingToken = await storage.readToken();
+    if (remainingToken == null) {
+      state = const AuthSession();
+    } else {
+      state = AuthSession(
+        token: saved.token,
+        user: state.user,
+        isRestoring: false,
+      );
+    }
+  }
+
+  void setSession({required AuthUser user, required String token}) {
+    state = AuthSession(user: user, token: token);
+  }
+
+  Future<void> signOut() async {
+    ref.read(dioClientProvider).setAuthToken(null);
+    state = const AuthSession();
+    await ref.read(secureStorageProvider).clearSession();
+  }
+}
+
+final authSessionProvider =
+    NotifierProvider<AuthSessionNotifier, AuthSession>(
+  AuthSessionNotifier.new,
+);

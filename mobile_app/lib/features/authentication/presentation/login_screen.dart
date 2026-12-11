@@ -25,6 +25,8 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final FocusNode _emailFocus = FocusNode();
+  final FocusNode _passwordFocus = FocusNode();
 
   bool _obscurePassword = true;
   bool _isLoading = false;
@@ -37,11 +39,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
   void _validateEmailLive(String value) {
     setState(() {
+      _statusMessage = null;
       _emailError =
           value.isEmpty ? null : NeoValidators.validateEmail(value);
     });
@@ -49,12 +54,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   void _validatePasswordLive(String value) {
     setState(() {
+      _statusMessage = null;
       _passwordError =
           value.isEmpty ? null : NeoValidators.validateLoginPassword(value);
     });
   }
 
   Future<void> _handleSignIn() async {
+    FocusScope.of(context).unfocus();
     final String? emailErr = NeoValidators.validateEmail(_emailController.text);
     final String? passErr =
         NeoValidators.validateLoginPassword(_passwordController.text);
@@ -70,8 +77,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
 
     setState(() => _isLoading = true);
+    final String trimmedEmail = _emailController.text.trim().toLowerCase();
     final AuthApiResult result = await ref.read(authServiceProvider).login(
-          email: _emailController.text.trim(),
+          email: trimmedEmail,
           password: _passwordController.text,
         );
     if (!mounted) {
@@ -85,6 +93,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     if (result.success) {
+      if (result.user != null && result.token != null) {
+        ref.read(authSessionProvider.notifier).setSession(
+              user: result.user!,
+              token: result.token!,
+            );
+      }
       context.go(AppRoutes.chat);
     }
   }
@@ -241,43 +255,63 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                       ],
                       const SizedBox(height: NeoConstants.gutterMd),
-                      NeoTextField(
-                        label: 'Email address',
-                        hintText: 'you@example.com',
-                        prefixIcon: Icons.mail_outline_rounded,
-                        controller: _emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: TextInputAction.next,
-                        errorText: _emailError,
-                        showValidBadge: emailValid,
-                        onChanged: _validateEmailLive,
-                      ),
-                      const SizedBox(height: NeoConstants.gutterMd),
-                      NeoTextField(
-                        label: 'Password',
-                        hintText: 'Enter your password',
-                        prefixIcon: Icons.lock_outline_rounded,
-                        controller: _passwordController,
-                        obscureText: _obscurePassword,
-                        textInputAction: TextInputAction.done,
-                        errorText: _passwordError,
-                        onChanged: _validatePasswordLive,
-                        suffixWidget: IconButton(
-                          tooltip: _obscurePassword
-                              ? 'Show password'
-                              : 'Hide password',
-                          onPressed: () {
-                            setState(
-                              () => _obscurePassword = !_obscurePassword,
-                            );
-                          },
-                          icon: Icon(
-                            _obscurePassword
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
-                            size: 20,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
+                      AutofillGroup(
+                        child: Column(
+                          children: <Widget>[
+                            NeoTextField(
+                              label: 'Email address',
+                              hintText: 'you@example.com',
+                              prefixIcon: Icons.mail_outline_rounded,
+                              controller: _emailController,
+                              focusNode: _emailFocus,
+                              enabled: !_isLoading,
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              autofillHints: const <String>[
+                                AutofillHints.email,
+                              ],
+                              errorText: _emailError,
+                              showValidBadge: emailValid,
+                              onChanged: _validateEmailLive,
+                              onSubmitted: (_) =>
+                                  _passwordFocus.requestFocus(),
+                            ),
+                            const SizedBox(height: NeoConstants.gutterMd),
+                            NeoTextField(
+                              label: 'Password',
+                              hintText: 'Enter your password',
+                              prefixIcon: Icons.lock_outline_rounded,
+                              controller: _passwordController,
+                              focusNode: _passwordFocus,
+                              enabled: !_isLoading,
+                              obscureText: _obscurePassword,
+                              textInputAction: TextInputAction.done,
+                              autofillHints: const <String>[
+                                AutofillHints.password,
+                              ],
+                              errorText: _passwordError,
+                              onChanged: _validatePasswordLive,
+                              onSubmitted: (_) => _handleSignIn(),
+                              suffixWidget: IconButton(
+                                tooltip: _obscurePassword
+                                    ? 'Show password'
+                                    : 'Hide password',
+                                onPressed: () {
+                                  setState(
+                                    () =>
+                                        _obscurePassword = !_obscurePassword,
+                                  );
+                                },
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  size: 20,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       Align(

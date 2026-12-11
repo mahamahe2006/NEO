@@ -10,20 +10,22 @@ use NeoAi\Core\Response;
 use NeoAi\Services\AgentAutomationService;
 use NeoAi\Services\AiService;
 use NeoAi\Services\AssistantService;
-use NeoAi\Services\TokenService;
+use NeoAi\Services\AuthService;
+use NeoAi\Services\ConversationService;
 use Throwable;
 
 /**
- * Handles live AI chat (Kaggle Qwen3 + LoRA), optional MySQL persistence,
- * automation actions, and curated Explore topics.
+ * Handles live AI chat (Kaggle Qwen3 + LoRA), MySQL conversation persistence,
+ * automation intents, and curated Explore topics.
  */
 final class ChatController
 {
     public function __construct(
         private readonly AiService $aiService = new AiService(),
         private readonly AssistantService $assistantService = new AssistantService(),
-        private readonly AgentAutomationService $automationService = new AgentAutomationService(),
-        private readonly TokenService $tokenService = new TokenService()
+        private readonly AuthService $authService = new AuthService(),
+        private readonly ConversationService $conversationService = new ConversationService(),
+        private readonly AgentAutomationService $automationService = new AgentAutomationService()
     ) {
     }
 
@@ -45,7 +47,7 @@ final class ChatController
     public function getHistory(Request $request): void
     {
         try {
-            $userId = $this->tokenService->extractUserIdFromGlobals();
+            $userId = $this->resolveOptionalUserId($request);
             $limit = isset($request->query['limit']) && ctype_digit($request->query['limit'])
                 ? (int) $request->query['limit']
                 : 30;
@@ -85,7 +87,7 @@ final class ChatController
             $history = $this->automationService->normalizeHistory($request->body['history'] ?? []);
             $rawLang = $request->body['language'] ?? 'auto';
             $preferredLang = is_string($rawLang) && trim($rawLang) !== '' ? trim($rawLang) : 'auto';
-            $userId = $this->tokenService->extractUserIdFromGlobals();
+            $userId = $this->resolveOptionalUserId($request);
 
             $turn = $this->automationService->processConversationTurn(
                 $this->aiService,
@@ -98,22 +100,45 @@ final class ChatController
             );
             $reply = (string) $turn['reply'];
 
-            $conversationId = $request->body['conversation_id'] ?? null;
-            $this->automationService->persistConversationExchange(
-                $userId,
-                is_int($conversationId) ? $conversationId : null,
-                $message,
-                $reply
-            );
+            $rawConversationId = $request->body['conversation_id'] ?? null;
+            $conversationId = is_int($rawConversationId)
+                ? $rawConversationId
+                : (is_string($rawConversationId) && ctype_digit($rawConversationId) ? (int) $rawConversationId : null);
 
-            Response::json([
+            $persistedConversation = null;
+            if ($userId !== null) {
+                try {
+                    $persistedConversation = $this->conversationService->appendExchange(
+                        $userId,
+                        $conversationId,
+                        $message,
+                        $reply
+                    );
+                } catch (Throwable $exception) {
+                    error_log('[Auth Chat Persistence Skipped] ' . $exception->getMessage());
+                }
+            } else {
+                $this->automationService->persistConversationExchange(
+                    null,
+                    $conversationId,
+                    $message,
+                    $reply
+                );
+            }
+
+            $payload = [
                 'success' => true,
                 'reply' => $reply,
                 'spoken_reply' => $turn['spoken_reply'],
                 'detected_lang' => $turn['detected_lang'],
                 'action' => $turn['action'],
                 'requires_approval' => $turn['requires_approval'],
-            ], 200);
+            ];
+            if ($persistedConversation !== null) {
+                $payload['conversation'] = $persistedConversation;
+            }
+
+            Response::json($payload, 200);
         } catch (HttpException $exception) {
             Response::json([
                 'success' => false,
@@ -125,6 +150,20 @@ final class ChatController
                 'success' => false,
                 'error' => 'Unable to process chat request right now.',
             ], 500);
+        }
+    }
+
+    private function resolveOptionalUserId(Request $request): ?int
+    {
+        $bearerToken = $request->bearerToken();
+        if ($bearerToken === null) {
+            return null;
+        }
+        try {
+            $user = $this->authService->authenticateToken($bearerToken);
+            return $user['id'];
+        } catch (Throwable) {
+            return null;
         }
     }
 }

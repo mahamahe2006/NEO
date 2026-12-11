@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/chat/models/chat_models.dart';
 import 'api_config.dart';
 import 'dio_client.dart';
 
@@ -29,7 +30,8 @@ class AgentActionModel {
     return AgentActionModel(
       id: json['id'] is num ? (json['id'] as num).toInt() : null,
       name: (json['name'] ?? json['action_name'] ?? 'custom_action').toString(),
-      title: (json['title'] ?? _prettyTitle((json['action_name'] ?? 'Action').toString()))
+      title: (json['title'] ??
+              _prettyTitle((json['action_name'] ?? 'Action').toString()))
           .toString(),
       subtitle: (json['subtitle'] ??
               payloadMap['task'] ??
@@ -89,6 +91,7 @@ class ChatApiResponse {
     this.detectedLang,
     this.action,
     this.source,
+    this.conversation,
     this.isTunnelError = false,
   });
 
@@ -98,10 +101,12 @@ class ChatApiResponse {
   final String? detectedLang;
   final AgentActionModel? action;
   final String? source;
+  final ChatConversation? conversation;
   final bool isTunnelError;
 }
 
-/// Communicates with the PHP backend chat, voice-agent, and automation endpoints.
+/// Communicates with the PHP backend chat, conversation history, voice-agent,
+/// and automation endpoints.
 class ChatApiService {
   ChatApiService(this._dioClient);
 
@@ -109,17 +114,18 @@ class ChatApiService {
 
   Future<ChatApiResponse> sendMessage(
     String text, {
+    int? conversationId,
     List<Map<String, String>> history = const <Map<String, String>>[],
-    String language = 'auto',
   }) {
-    return _postTurn(
-      ApiConfig.chatPath,
-      <String, dynamic>{
-        'message': text,
-        'history': history,
-        'language': language,
-      },
-    );
+    final Map<String, dynamic> payload = <String, dynamic>{
+      'message': text,
+      'history': history,
+      'language': 'auto',
+    };
+    if (conversationId != null && conversationId > 0) {
+      payload['conversation_id'] = conversationId;
+    }
+    return _postTurn(ApiConfig.chatPath, payload);
   }
 
   Future<ChatApiResponse> sendAgentTurn(
@@ -139,29 +145,66 @@ class ChatApiService {
     );
   }
 
-  Future<List<Map<String, String>>> fetchChatHistory({int limit = 30}) async {
-    try {
-      final Response<dynamic> response = await _dioClient.client.get<dynamic>(
-        ApiConfig.chatHistoryPath,
-        queryParameters: <String, dynamic>{'limit': limit},
-      );
-      final dynamic body = response.data;
-      if (response.statusCode == 200 &&
-          body is Map<String, dynamic> &&
-          body['messages'] is List) {
-        return (body['messages'] as List<dynamic>)
-            .whereType<Map<String, dynamic>>()
-            .map((Map<String, dynamic> m) => <String, String>{
-                  'role': (m['role'] ?? 'assistant').toString(),
-                  'content': (m['content'] ?? '').toString(),
-                })
-            .where((Map<String, String> m) => m['content']!.trim().isNotEmpty)
-            .toList();
-      }
-      return const <Map<String, String>>[];
-    } catch (_) {
-      return const <Map<String, String>>[];
+  Future<List<ChatConversation>> listConversations() async {
+    final Response<dynamic> response =
+        await _dioClient.client.get<dynamic>(ApiConfig.conversationsPath);
+    final dynamic body = response.data;
+    if (response.statusCode == 200 &&
+        body is Map<String, dynamic> &&
+        body['conversations'] is List<dynamic>) {
+      return (body['conversations'] as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .map(ChatConversation.fromJson)
+          .toList();
     }
+    return const <ChatConversation>[];
+  }
+
+  Future<({ChatConversation conversation, List<ChatMessage> messages})?>
+      getConversation(int id) async {
+    final Response<dynamic> response = await _dioClient.client
+        .get<dynamic>('${ApiConfig.conversationsPath}/$id');
+    final dynamic body = response.data;
+    if (response.statusCode == 200 &&
+        body is Map<String, dynamic> &&
+        body['conversation'] is Map<String, dynamic>) {
+      final ChatConversation convo = ChatConversation.fromJson(
+        body['conversation'] as Map<String, dynamic>,
+      );
+      final List<dynamic> rawMsgs =
+          (body['messages'] as List<dynamic>?) ?? const <dynamic>[];
+      final List<ChatMessage> messages = rawMsgs
+          .whereType<Map<String, dynamic>>()
+          .map(ChatMessage.fromJson)
+          .toList();
+      return (
+        conversation: convo.copyWith(messages: messages),
+        messages: messages,
+      );
+    }
+    return null;
+  }
+
+  Future<ChatConversation?> renameConversation(int id, String title) async {
+    final Response<dynamic> response = await _dioClient.client.patch<dynamic>(
+      '${ApiConfig.conversationsPath}/$id',
+      data: <String, dynamic>{'title': title},
+    );
+    final dynamic body = response.data;
+    if (response.statusCode == 200 &&
+        body is Map<String, dynamic> &&
+        body['conversation'] is Map<String, dynamic>) {
+      return ChatConversation.fromJson(
+        body['conversation'] as Map<String, dynamic>,
+      );
+    }
+    return null;
+  }
+
+  Future<bool> deleteConversation(int id) async {
+    final Response<dynamic> response = await _dioClient.client
+        .delete<dynamic>('${ApiConfig.conversationsPath}/$id');
+    return response.statusCode == 200;
   }
 
   Future<({bool success, String message})> updateAiTunnelUrl(String url) async {
@@ -269,10 +312,7 @@ class ChatApiService {
           body is Map<String, dynamic> &&
           body['reply'] is String) {
         final dynamic rawAction = body['action'];
-        final AgentActionModel? parsedAction = rawAction is Map<String, dynamic>
-            ? AgentActionModel.fromJson(rawAction)
-            : null;
-
+        final dynamic rawConvo = body['conversation'];
         return ChatApiResponse(
           success: true,
           message: body['reply'] as String,
@@ -280,8 +320,13 @@ class ChatApiService {
               ? body['spoken_reply'] as String
               : body['reply'] as String,
           detectedLang: body['detected_lang'] as String?,
-          action: parsedAction,
+          action: rawAction is Map<String, dynamic>
+              ? AgentActionModel.fromJson(rawAction)
+              : null,
           source: body['source'] as String?,
+          conversation: rawConvo is Map<String, dynamic>
+              ? ChatConversation.fromJson(rawConvo)
+              : null,
         );
       }
 

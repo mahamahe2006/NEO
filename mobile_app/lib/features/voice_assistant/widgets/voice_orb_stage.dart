@@ -104,43 +104,46 @@ class _VoiceOrbStageState extends State<VoiceOrbStage>
 
                 return Transform.scale(
                   scale: scale,
-                  child: Container(
+                  child: SizedBox(
                     width: 204,
                     height: 204,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: isDark
-                          ? <BoxShadow>[
-                              BoxShadow(
-                                color: accentColor.withValues(alpha: glow),
-                                blurRadius: 42,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: <Widget>[
+                        if (isDark)
+                          Container(
+                            width: 204,
+                            height: 204,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: <Color>[
+                                  accentColor.withValues(alpha: glow * 0.5),
+                                  Colors.transparent,
+                                ],
+                                stops: const <double>[0.0, 0.72],
                               ),
-                            ]
-                          : null,
+                            ),
+                          ),
+                        child!,
+                      ],
                     ),
-                    child: child,
                   ),
                 );
               },
-              child: ShaderMask(
-                shaderCallback: (Rect bounds) {
-                  return const RadialGradient(
-                    colors: <Color>[
-                      Colors.white,
-                      Colors.white,
-                      Colors.transparent,
-                    ],
-                    stops: <double>[0.0, 0.54, 0.80],
-                  ).createShader(bounds);
-                },
-                blendMode: BlendMode.dstIn,
-                child: Transform.scale(
-                  scale: 1.1,
-                  child: Image.asset(
-                    isDark
-                        ? NeoConstants.emblemAssetPath
-                        : NeoConstants.emblemLightAssetPath,
-                    fit: BoxFit.cover,
+              child: ClipOval(
+                child: SizedBox(
+                  width: 196,
+                  height: 196,
+                  child: Transform.scale(
+                    scale: 1.08,
+                    child: Image.asset(
+                      isDark
+                          ? NeoConstants.emblemAssetPath
+                          : NeoConstants.emblemLightAssetPath,
+                      fit: BoxFit.cover,
+                      filterQuality: FilterQuality.high,
+                    ),
                   ),
                 ),
               ),

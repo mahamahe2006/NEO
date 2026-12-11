@@ -9,7 +9,7 @@ use NeoAi\Core\Request;
 use NeoAi\Core\Response;
 use NeoAi\Services\AgentAutomationService;
 use NeoAi\Services\AiService;
-use NeoAi\Services\TokenService;
+use NeoAi\Services\AuthService;
 use Throwable;
 
 /**
@@ -20,7 +20,7 @@ final class AgentController
     public function __construct(
         private readonly AiService $aiService = new AiService(),
         private readonly AgentAutomationService $automationService = new AgentAutomationService(),
-        private readonly TokenService $tokenService = new TokenService()
+        private readonly AuthService $authService = new AuthService()
     ) {
     }
 
@@ -44,7 +44,7 @@ final class AgentController
             $history = $this->automationService->normalizeHistory($request->body['history'] ?? []);
             $rawLang = $request->body['language'] ?? 'auto';
             $preferredLang = is_string($rawLang) && trim($rawLang) !== '' ? trim($rawLang) : 'auto';
-            $userId = $this->tokenService->extractUserIdFromGlobals();
+            $userId = $this->resolveOptionalUserId($request);
 
             $turn = $this->automationService->processConversationTurn(
                 $this->aiService,
@@ -92,7 +92,7 @@ final class AgentController
     public function listActions(Request $request): void
     {
         try {
-            $userId = $this->tokenService->extractUserIdFromGlobals();
+            $userId = $this->resolveOptionalUserId($request);
             $limit = isset($request->query['limit']) && ctype_digit($request->query['limit'])
                 ? (int) $request->query['limit']
                 : 15;
@@ -138,7 +138,7 @@ final class AgentController
                 ? trim($request->body['execution_status'])
                 : null;
 
-            $userId = $this->tokenService->extractUserIdFromGlobals();
+            $userId = $this->resolveOptionalUserId($request);
             $outcome = $this->automationService->updateActionStatus(
                 $actionId,
                 $userId,
@@ -189,6 +189,20 @@ final class AgentController
                 'success' => false,
                 'error' => 'Unable to update AI tunnel URL.',
             ], 500);
+        }
+    }
+
+    private function resolveOptionalUserId(Request $request): ?int
+    {
+        $bearerToken = $request->bearerToken();
+        if ($bearerToken === null) {
+            return null;
+        }
+        try {
+            $user = $this->authService->authenticateToken($bearerToken);
+            return $user['id'];
+        } catch (Throwable) {
+            return null;
         }
     }
 }

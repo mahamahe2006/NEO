@@ -1,0 +1,493 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../services/api/chat_api_service.dart';
+import '../../../services/authentication/auth_service.dart';
+import '../../../services/automation/automation_service.dart';
+import '../models/chat_models.dart';
+
+/// Immutable UI state for NEO AI Chat & Sidebar History.
+class ChatState {
+  const ChatState({
+    this.conversations = const <ChatConversation>[],
+    this.activeConversationId,
+    this.activeMessages = const <ChatMessage>[],
+    this.selectedSection = ChatNavSection.newChat,
+    this.searchQuery = '',
+    this.isLoadingHistory = false,
+    this.isLoadingConversation = false,
+    this.isSending = false,
+    this.historyError,
+  });
+
+  final List<ChatConversation> conversations;
+  final int? activeConversationId;
+  final List<ChatMessage> activeMessages;
+  final ChatNavSection selectedSection;
+  final String searchQuery;
+  final bool isLoadingHistory;
+  final bool isLoadingConversation;
+  final bool isSending;
+  final String? historyError;
+
+  ChatConversation? get activeConversation {
+    if (activeConversationId == null) {
+      return null;
+    }
+    for (final ChatConversation c in conversations) {
+      if (c.id == activeConversationId) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  List<ChatConversation> get filteredConversations {
+    final String query = searchQuery.trim().toLowerCase();
+    if (query.isEmpty) {
+      return conversations;
+    }
+    return conversations
+        .where((ChatConversation c) => c.title.toLowerCase().contains(query))
+        .toList();
+  }
+
+  ChatState copyWith({
+    List<ChatConversation>? conversations,
+    Object? activeConversationId = _sentinel,
+    List<ChatMessage>? activeMessages,
+    ChatNavSection? selectedSection,
+    String? searchQuery,
+    bool? isLoadingHistory,
+    bool? isLoadingConversation,
+    bool? isSending,
+    Object? historyError = _sentinel,
+  }) {
+    return ChatState(
+      conversations: conversations ?? this.conversations,
+      activeConversationId: identical(activeConversationId, _sentinel)
+          ? this.activeConversationId
+          : activeConversationId as int?,
+      activeMessages: activeMessages ?? this.activeMessages,
+      selectedSection: selectedSection ?? this.selectedSection,
+      searchQuery: searchQuery ?? this.searchQuery,
+      isLoadingHistory: isLoadingHistory ?? this.isLoadingHistory,
+      isLoadingConversation:
+          isLoadingConversation ?? this.isLoadingConversation,
+      isSending: isSending ?? this.isSending,
+      historyError: identical(historyError, _sentinel)
+          ? this.historyError
+          : historyError as String?,
+    );
+  }
+}
+
+const Object _sentinel = Object();
+
+/// Manages New Chat creation, real conversation history loading/searching,
+/// renaming, deleting, and message sending against the PHP backend.
+class ChatNotifier extends Notifier<ChatState> {
+  int _localTempConvoCounter = -1;
+  int _localMessageCounter = 1;
+
+  @override
+  ChatState build() {
+    final AuthSession auth = ref.watch(authSessionProvider);
+    if (auth.isAuthenticated) {
+      Future<void>.microtask(loadHistory);
+    }
+    return const ChatState();
+  }
+
+  /// Fetches saved conversations from the PHP backend when authenticated.
+  Future<void> loadHistory() async {
+    final AuthSession auth = ref.read(authSessionProvider);
+    if (!auth.isAuthenticated) {
+      return;
+    }
+
+    state = state.copyWith(isLoadingHistory: true, historyError: null);
+    try {
+      final List<ChatConversation> remote =
+          await ref.read(chatApiServiceProvider).listConversations();
+      final Map<int, List<ChatMessage>> cachedMessages =
+          <int, List<ChatMessage>>{
+        for (final ChatConversation c in state.conversations)
+          if (c.messages.isNotEmpty) c.id: c.messages,
+      };
+      final List<ChatConversation> merged = remote
+          .map(
+            (ChatConversation c) => cachedMessages.containsKey(c.id)
+                ? c.copyWith(messages: cachedMessages[c.id])
+                : c,
+          )
+          .toList();
+
+      // Retain any unsynced local-only conversations created while offline.
+      final List<ChatConversation> localOnly =
+          state.conversations.where((ChatConversation c) => c.id < 0).toList();
+      final List<ChatConversation> combined = <ChatConversation>[
+        ...merged,
+        ...localOnly,
+      ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+
+      state = state.copyWith(
+        conversations: combined,
+        isLoadingHistory: false,
+      );
+    } catch (_) {
+      state = state.copyWith(
+        isLoadingHistory: false,
+        historyError: 'Could not sync conversation history.',
+      );
+    }
+  }
+
+  /// Clears active view to an empty NEO AI welcome state without deleting history.
+  void startNewChat() {
+    state = state.copyWith(
+      activeConversationId: null,
+      activeMessages: const <ChatMessage>[],
+      selectedSection: ChatNavSection.newChat,
+    );
+  }
+
+  /// Switches sidebar highlight to History and refreshes saved conversations.
+  Future<void> selectHistorySection() async {
+    state = state.copyWith(selectedSection: ChatNavSection.history);
+    await loadHistory();
+  }
+
+  void setSearchQuery(String query) {
+    state = state.copyWith(searchQuery: query);
+  }
+
+  /// Reopens an existing conversation and loads its full persisted message list.
+  Future<void> selectConversation(ChatConversation conversation) async {
+    state = state.copyWith(
+      activeConversationId: conversation.id,
+      activeMessages: conversation.messages,
+      selectedSection: ChatNavSection.history,
+      isLoadingConversation: conversation.id > 0,
+    );
+
+    if (conversation.id <= 0) {
+      return;
+    }
+
+    try {
+      final result =
+          await ref.read(chatApiServiceProvider).getConversation(conversation.id);
+      if (result != null && state.activeConversationId == conversation.id) {
+        final List<ChatConversation> updatedList = state.conversations
+            .map(
+              (ChatConversation c) =>
+                  c.id == conversation.id ? result.conversation : c,
+            )
+            .toList();
+        state = state.copyWith(
+          conversations: updatedList,
+          activeMessages: result.messages,
+          isLoadingConversation: false,
+        );
+      } else {
+        state = state.copyWith(isLoadingConversation: false);
+      }
+    } catch (_) {
+      state = state.copyWith(isLoadingConversation: false);
+    }
+  }
+
+  /// Sends a user message, executes safe automations, saves/creates the conversation,
+  /// and returns the API response + optional navigation/automation outcome.
+  Future<({ChatApiResponse reply, AutomationExecutionResult? execution})?> sendMessage(
+    String rawText,
+  ) async {
+    final String text = rawText.trim();
+    if (text.isEmpty || state.isSending) {
+      return null;
+    }
+
+    final DateTime now = DateTime.now();
+    final List<Map<String, String>> history = state.activeMessages
+        .where((ChatMessage m) => !m.isNotice && m.content.trim().isNotEmpty)
+        .skip(state.activeMessages.length > 12
+            ? state.activeMessages.length - 12
+            : 0)
+        .map(
+          (ChatMessage m) => <String, String>{
+            'role': m.role,
+            'content': m.content,
+          },
+        )
+        .toList();
+
+    final ChatMessage userMsg = ChatMessage(
+      id: _localMessageCounter++,
+      role: 'user',
+      content: text,
+      createdAt: now,
+    );
+
+    final int? targetIdBeforeSend = state.activeConversationId;
+    int resolvedId = targetIdBeforeSend ?? _localTempConvoCounter--;
+    List<ChatMessage> nextMessages = <ChatMessage>[
+      ...state.activeMessages,
+      userMsg,
+    ];
+
+    // Save conversation into history on first message without deleting earlier ones.
+    List<ChatConversation> nextConversations =
+        List<ChatConversation>.from(state.conversations);
+    if (targetIdBeforeSend == null) {
+      nextConversations.insert(
+        0,
+        ChatConversation(
+          id: resolvedId,
+          title: deriveConversationTitle(text),
+          createdAt: now,
+          updatedAt: now,
+          messages: nextMessages,
+        ),
+      );
+    } else {
+      nextConversations = _upsertConversation(
+        nextConversations,
+        matchId: resolvedId,
+        messages: nextMessages,
+        updatedAt: now,
+      );
+    }
+
+    state = state.copyWith(
+      activeConversationId: resolvedId,
+      activeMessages: nextMessages,
+      conversations: nextConversations,
+      isSending: true,
+    );
+
+    final ChatApiResponse reply = await ref.read(chatApiServiceProvider).sendMessage(
+          text,
+          conversationId: resolvedId > 0 ? resolvedId : null,
+          history: history,
+        );
+
+    final AgentActionModel? action = reply.action;
+    AutomationExecutionResult? execResult;
+    if (action != null && !action.requiresApproval) {
+      execResult =
+          await ref.read(automationServiceProvider).executeAction(action);
+    }
+
+    final DateTime replyTime = DateTime.now();
+    final ChatMessage assistantMsg = ChatMessage(
+      id: _localMessageCounter++,
+      role: 'assistant',
+      content: reply.message,
+      createdAt: replyTime,
+      isNotice: !reply.success,
+      isTunnelError: reply.isTunnelError,
+      spokenReply: reply.spokenReply,
+      detectedLang: reply.detectedLang,
+      action: action,
+      actionStatus: execResult?.message,
+      actionApproved: execResult?.executed ?? false,
+    );
+
+    final int currentActiveId = state.activeConversationId ?? resolvedId;
+    final List<ChatMessage> completedMessages = <ChatMessage>[
+      ...nextMessages,
+      assistantMsg,
+    ];
+
+    final ChatConversation? serverConvo = reply.conversation;
+    final int finalId = serverConvo?.id ?? resolvedId;
+
+    List<ChatConversation> updatedList = List<ChatConversation>.from(
+      state.conversations,
+    );
+    if (serverConvo != null) {
+      updatedList.removeWhere(
+        (ChatConversation c) => c.id == resolvedId || c.id == serverConvo.id,
+      );
+      updatedList.insert(
+        0,
+        serverConvo.copyWith(messages: completedMessages),
+      );
+    } else {
+      updatedList = _upsertConversation(
+        updatedList,
+        matchId: resolvedId,
+        messages: completedMessages,
+        updatedAt: replyTime,
+      );
+    }
+
+    final bool stillViewingThisThread = currentActiveId == resolvedId;
+    state = state.copyWith(
+      activeConversationId:
+          stillViewingThisThread ? finalId : state.activeConversationId,
+      activeMessages:
+          stillViewingThisThread ? completedMessages : state.activeMessages,
+      conversations: updatedList,
+      isSending: false,
+    );
+
+    return (reply: reply, execution: execResult);
+  }
+
+  Future<void> approveMessageAction(int messageId) async {
+    final ChatMessage? target = state.activeMessages
+        .cast<ChatMessage?>()
+        .firstWhere((ChatMessage? m) => m?.id == messageId, orElse: () => null);
+    final AgentActionModel? action = target?.action;
+    if (target == null || action == null) {
+      return;
+    }
+    final AutomationExecutionResult exec = await ref
+        .read(automationServiceProvider)
+        .executeAction(action, userApproved: true);
+    _updateMessageById(
+      messageId,
+      target.copyWith(
+        actionApproved: exec.executed,
+        actionStatus: exec.message,
+      ),
+    );
+  }
+
+  Future<void> rejectMessageAction(int messageId) async {
+    final ChatMessage? target = state.activeMessages
+        .cast<ChatMessage?>()
+        .firstWhere((ChatMessage? m) => m?.id == messageId, orElse: () => null);
+    final AgentActionModel? action = target?.action;
+    if (target == null || action == null) {
+      return;
+    }
+    await ref.read(automationServiceProvider).rejectAction(action);
+    _updateMessageById(
+      messageId,
+      target.copyWith(
+        actionRejected: true,
+        actionStatus: 'Action cancelled.',
+      ),
+    );
+  }
+
+  void _updateMessageById(int messageId, ChatMessage replacement) {
+    final List<ChatMessage> updated = state.activeMessages
+        .map((ChatMessage m) => m.id == messageId ? replacement : m)
+        .toList();
+    state = state.copyWith(activeMessages: updated);
+  }
+
+  /// Renames a conversation in local state and persists via PHP when synced.
+  Future<bool> renameConversation(int id, String rawTitle) async {
+    final String title = rawTitle.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (title.isEmpty) {
+      return false;
+    }
+
+    final List<ChatConversation> previous = state.conversations;
+    state = state.copyWith(
+      conversations: state.conversations
+          .map(
+            (ChatConversation c) => c.id == id ? c.copyWith(title: title) : c,
+          )
+          .toList(),
+    );
+
+    if (id <= 0) {
+      return true;
+    }
+
+    try {
+      final ChatConversation? updated =
+          await ref.read(chatApiServiceProvider).renameConversation(id, title);
+      if (updated != null) {
+        state = state.copyWith(
+          conversations: state.conversations
+              .map(
+                (ChatConversation c) => c.id == id
+                    ? updated.copyWith(messages: c.messages)
+                    : c,
+              )
+              .toList(),
+        );
+        return true;
+      }
+      state = state.copyWith(conversations: previous);
+      return false;
+    } catch (_) {
+      state = state.copyWith(conversations: previous);
+      return false;
+    }
+  }
+
+  /// Deletes a conversation from local state and PHP/MySQL when synced.
+  Future<bool> deleteConversation(int id) async {
+    final List<ChatConversation> previous = state.conversations;
+    final int? previousActive = state.activeConversationId;
+    final List<ChatMessage> previousMsgs = state.activeMessages;
+
+    final List<ChatConversation> filtered =
+        state.conversations.where((ChatConversation c) => c.id != id).toList();
+    final bool deletedActive = state.activeConversationId == id;
+
+    state = state.copyWith(
+      conversations: filtered,
+      activeConversationId: deletedActive ? null : state.activeConversationId,
+      activeMessages:
+          deletedActive ? const <ChatMessage>[] : state.activeMessages,
+      selectedSection:
+          deletedActive ? ChatNavSection.newChat : state.selectedSection,
+    );
+
+    if (id <= 0) {
+      return true;
+    }
+
+    try {
+      final bool ok =
+          await ref.read(chatApiServiceProvider).deleteConversation(id);
+      if (!ok) {
+        state = state.copyWith(
+          conversations: previous,
+          activeConversationId: previousActive,
+          activeMessages: previousMsgs,
+        );
+      }
+      return ok;
+    } catch (_) {
+      state = state.copyWith(
+        conversations: previous,
+        activeConversationId: previousActive,
+        activeMessages: previousMsgs,
+      );
+      return false;
+    }
+  }
+
+  List<ChatConversation> _upsertConversation(
+    List<ChatConversation> list, {
+    required int matchId,
+    required List<ChatMessage> messages,
+    required DateTime updatedAt,
+  }) {
+    final int idx = list.indexWhere((ChatConversation c) => c.id == matchId);
+    if (idx < 0) {
+      return list;
+    }
+    final ChatConversation updated = list[idx].copyWith(
+      messages: messages,
+      updatedAt: updatedAt,
+    );
+    final List<ChatConversation> copy = List<ChatConversation>.from(list)
+      ..removeAt(idx)
+      ..insert(0, updated);
+    return copy;
+  }
+}
+
+final chatProvider = NotifierProvider<ChatNotifier, ChatState>(
+  ChatNotifier.new,
+);

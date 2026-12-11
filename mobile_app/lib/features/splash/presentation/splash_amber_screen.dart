@@ -194,7 +194,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                       ),
                     ),
 
-                    // Centerpiece Emblem (`logoReveal3D` + `goldenBreathe` + `orb-blend`)
+                    // Centerpiece Emblem (`logoReveal3D` + `goldenBreathe` + transparent radial `.orb-blend`)
                     Padding(
                       padding: const EdgeInsets.symmetric(
                         vertical: NeoConstants.gutterMd,
@@ -209,8 +209,8 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                           final double rotY = (-8 * math.pi / 180) * (1 - v);
                           final double scale = 0.88 + (0.12 * v);
                           final double breathe = _breatheController.value;
-                          final double glowAlpha = 0.14 + (0.14 * breathe);
-                          final double glowBlur = 28 + (18 * breathe);
+                          final double glowAlpha =
+                              isDark ? 0.08 + (0.10 * breathe) : 0.0;
 
                           final Matrix4 transform = Matrix4.identity()
                             ..setEntry(3, 2, 0.0014)
@@ -223,43 +223,48 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                             child: Transform(
                               alignment: Alignment.center,
                               transform: transform,
-                              child: Container(
-                                width: 184,
-                                height: 184,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  boxShadow: <BoxShadow>[
-                                    BoxShadow(
-                                      color: NeoColors.accentAmber
-                                          .withValues(alpha: glowAlpha),
-                                      blurRadius: glowBlur,
-                                    ),
+                              child: SizedBox(
+                                width: 192,
+                                height: 192,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: <Widget>[
+                                    if (isDark)
+                                      Container(
+                                        width: 192,
+                                        height: 192,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          gradient: RadialGradient(
+                                            colors: <Color>[
+                                              NeoColors.accentAmber
+                                                  .withValues(alpha: glowAlpha),
+                                              Colors.transparent,
+                                            ],
+                                            stops: const <double>[0.0, 0.72],
+                                          ),
+                                        ),
+                                      ),
+                                    child!,
                                   ],
                                 ),
-                                child: child,
                               ),
                             ),
                           );
                         },
-                        child: ShaderMask(
-                          shaderCallback: (Rect bounds) {
-                            return const RadialGradient(
-                              colors: <Color>[
-                                Colors.white,
-                                Colors.white,
-                                Colors.transparent,
-                              ],
-                              stops: <double>[0.0, 0.52, 0.78],
-                            ).createShader(bounds);
-                          },
-                          blendMode: BlendMode.dstIn,
-                          child: Transform.scale(
-                            scale: 1.12,
-                            child: Image.asset(
-                              isDark
-                                  ? NeoConstants.emblemAssetPath
-                                  : NeoConstants.emblemLightAssetPath,
-                              fit: BoxFit.cover,
+                        child: ClipOval(
+                          child: SizedBox(
+                            width: 184,
+                            height: 184,
+                            child: Transform.scale(
+                              scale: 1.1,
+                              child: Image.asset(
+                                isDark
+                                    ? NeoConstants.emblemAssetPath
+                                    : NeoConstants.emblemLightAssetPath,
+                                fit: BoxFit.cover,
+                                filterQuality: FilterQuality.high,
+                              ),
                             ),
                           ),
                         ),

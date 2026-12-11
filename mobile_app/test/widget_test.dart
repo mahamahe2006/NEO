@@ -7,11 +7,66 @@ import 'package:neo_ai/app.dart';
 import 'package:neo_ai/features/authentication/presentation/login_screen.dart';
 import 'package:neo_ai/features/authentication/presentation/signup_screen.dart';
 import 'package:neo_ai/features/chat/presentation/chat_screen.dart';
+import 'package:neo_ai/features/chat/widgets/chat_sidebar.dart';
 import 'package:neo_ai/features/splash/presentation/morph_dark_screen.dart';
 import 'package:neo_ai/features/splash/presentation/splash_amber_screen.dart';
 import 'package:neo_ai/features/splash/presentation/welcome_dark_screen.dart';
 import 'package:neo_ai/features/splash/widgets/liquid_orb_cta.dart';
 import 'package:neo_ai/features/voice_assistant/presentation/voice_orb_screen.dart';
+import 'package:neo_ai/services/api/dio_client.dart';
+import 'package:neo_ai/services/authentication/auth_service.dart';
+import 'package:neo_ai/services/authentication/secure_storage_service.dart';
+
+class _InMemoryAuthService extends AuthService {
+  _InMemoryAuthService()
+    : super(dioClient: DioClient(), storage: SecureStorageService());
+
+  final Map<String, ({String name, String password})> _accounts =
+      <String, ({String name, String password})>{};
+
+  @override
+  Future<AuthApiResult> signup({
+    required String fullName,
+    required String email,
+    required String password,
+  }) async {
+    final String key = email.toLowerCase();
+    if (_accounts.containsKey(key)) {
+      return const AuthApiResult(
+        success: false,
+        message: 'An account with this email already exists.',
+      );
+    }
+    _accounts[key] = (name: fullName, password: password);
+    return AuthApiResult(
+      success: true,
+      message: 'Account created successfully.',
+      token: 'test-token-$key',
+      user: AuthUser(id: 1, fullName: fullName, email: key),
+    );
+  }
+
+  @override
+  Future<AuthApiResult> login({
+    required String email,
+    required String password,
+  }) async {
+    final String key = email.toLowerCase();
+    final ({String name, String password})? account = _accounts[key];
+    if (account == null || account.password != password) {
+      return const AuthApiResult(
+        success: false,
+        message: 'Invalid email or password.',
+      );
+    }
+    return AuthApiResult(
+      success: true,
+      message: 'Signed in successfully.',
+      token: 'test-token-$key',
+      user: AuthUser(id: 1, fullName: account.name, email: key),
+    );
+  }
+}
 
 void main() {
   setUpAll(() {
@@ -65,16 +120,16 @@ void main() {
 
       await tapAndWait(find.text('Next →'));
 
-      // 3. Welcome Dark -> Continue with Google -> ChatScreen (no demo CTA)
+      // 3. Welcome Dark -> Continue with Google -> ChatScreen -> Open Voice Orb Mode
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       expect(find.text('Private & encrypted workspace'), findsOneWidget);
       expect(find.text('Try voice demo →'), findsNothing);
       await tapAndWait(find.text('Continue with Google'));
 
-      // 4. ChatScreen -> Open Voice Orb Mode -> Sign Up -> Login -> Chat
       expect(find.byType(ChatScreen), findsOneWidget);
       await tapAndWait(find.byTooltip('Open ChatGPT Voice Orb mode'));
 
+      // 4. Voice Orb (Hands-Free continuous mode + locale controls)
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
       expect(find.text('Tap to talk'), findsOneWidget);
       expect(find.text('Hands-Free: ON'), findsOneWidget);
@@ -104,6 +159,18 @@ void main() {
       expect(find.byType(LoginScreen), findsOneWidget);
       await tester.tap(find.text('Sign In'));
       await tester.pump();
+      expect(find.text('Email address is required.'), findsOneWidget);
+      expect(find.text('Password is required.'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'you@example.com'),
+        'invalid-email',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter your password'),
+        '123',
+      );
+      await tester.pump();
       expect(
         find.text('Enter a valid email address (e.g. name@domain.com).'),
         findsOneWidget,
@@ -121,18 +188,123 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      // Back to Voice Orb -> Keyboard -> AI Assistant Chat (real state, no mock coffee data)
+      // Back to Voice Orb -> Keyboard -> AI Assistant Chat
       await tapAndWait(find.byTooltip('Go back'));
       await tapAndWait(find.byTooltip('Switch to keyboard chat'));
 
       expect(find.byType(ChatScreen), findsOneWidget);
-      expect(find.text('Hi Alex! How may I help you today?'), findsNothing);
-      expect(find.text('Brew & Co.'), findsNothing);
-      expect(find.text('Green Leaf Café'), findsNothing);
+      expect(
+        find.text('Start a new conversation by typing or tapping the mic.'),
+        findsOneWidget,
+      );
 
-      // Back to home from Chat header menu -> WelcomeDarkScreen
-      await tapAndWait(find.byTooltip('Back to home'));
-      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Message NEO AI...'),
+        'Hello NEO',
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send message'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Hello NEO'), findsWidgets);
+
+      // Open ChatSidebar and confirm New Chat + History + Lightbulb theme toggle
+      await tapAndWait(find.byTooltip('Open sidebar'));
+      expect(find.byType(ChatSidebar), findsOneWidget);
+      expect(find.text('New Chat'), findsOneWidget);
+      expect(find.text('History'), findsOneWidget);
+      await tapAndWait(find.byTooltip('Close sidebar'));
+    },
+  );
+
+  testWidgets(
+    'Real Sign Up validation, Sign In authentication, personalized Chat greeting, and Sign Out flow',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(420, 884);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final _InMemoryAuthService fakeAuth = _InMemoryAuthService();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authServiceProvider.overrideWithValue(fakeAuth)],
+          child: const NeoAiApp(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 950));
+
+      Future<void> tapAndWait(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      // Navigate Splash -> Morph -> Welcome -> Chat -> Voice Orb -> Sign Up
+      await tapAndWait(find.byType(LiquidOrbCta));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tapAndWait(find.text('Next →'));
+      await tapAndWait(find.text('Continue with Google'));
+      await tapAndWait(find.byTooltip('Open ChatGPT Voice Orb mode'));
+      await tapAndWait(find.text('Sign Up'));
+      expect(find.byType(SignUpScreen), findsOneWidget);
+
+      // Empty submit validation across all 3 Sign Up fields
+      await tapAndWait(find.text('Create Account'));
+      expect(find.text('Full name is required.'), findsOneWidget);
+      expect(find.text('Email address is required.'), findsOneWidget);
+      expect(find.text('Password is required.'), findsOneWidget);
+
+      // Valid Sign Up -> auto-navigates to personalized Chat
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Your full name'),
+        'Maya Patel',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'you@example.com'),
+        'maya@studio.ai',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'At least 8 characters'),
+        'NeoPass123',
+      );
+      await tester.pump();
+      await tapAndWait(find.text('Create Account'));
+
+      expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.textContaining('Hi Maya,'), findsOneWidget);
+
+      // Sign out via Sidebar footer -> returns to LoginScreen
+      await tapAndWait(find.byTooltip('Open sidebar'));
+      expect(find.text('Maya Patel'), findsOneWidget);
+      expect(find.text('maya@studio.ai'), findsOneWidget);
+      await tapAndWait(find.byTooltip('Sign Out'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(LoginScreen), findsOneWidget);
+
+      // Wrong password rejected; right password signs in cleanly
+      await tester.enterText(
+        find.widgetWithText(TextField, 'you@example.com'),
+        'maya@studio.ai',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter your password'),
+        'WrongPass9',
+      );
+      await tester.pump();
+      await tapAndWait(find.text('Sign In'));
+      expect(find.text('Invalid email or password.'), findsOneWidget);
+      expect(find.byType(LoginScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter your password'),
+        'NeoPass123',
+      );
+      await tester.pump();
+      await tapAndWait(find.text('Sign In'));
+      expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.textContaining('Hi Maya,'), findsOneWidget);
     },
   );
 }

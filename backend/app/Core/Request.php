@@ -16,13 +16,33 @@ final class Request
     /**
      * @param array<string, string> $query
      * @param array<string, mixed>  $body
+     * @param array<string, string> $params
      */
     public function __construct(
         public readonly string $method,
         public readonly string $path,
         public readonly array $query,
-        public readonly array $body
+        public readonly array $body,
+        public readonly ?string $authorizationHeader = null,
+        public readonly array $params = []
     ) {
+    }
+
+    /**
+     * Returns a clone of the request with extracted route parameters.
+     *
+     * @param array<string, string> $params
+     */
+    public function withParams(array $params): self
+    {
+        return new self(
+            $this->method,
+            $this->path,
+            $this->query,
+            $this->body,
+            $this->authorizationHeader,
+            $params
+        );
     }
 
     /**
@@ -45,8 +65,43 @@ final class Request
         }
 
         $body = self::parseJsonBody($method);
+        $authHeader = self::extractAuthorizationHeader();
 
-        return new self($method, $path, $query, $body);
+        return new self($method, $path, $query, $body, $authHeader);
+    }
+
+    /**
+     * Extracts a Bearer token from the Authorization header when present.
+     */
+    public function bearerToken(): ?string
+    {
+        if ($this->authorizationHeader === null) {
+            return null;
+        }
+        if (preg_match('/^Bearer\s+(.+)$/i', trim($this->authorizationHeader), $matches) !== 1) {
+            return null;
+        }
+        $token = trim($matches[1]);
+        return $token !== '' ? $token : null;
+    }
+
+    private static function extractAuthorizationHeader(): ?string
+    {
+        $raw = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null;
+        if (is_string($raw) && trim($raw) !== '') {
+            return trim($raw);
+        }
+        if (function_exists('getallheaders')) {
+            $headers = getallheaders();
+            if (is_array($headers)) {
+                foreach ($headers as $name => $value) {
+                    if (is_string($name) && strcasecmp($name, 'Authorization') === 0 && is_string($value)) {
+                        return trim($value);
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     public static function normalizePath(string $path): string

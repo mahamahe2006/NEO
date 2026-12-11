@@ -132,51 +132,46 @@ class _LiquidOrbCtaState extends State<LiquidOrbCta>
                       scale: domeScale,
                       child: Transform.rotate(
                         angle: morphTilt,
-                        child: Container(
-                          width: sphereDiameter,
-                          height: sphereDiameter,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            boxShadow: isDark
-                                ? <BoxShadow>[
-                                    BoxShadow(
-                                      color: NeoColors.accentAmber.withValues(
-                                        alpha: 0.24 + (0.08 * domeEase.value),
+                        child: SizedBox(
+                          width: sphereDiameter * 1.14,
+                          height: sphereDiameter * 1.14,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: <Widget>[
+                              Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: RadialGradient(
+                                    colors: <Color>[
+                                      (isDark
+                                              ? NeoColors.accentAmber
+                                              : const Color(0xFF995408))
+                                          .withValues(
+                                        alpha: isDark
+                                            ? 0.16 + (0.06 * domeEase.value)
+                                            : 0.10,
                                       ),
-                                      blurRadius: 24,
-                                    ),
-                                  ]
-                                : <BoxShadow>[
-                                    BoxShadow(
-                                      color: const Color(0xFF995408)
-                                          .withValues(alpha: 0.12),
-                                      blurRadius: 20,
-                                      offset: const Offset(0, 6),
-                                    ),
-                                  ],
-                          ),
-                          child: ShaderMask(
-                            shaderCallback: (Rect bounds) {
-                              return const RadialGradient(
-                                colors: <Color>[
-                                  Colors.white,
-                                  Colors.white,
-                                  Colors.transparent,
-                                ],
-                                stops: <double>[0.0, 0.78, 1.0],
-                              ).createShader(bounds);
-                            },
-                            blendMode: BlendMode.dstIn,
-                            child: ClipOval(
-                              child: Transform.scale(
-                                scale: 1.06,
-                                child: Image.asset(
-                                  orbAssetPath,
-                                  fit: BoxFit.cover,
-                                  filterQuality: FilterQuality.high,
+                                      Colors.transparent,
+                                    ],
+                                    stops: const <double>[0.0, 0.78],
+                                  ),
                                 ),
                               ),
-                            ),
+                              SizedBox(
+                                width: sphereDiameter,
+                                height: sphereDiameter,
+                                child: ClipOval(
+                                  child: Transform.scale(
+                                    scale: 1.06,
+                                    child: Image.asset(
+                                      orbAssetPath,
+                                      fit: BoxFit.cover,
+                                      filterQuality: FilterQuality.high,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -214,18 +209,18 @@ class _RippleRingPainter extends CustomPainter {
     final double baseWidth = size.width - 14;
     final double baseHeight = size.height - 12;
 
-    // Subtle resting golden hairline oval around the smoked glass sphere
+    // Single clean golden hairline oval around the smoked glass sphere (matching Figma 19:2)
     canvas.drawOval(
       Rect.fromCenter(center: center, width: baseWidth, height: baseHeight),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
-        ..color = ringColor.withValues(alpha: 0.45),
+        ..color = ringColor.withValues(alpha: 0.48),
     );
 
-    // Stitch ringRipple: scale(0.9 -> 1.28), opacity(0.55 -> 0.0)
-    final double scale = 0.9 + (rippleProgress * 0.36);
-    final double rippleAlpha = (1.0 - rippleProgress).clamp(0.0, 1.0) * 0.55;
+    // Gentle outward ripple that never cuts inside the border ring
+    final double scale = 1.0 + (rippleProgress * 0.22);
+    final double rippleAlpha = (1.0 - rippleProgress).clamp(0.0, 1.0) * 0.30;
     canvas.drawOval(
       Rect.fromCenter(
         center: center,
@@ -234,7 +229,7 @@ class _RippleRingPainter extends CustomPainter {
       ),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
+        ..strokeWidth = 1.0
         ..color = ringColor.withValues(alpha: rippleAlpha),
     );
   }
