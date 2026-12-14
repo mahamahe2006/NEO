@@ -296,17 +296,15 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
 
     final String speakText =
         (response.spokenReply ?? response.message).trim();
-    await ref.read(voiceServiceProvider).speak(
-          speakText,
-          languageCode: response.detectedLang ?? 'en-IN',
-        );
-
-    if (!mounted) {
-      return;
-    }
 
     if (execResult?.navigateRoute != null) {
       final String targetRoute = execResult!.navigateRoute!;
+      unawaited(
+        ref.read(voiceServiceProvider).speak(
+              speakText,
+              languageCode: response.detectedLang ?? 'en-IN',
+            ),
+      );
       if (targetRoute == 'open_history') {
         setState(() {
           _voiceState = VoiceOrbState.idle;
@@ -316,9 +314,21 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
         return;
       }
       if (targetRoute != AppRoutes.voiceOrb) {
-        context.go(targetRoute);
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (mounted) {
+          context.go(targetRoute);
+        }
         return;
       }
+    }
+
+    await ref.read(voiceServiceProvider).speak(
+          speakText,
+          languageCode: response.detectedLang ?? 'en-IN',
+        );
+
+    if (!mounted) {
+      return;
     }
 
     if (allowContinueLoop && _handsFreeLoop && !_userStoppedSession) {
