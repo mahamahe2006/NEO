@@ -115,24 +115,48 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // Sidebar Header: NEO AI logo/wordmark + Search + Lightbulb + Close
+          // Sidebar Header: NEO AI logo/wordmark (tappable -> front page) + Search + Lightbulb + Close
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 10, 8),
+            padding: const EdgeInsets.fromLTRB(12, 12, 10, 8),
             child: Row(
               children: <Widget>[
-                const NeoEmblemView(
-                  size: 36,
-                  imageScale: 1.28,
-                  glowIntensity: 0.16,
-                  featherEdges: true,
-                ),
-                const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    NeoConstants.appName,
-                    style: textTheme.titleMedium?.copyWith(
-                      letterSpacing: 1.0,
-                      fontWeight: FontWeight.w700,
+                  child: Tooltip(
+                    message: 'Go to front page',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        _closeIfDrawer();
+                        context.go(AppRoutes.splashAmber);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            const NeoEmblemView(
+                              size: 36,
+                              imageScale: 1.28,
+                              glowIntensity: 0.16,
+                              featherEdges: true,
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                NeoConstants.appName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleMedium?.copyWith(
+                                  letterSpacing: 1.0,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),

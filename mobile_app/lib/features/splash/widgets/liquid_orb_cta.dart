@@ -160,20 +160,9 @@ class _LiquidOrbCtaState extends State<LiquidOrbCta>
                               SizedBox(
                                 width: sphereDiameter,
                                 height: sphereDiameter,
-                                child: ShaderMask(
-                                  shaderCallback: (Rect bounds) {
-                                    return const RadialGradient(
-                                      colors: <Color>[
-                                        Colors.white,
-                                        Colors.white,
-                                        Colors.transparent,
-                                      ],
-                                      stops: <double>[0.0, 0.64, 0.96],
-                                    ).createShader(bounds);
-                                  },
-                                  blendMode: BlendMode.dstIn,
+                                child: ClipOval(
                                   child: Transform.scale(
-                                    scale: 1.08,
+                                    scale: 1.06,
                                     child: Image.asset(
                                       orbAssetPath,
                                       fit: BoxFit.cover,
@@ -269,15 +258,15 @@ class ObsidianOrbCluster extends StatelessWidget {
       height: height,
       child: ShaderMask(
         shaderCallback: (Rect bounds) {
-          return const RadialGradient(
-            center: Alignment(0.0, -0.35),
-            radius: 1.05,
+          return const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
             colors: <Color>[
               Colors.white,
               Colors.white,
               Colors.transparent,
             ],
-            stops: <double>[0.0, 0.58, 1.0],
+            stops: <double>[0.0, 0.76, 1.0],
           ).createShader(bounds);
         },
         blendMode: BlendMode.dstIn,

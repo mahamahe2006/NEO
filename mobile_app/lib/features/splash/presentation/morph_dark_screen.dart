@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
+import '../../../services/neo_permission_manager.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_motion.dart';
@@ -14,14 +17,14 @@ import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../widgets/liquid_orb_cta.dart';
 
 /// NEO AI Morph Dark screen: orbital capability stage + refractive obsidian lens.
-class MorphDarkScreen extends StatefulWidget {
+class MorphDarkScreen extends ConsumerStatefulWidget {
   const MorphDarkScreen({super.key});
 
   @override
-  State<MorphDarkScreen> createState() => _MorphDarkScreenState();
+  ConsumerState<MorphDarkScreen> createState() => _MorphDarkScreenState();
 }
 
-class _MorphDarkScreenState extends State<MorphDarkScreen>
+class _MorphDarkScreenState extends ConsumerState<MorphDarkScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _orbitController;
   String _selectedFeature = 'chat';
@@ -39,6 +42,15 @@ class _MorphDarkScreenState extends State<MorphDarkScreen>
       vsync: this,
       duration: const Duration(seconds: 18),
     )..repeat();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          ref
+              .read(neoPermissionManagerProvider)
+              .ensureStartupPermissionsRequested(),
+        );
+      }
+    });
   }
 
   @override

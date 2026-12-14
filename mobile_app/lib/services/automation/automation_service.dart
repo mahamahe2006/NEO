@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/chat_api_service.dart';
+import '../neo_action_handler.dart';
 
 /// Outcome of executing an allowlisted NEO automation action.
 class AutomationExecutionResult {
@@ -19,12 +20,14 @@ class AutomationExecutionResult {
   final String? navigateRoute;
 }
 
-/// Executes allowlisted URL, search, maps, in-app navigation, dialer, SMS, reminder,
-/// and webhook actions across Chrome Web and Android devices, syncing state to PHP/MySQL.
+/// Executes allowlisted URL, search, maps, in-app navigation, dialer, contacts-based
+/// Android calls, alarms, calendar reminders/meetings, Google Meet, SMS, and webhook actions
+/// across Chrome Web and Android devices, syncing state to PHP/MySQL.
 class AutomationService {
-  AutomationService(this._chatApiService);
+  AutomationService(this._chatApiService, this._actionHandler);
 
   final ChatApiService _chatApiService;
+  final NeoActionHandler _actionHandler;
 
   Future<AutomationExecutionResult> executeAction(
     AgentActionModel action, {
@@ -55,9 +58,49 @@ class AutomationService {
         );
 
       case 'create_reminder':
+      case 'reminder':
+        final bool hasScheduleFields = action.payload.containsKey('time') ||
+            action.payload.containsKey('date') ||
+            action.payload.containsKey('start_time');
+        if (hasScheduleFields &&
+            !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android) {
+          final NeoActionResult calRes =
+              await _executeDeviceMap(action, overrideAction: 'reminder');
+          return AutomationExecutionResult(
+            executed: calRes.executed,
+            requiresManualLaunch: calRes.requiresManualLaunch,
+            message: calRes.executed
+                ? 'Reminder saved & opened in Calendar: ${action.subtitle}'
+                : 'Reminder saved: ${action.subtitle}. (${calRes.message})',
+          );
+        }
         return AutomationExecutionResult(
           executed: true,
           message: 'Reminder saved: ${action.subtitle}',
+        );
+
+      case 'call':
+      case 'call_phone':
+      case 'alarm':
+      case 'set_alarm':
+      case 'meeting':
+      case 'calendar_event':
+      case 'schedule_meeting':
+      case 'gmeet':
+      case 'google_meet':
+        final NeoActionResult deviceResult = await _executeDeviceMap(action);
+        if (action.id != null) {
+          await _chatApiService.updateActionStatus(
+            action.id!,
+            approvalStatus: 'approved',
+            executionStatus: deviceResult.executed ? 'succeeded' : 'failed',
+          );
+        }
+        return AutomationExecutionResult(
+          executed: deviceResult.executed,
+          requiresManualLaunch: deviceResult.requiresManualLaunch,
+          message: deviceResult.message,
         );
 
       case 'list_reminders':
@@ -88,7 +131,6 @@ class AutomationService {
       case 'open_maps':
       case 'web_search':
       case 'open_url':
-      case 'call_phone':
       case 'send_sms':
         final String? rawUrl = action.actionUrl;
         if (rawUrl == null || rawUrl.isEmpty) {
@@ -154,6 +196,23 @@ class AutomationService {
     }
   }
 
+  Future<NeoActionResult> _executeDeviceMap(
+    AgentActionModel action, {
+    String? overrideAction,
+  }) {
+    final Map<String, dynamic> map = <String, dynamic>{
+      'action': overrideAction ?? action.name,
+      'title': action.title,
+      'subtitle': action.subtitle,
+      ...action.payload,
+    };
+    return _actionHandler.executeActionMap(map);
+  }
+
+  /// Directly executes a raw structured JSON device action from any AI model.
+  Future<NeoActionResult> executeRawModelAction(String rawJson) =>
+      _actionHandler.executeFromRaw(rawJson);
+
   Future<void> rejectAction(AgentActionModel action) async {
     if (action.id == null) {
       return;
@@ -176,5 +235,8 @@ class AutomationService {
 }
 
 final automationServiceProvider = Provider<AutomationService>(
-  (Ref ref) => AutomationService(ref.watch(chatApiServiceProvider)),
+  (Ref ref) => AutomationService(
+    ref.watch(chatApiServiceProvider),
+    ref.watch(neoActionHandlerProvider),
+  ),
 );

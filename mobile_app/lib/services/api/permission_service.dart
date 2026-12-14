@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../neo_permission_manager.dart';
+
 /// Runtime microphone permission status for the Voice Orb assistant.
 enum MicPermissionResult {
   granted,
@@ -10,29 +12,35 @@ enum MicPermissionResult {
   unavailable,
 }
 
-/// Checks and requests microphone permission just-in-time via permission_handler.
+/// Checks and requests microphone permission just-in-time via [NeoPermissionManager].
 class PermissionService {
-  const PermissionService();
+  const PermissionService([NeoPermissionManager? manager]) : _manager = manager;
+
+  final NeoPermissionManager? _manager;
 
   Future<MicPermissionResult> requestMicrophone() async {
     if (kIsWeb) {
       return MicPermissionResult.unavailable;
     }
-    try {
-      final PermissionStatus status = await Permission.microphone.request();
-      if (status.isGranted || status.isLimited) {
-        return MicPermissionResult.granted;
-      }
-      if (status.isPermanentlyDenied) {
-        return MicPermissionResult.permanentlyDenied;
-      }
-      return MicPermissionResult.denied;
-    } catch (_) {
+    final NeoPermissionManager manager = _manager ?? NeoPermissionManager();
+    final NeoPermissionCheckResult result = await manager.ensurePermission(
+      Permission.microphone,
+      featureLabel: 'Microphone',
+    );
+    if (result.granted) {
+      return MicPermissionResult.granted;
+    }
+    if (result.permanentlyDenied) {
+      return MicPermissionResult.permanentlyDenied;
+    }
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
       return MicPermissionResult.unavailable;
     }
+    return MicPermissionResult.denied;
   }
 }
 
 final permissionServiceProvider = Provider<PermissionService>(
-  (Ref ref) => const PermissionService(),
+  (Ref ref) => PermissionService(ref.watch(neoPermissionManagerProvider)),
 );
