@@ -9,7 +9,8 @@ use NeoAi\Config\Env;
 use NeoAi\Core\HttpException;
 
 /**
- * HTTP client communicating with the Kaggle-hosted FastAPI Qwen3 inference service.
+ * HTTP client communicating with the Kaggle-hosted FastAPI inference service.
+ * Supports both JSON `/generate` and multipart `/api/agent/process` endpoints.
  */
 final class AiService
 {
@@ -17,7 +18,7 @@ final class AiService
     private const CONNECT_TIMEOUT_SECONDS = 10;
 
     /**
-     * Sends a prompt and optional conversation history to FastAPI POST /generate.
+     * Sends a prompt and optional conversation history to the configured AI service.
      *
      * @param array<int, array{role: string, content: string}> $history
      * @throws HttpException When configuration is missing, tunnel is offline, or response is invalid.
@@ -28,6 +29,31 @@ final class AiService
         int $maxNewTokens = 256,
         float $temperature = 0.7
     ): string {
+        $result = $this->generateAgentResult($message, $history, 'auto', 'default_session', $maxNewTokens, $temperature);
+        return $result['reply'];
+    }
+
+    /**
+     * Calls the AI inference service and returns full structured reply + optional remote action/language.
+     *
+     * @param array<int, array{role: string, content: string}> $history
+     * @return array{
+     *   reply: string,
+     *   detected_lang: string,
+     *   remote_action: mixed,
+     *   requires_approval: bool,
+     *   audio_base64: ?string
+     * }
+     * @throws HttpException When configuration is missing, tunnel is offline, or response is invalid.
+     */
+    public function generateAgentResult(
+        string $message,
+        array $history = [],
+        string $preferredLang = 'auto',
+        string $sessionId = 'default_session',
+        int $maxNewTokens = 256,
+        float $temperature = 0.7
+    ): array {
         $baseUrl = rtrim(trim(Env::get('AI_SERVICE_URL', '')), '/');
         if ($baseUrl === '' || filter_var($baseUrl, FILTER_VALIDATE_URL) === false) {
             throw new HttpException(
@@ -46,10 +72,8 @@ final class AiService
             ? (int) $rawTimeout
             : self::DEFAULT_TIMEOUT_SECONDS;
 
-        $endpoint = $baseUrl . '/generate';
-
         try {
-            $payload = json_encode([
+            $jsonPayload = json_encode([
                 'prompt' => $message,
                 'history' => array_values($history),
                 'max_new_tokens' => $maxNewTokens,
@@ -59,14 +83,47 @@ final class AiService
             throw new HttpException('Failed to encode AI request payload.', 400);
         }
 
-        $headers = [
-            'Content-Type: application/json',
-            'Accept: application/json',
-        ];
+        $baseHeaders = ['Accept: application/json'];
         if ($apiKey !== '') {
-            $headers[] = 'X-API-Key: ' . $apiKey;
+            $baseHeaders[] = 'X-API-Key: ' . $apiKey;
         }
 
+        $result = $this->executePost(
+            $baseUrl . '/generate',
+            $jsonPayload,
+            array_merge($baseHeaders, ['Content-Type: application/json']),
+            $timeout
+        );
+
+        // Fallback for Kaggle "NEO AI Inference Engine" notebooks exposing /api/agent/process.
+        if ($result['statusCode'] === 404) {
+            $result = $this->executePost(
+                $baseUrl . '/api/agent/process',
+                [
+                    'message' => $message,
+                    'company_id' => 'default_company',
+                    'session_id' => $sessionId !== '' ? $sessionId : 'default_session',
+                    'preferred_lang' => $preferredLang !== '' ? $preferredLang : 'auto',
+                ],
+                $baseHeaders,
+                $timeout
+            );
+        }
+
+        return $this->parseResponse($result['statusCode'], $result['body']);
+    }
+
+    /**
+     * @param string|array<string, string> $postFields
+     * @param array<int, string> $headers
+     * @return array{statusCode: int, body: string}
+     */
+    private function executePost(
+        string $endpoint,
+        string|array $postFields,
+        array $headers,
+        int $timeout
+    ): array {
         $ch = curl_init($endpoint);
         if ($ch === false) {
             throw new HttpException('Unable to initialize HTTP client for AI service.', 500);
@@ -74,7 +131,7 @@ final class AiService
 
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $payload,
+            CURLOPT_POSTFIELDS => $postFields,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_SECONDS,
@@ -101,9 +158,26 @@ final class AiService
             );
         }
 
+        return [
+            'statusCode' => $statusCode,
+            'body' => (string) $rawResponse,
+        ];
+    }
+
+    /**
+     * @return array{
+     *   reply: string,
+     *   detected_lang: string,
+     *   remote_action: mixed,
+     *   requires_approval: bool,
+     *   audio_base64: ?string
+     * }
+     */
+    private function parseResponse(int $statusCode, string $rawResponse): array
+    {
         if ($statusCode === 401 || $statusCode === 403) {
             throw new HttpException(
-                'AI service rejected authentication (invalid AI_SERVICE_API_KEY).',
+                'AI service rejected authentication (invalid AI_SERVICE_API_KEY). Check NEO_API_KEY in Kaggle and AI_SERVICE_API_KEY in backend/.env.',
                 502
             );
         }
@@ -116,7 +190,7 @@ final class AiService
         }
 
         try {
-            $decoded = json_decode((string) $rawResponse, true, 512, JSON_THROW_ON_ERROR);
+            $decoded = json_decode($rawResponse, true, 512, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
             throw new HttpException(
                 "Invalid JSON response received from AI service (HTTP {$statusCode}).",
@@ -138,11 +212,32 @@ final class AiService
             );
         }
 
-        $reply = $decoded['reply'] ?? $decoded['response'] ?? null;
-        if (!is_string($reply) || trim($reply) === '') {
+        $replyText = null;
+        foreach (['reply', 'spoken_reply', 'assistant_reply', 'response', 'answer', 'output', 'text', 'message'] as $key) {
+            if (isset($decoded[$key]) && is_string($decoded[$key]) && trim($decoded[$key]) !== '') {
+                $candidate = preg_replace('/<think>[\s\S]*?<\/think>/i', '', $decoded[$key]) ?? $decoded[$key];
+                $candidate = trim($candidate);
+                if ($candidate !== '') {
+                    $replyText = $candidate;
+                    break;
+                }
+            }
+        }
+
+        if ($replyText === null) {
             throw new HttpException('AI service returned an empty reply.', 502);
         }
 
-        return trim($reply);
+        return [
+            'reply' => $replyText,
+            'detected_lang' => isset($decoded['detected_lang']) && is_string($decoded['detected_lang']) && $decoded['detected_lang'] !== ''
+                ? $decoded['detected_lang']
+                : 'en-IN',
+            'remote_action' => $decoded['ui_action'] ?? null,
+            'requires_approval' => !empty($decoded['requires_approval']),
+            'audio_base64' => isset($decoded['audio_base64']) && is_string($decoded['audio_base64']) && $decoded['audio_base64'] !== ''
+                ? $decoded['audio_base64']
+                : null,
+        ];
     }
 }

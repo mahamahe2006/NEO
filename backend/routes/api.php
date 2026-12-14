@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use NeoAi\Controllers\AgentController;
 use NeoAi\Controllers\AuthController;
 use NeoAi\Controllers\ChatController;
 use NeoAi\Controllers\ConversationController;
@@ -12,6 +13,7 @@ return static function (Router $router): void {
     $healthController = new HealthController();
     $authController = new AuthController();
     $chatController = new ChatController();
+    $agentController = new AgentController();
     $conversationController = new ConversationController();
 
     $router->get('/', [$healthController, 'getRoot']);
@@ -29,5 +31,11 @@ return static function (Router $router): void {
     $router->delete('/api/conversations/{id}', [$conversationController, 'destroy']);
 
     $router->get('/api/topics', [$chatController, 'getTopics']);
+    $router->get('/api/chat/history', [$chatController, 'getHistory']);
     $router->post('/api/chat', [$chatController, 'sendMessage']);
+
+    $router->post('/api/agent/turn', [$agentController, 'processTurn']);
+    $router->get('/api/actions', [$agentController, 'listActions']);
+    $router->post('/api/actions/status', [$agentController, 'updateActionStatus']);
+    $router->post('/api/ai/tunnel', [$agentController, 'updateAiTunnel']);
 };

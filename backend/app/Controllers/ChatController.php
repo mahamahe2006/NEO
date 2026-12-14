@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace NeoAi\Controllers;
 
-use NeoAi\Config\Database;
 use NeoAi\Core\HttpException;
 use NeoAi\Core\Request;
 use NeoAi\Core\Response;
+use NeoAi\Services\AgentAutomationService;
 use NeoAi\Services\AiService;
 use NeoAi\Services\AssistantService;
 use NeoAi\Services\AuthService;
@@ -15,8 +15,8 @@ use NeoAi\Services\ConversationService;
 use Throwable;
 
 /**
- * Handles live AI chat (Kaggle Qwen3 + LoRA), optional MySQL persistence,
- * and curated Explore topics.
+ * Handles live AI chat (Kaggle Qwen3 + LoRA), MySQL conversation persistence,
+ * automation intents, and curated Explore topics.
  */
 final class ChatController
 {
@@ -24,7 +24,8 @@ final class ChatController
         private readonly AiService $aiService = new AiService(),
         private readonly AssistantService $assistantService = new AssistantService(),
         private readonly AuthService $authService = new AuthService(),
-        private readonly ConversationService $conversationService = new ConversationService()
+        private readonly ConversationService $conversationService = new ConversationService(),
+        private readonly AgentAutomationService $automationService = new AgentAutomationService()
     ) {
     }
 
@@ -37,6 +38,32 @@ final class ChatController
         Response::json([
             'topics' => $this->assistantService->getTopics(),
         ], 200);
+    }
+
+    /**
+     * GET /api/chat/history
+     * Returns real persisted user/assistant chat messages from MySQL.
+     */
+    public function getHistory(Request $request): void
+    {
+        try {
+            $userId = $this->resolveOptionalUserId($request);
+            $limit = isset($request->query['limit']) && ctype_digit($request->query['limit'])
+                ? (int) $request->query['limit']
+                : 30;
+            $messages = $this->automationService->fetchRecentMessages($userId, $limit);
+
+            Response::json([
+                'success' => true,
+                'messages' => $messages,
+            ], 200);
+        } catch (Throwable $exception) {
+            error_log('[Chat History Error] ' . $exception->getMessage());
+            Response::json([
+                'success' => false,
+                'error' => 'Unable to load chat history.',
+            ], 500);
+        }
     }
 
     /**
@@ -57,8 +84,21 @@ final class ChatController
                 return;
             }
 
-            $history = $this->normalizeHistory($request->body['history'] ?? []);
-            $reply = $this->aiService->generateReply($message, $history);
+            $history = $this->automationService->normalizeHistory($request->body['history'] ?? []);
+            $rawLang = $request->body['language'] ?? 'auto';
+            $preferredLang = is_string($rawLang) && trim($rawLang) !== '' ? trim($rawLang) : 'auto';
+            $userId = $this->resolveOptionalUserId($request);
+
+            $turn = $this->automationService->processConversationTurn(
+                $this->aiService,
+                $message,
+                $history,
+                $preferredLang,
+                $userId,
+                256,
+                0.7
+            );
+            $reply = (string) $turn['reply'];
 
             $rawConversationId = $request->body['conversation_id'] ?? null;
             $conversationId = is_int($rawConversationId)
@@ -66,12 +106,10 @@ final class ChatController
                 : (is_string($rawConversationId) && ctype_digit($rawConversationId) ? (int) $rawConversationId : null);
 
             $persistedConversation = null;
-            $bearerToken = $request->bearerToken();
-            if ($bearerToken !== null) {
+            if ($userId !== null) {
                 try {
-                    $user = $this->authService->authenticateToken($bearerToken);
                     $persistedConversation = $this->conversationService->appendExchange(
-                        $user['id'],
+                        $userId,
                         $conversationId,
                         $message,
                         $reply
@@ -80,12 +118,21 @@ final class ChatController
                     error_log('[Auth Chat Persistence Skipped] ' . $exception->getMessage());
                 }
             } else {
-                $this->tryPersistExchange($conversationId, $message, $reply);
+                $this->automationService->persistConversationExchange(
+                    null,
+                    $conversationId,
+                    $message,
+                    $reply
+                );
             }
 
             $payload = [
                 'success' => true,
                 'reply' => $reply,
+                'spoken_reply' => $turn['spoken_reply'],
+                'detected_lang' => $turn['detected_lang'],
+                'action' => $turn['action'],
+                'requires_approval' => $turn['requires_approval'],
             ];
             if ($persistedConversation !== null) {
                 $payload['conversation'] = $persistedConversation;
@@ -106,70 +153,17 @@ final class ChatController
         }
     }
 
-    /**
-     * Normalizes optional chat history to the last 12 valid user/assistant turns.
-     *
-     * @return array<int, array{role: string, content: string}>
-     */
-    private function normalizeHistory(mixed $rawHistory): array
+    private function resolveOptionalUserId(Request $request): ?int
     {
-        if (!is_array($rawHistory)) {
-            return [];
+        $bearerToken = $request->bearerToken();
+        if ($bearerToken === null) {
+            return null;
         }
-
-        $normalized = [];
-        foreach ($rawHistory as $entry) {
-            if (!is_array($entry)) {
-                continue;
-            }
-            $role = isset($entry['role']) && is_string($entry['role']) ? trim($entry['role']) : '';
-            $content = isset($entry['content']) && is_string($entry['content']) ? trim($entry['content']) : '';
-
-            if (!in_array($role, ['user', 'assistant'], true) || $content === '') {
-                continue;
-            }
-            $normalized[] = [
-                'role' => $role,
-                'content' => $content,
-            ];
-        }
-
-        return array_slice($normalized, -12);
-    }
-
-    /**
-     * Attempts best-effort MySQL logging when a valid conversation_id exists;
-     * never blocks live chat if MySQL is offline or uninitialized.
-     */
-    private function tryPersistExchange(?int $conversationId, string $userMessage, string $aiReply): void
-    {
-        if ($conversationId === null || $conversationId <= 0) {
-            return;
-        }
-
         try {
-            $pdo = Database::connection();
-            $check = $pdo->prepare('SELECT id FROM conversations WHERE id = :id LIMIT 1');
-            $check->execute([':id' => $conversationId]);
-            if ($check->fetchColumn() === false) {
-                return;
-            }
-
-            $insert = $pdo->prepare(
-                'INSERT INTO messages (conversation_id, role, content) VALUES (:conversation_id, :role, :content)'
-            );
-            $insert->execute([
-                ':conversation_id' => $conversationId,
-                ':role' => 'user',
-                ':content' => $userMessage,
-            ]);
-            $insert->execute([
-                ':conversation_id' => $conversationId,
-                ':role' => 'assistant',
-                ':content' => $aiReply,
-            ]);
-        } catch (Throwable $exception) {
-            error_log('[Chat Persistence Skipped] ' . $exception->getMessage());
+            $user = $this->authService->authenticateToken($bearerToken);
+            return $user['id'];
+        } catch (Throwable) {
+            return null;
         }
     }
 }

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../services/api/chat_api_service.dart';
 import '../../../services/authentication/auth_service.dart';
+import '../../../services/automation/automation_service.dart';
 import '../models/chat_models.dart';
 
 /// Immutable UI state for NEO AI Chat & Sidebar History.
@@ -196,12 +197,14 @@ class ChatNotifier extends Notifier<ChatState> {
     }
   }
 
-  /// Sends a user message, saves/creates the conversation after the first
-  /// message, and appends the real PHP backend response.
-  Future<void> sendMessage(String rawText) async {
+  /// Sends a user message, executes safe automations, saves/creates the conversation,
+  /// and returns the API response + optional navigation/automation outcome.
+  Future<({ChatApiResponse reply, AutomationExecutionResult? execution})?> sendMessage(
+    String rawText,
+  ) async {
     final String text = rawText.trim();
     if (text.isEmpty || state.isSending) {
-      return;
+      return null;
     }
 
     final DateTime now = DateTime.now();
@@ -268,6 +271,13 @@ class ChatNotifier extends Notifier<ChatState> {
           history: history,
         );
 
+    final AgentActionModel? action = reply.action;
+    AutomationExecutionResult? execResult;
+    if (action != null && !action.requiresApproval) {
+      execResult =
+          await ref.read(automationServiceProvider).executeAction(action);
+    }
+
     final DateTime replyTime = DateTime.now();
     final ChatMessage assistantMsg = ChatMessage(
       id: _localMessageCounter++,
@@ -275,6 +285,12 @@ class ChatNotifier extends Notifier<ChatState> {
       content: reply.message,
       createdAt: replyTime,
       isNotice: !reply.success,
+      isTunnelError: reply.isTunnelError,
+      spokenReply: reply.spokenReply,
+      detectedLang: reply.detectedLang,
+      action: action,
+      actionStatus: execResult?.message,
+      actionApproved: execResult?.executed ?? false,
     );
 
     final int currentActiveId = state.activeConversationId ?? resolvedId;
@@ -315,6 +331,53 @@ class ChatNotifier extends Notifier<ChatState> {
       conversations: updatedList,
       isSending: false,
     );
+
+    return (reply: reply, execution: execResult);
+  }
+
+  Future<void> approveMessageAction(int messageId) async {
+    final ChatMessage? target = state.activeMessages
+        .cast<ChatMessage?>()
+        .firstWhere((ChatMessage? m) => m?.id == messageId, orElse: () => null);
+    final AgentActionModel? action = target?.action;
+    if (target == null || action == null) {
+      return;
+    }
+    final AutomationExecutionResult exec = await ref
+        .read(automationServiceProvider)
+        .executeAction(action, userApproved: true);
+    _updateMessageById(
+      messageId,
+      target.copyWith(
+        actionApproved: exec.executed,
+        actionStatus: exec.message,
+      ),
+    );
+  }
+
+  Future<void> rejectMessageAction(int messageId) async {
+    final ChatMessage? target = state.activeMessages
+        .cast<ChatMessage?>()
+        .firstWhere((ChatMessage? m) => m?.id == messageId, orElse: () => null);
+    final AgentActionModel? action = target?.action;
+    if (target == null || action == null) {
+      return;
+    }
+    await ref.read(automationServiceProvider).rejectAction(action);
+    _updateMessageById(
+      messageId,
+      target.copyWith(
+        actionRejected: true,
+        actionStatus: 'Action cancelled.',
+      ),
+    );
+  }
+
+  void _updateMessageById(int messageId, ChatMessage replacement) {
+    final List<ChatMessage> updated = state.activeMessages
+        .map((ChatMessage m) => m.id == messageId ? replacement : m)
+        .toList();
+    state = state.copyWith(activeMessages: updated);
   }
 
   /// Renames a conversation in local state and persists via PHP when synced.

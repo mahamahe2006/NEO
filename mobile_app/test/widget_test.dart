@@ -130,30 +130,13 @@ void main() {
       expect(find.text('Try voice demo →'), findsOneWidget);
       await tapAndWait(find.text('Try voice demo →'));
 
-      // 4. Voice Orb (Back button present, Sign In / Sign Up removed, 5 states)
+      // 4. Voice Orb (Back button present, Sign In / Sign Up removed, Hands-Free mode)
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
       expect(find.byTooltip('Go back'), findsOneWidget);
       expect(find.text('Sign In'), findsNothing);
       expect(find.text('Sign Up'), findsNothing);
       expect(find.text('Tap to talk'), findsOneWidget);
-
-      // Verify Figma AFTER_DELAY auto-advance progression from Listening
-      await tester.tap(find.text('Listening'));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Listening...'), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 2250));
-      expect(find.text('Processing...'), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 1850));
-      expect(find.text('Speaking...'), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 2250));
-      expect(find.text('Ready'), findsWidgets);
-
-      // Completed returns smoothly back to Idle
-      await tester.pump(const Duration(milliseconds: 1700));
-      expect(find.text('Tap to talk'), findsOneWidget);
+      expect(find.text('Hands-Free: ON'), findsOneWidget);
 
       // Back from Voice Orb -> returns to Welcome Dark
       await tapAndWait(find.byTooltip('Go back'));
@@ -188,7 +171,7 @@ void main() {
       expect(find.text('Password is required.'), findsOneWidget);
 
       await tester.enterText(
-        find.widgetWithText(TextField, 'alex.mercer@studio.ai'),
+        find.widgetWithText(TextField, 'you@example.com'),
         'invalid-email',
       );
       await tester.enterText(
@@ -249,8 +232,8 @@ void main() {
       expect(find.text('History'), findsOneWidget);
       await tapAndWait(find.byTooltip('Close sidebar'));
 
-      // Chat mic -> Voice Orb -> Back button returns to ChatScreen
-      await tapAndWait(find.byTooltip('Voice input'));
+      // Chat Voice Orb button -> Voice Orb -> Back button returns to ChatScreen
+      await tapAndWait(find.byTooltip('Open ChatGPT Voice Orb mode'));
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
       await tapAndWait(find.byTooltip('Go back'));
       expect(find.byType(ChatScreen), findsOneWidget);
@@ -296,11 +279,11 @@ void main() {
 
       // Valid Sign Up -> auto-navigates to personalized Chat
       await tester.enterText(
-        find.widgetWithText(TextField, 'Alex Mercer'),
+        find.widgetWithText(TextField, 'Your full name'),
         'Maya Patel',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'alex.mercer@studio.ai'),
+        find.widgetWithText(TextField, 'you@example.com'),
         'maya@studio.ai',
       );
       await tester.enterText(
@@ -323,7 +306,7 @@ void main() {
 
       // Wrong password rejected; right password signs in cleanly
       await tester.enterText(
-        find.widgetWithText(TextField, 'alex.mercer@studio.ai'),
+        find.widgetWithText(TextField, 'you@example.com'),
         'maya@studio.ai',
       );
       await tester.enterText(

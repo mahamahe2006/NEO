@@ -1,3 +1,5 @@
+import '../../../services/api/chat_api_service.dart';
+
 /// Navigation sections inside the NEO AI chat sidebar.
 enum ChatNavSection {
   newChat,
@@ -23,6 +25,13 @@ class ChatMessage {
     required this.content,
     required this.createdAt,
     this.isNotice = false,
+    this.isTunnelError = false,
+    this.spokenReply,
+    this.detectedLang,
+    this.action,
+    this.actionStatus,
+    this.actionApproved = false,
+    this.actionRejected = false,
   });
 
   final int id;
@@ -30,8 +39,36 @@ class ChatMessage {
   final String content;
   final DateTime createdAt;
   final bool isNotice;
+  final bool isTunnelError;
+  final String? spokenReply;
+  final String? detectedLang;
+  final AgentActionModel? action;
+  final String? actionStatus;
+  final bool actionApproved;
+  final bool actionRejected;
 
   bool get isUser => role == 'user';
+
+  ChatMessage copyWith({
+    String? actionStatus,
+    bool? actionApproved,
+    bool? actionRejected,
+  }) {
+    return ChatMessage(
+      id: id,
+      role: role,
+      content: content,
+      createdAt: createdAt,
+      isNotice: isNotice,
+      isTunnelError: isTunnelError,
+      spokenReply: spokenReply,
+      detectedLang: detectedLang,
+      action: action,
+      actionStatus: actionStatus ?? this.actionStatus,
+      actionApproved: actionApproved ?? this.actionApproved,
+      actionRejected: actionRejected ?? this.actionRejected,
+    );
+  }
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     final dynamic rawId = json['id'];

@@ -11,7 +11,7 @@ import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../widgets/liquid_orb_cta.dart';
 
 /// NEO AI Welcome screen (Obsidian Dark & Wabi Light): top 3D glass orbs
-/// cluster, emblem, encrypted workspace badge, Try voice demo CTA, and auth.
+/// cluster, emblem, encrypted workspace badge, and auth entry points.
 class WelcomeDarkScreen extends StatelessWidget {
   const WelcomeDarkScreen({super.key});
 

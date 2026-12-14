@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
 
-/// Unified rounded message composer bar with text input, microphone button,
+/// Unified rounded message composer bar with text input, inline voice mic button,
 /// and amber send button.
 class ChatInputBar extends StatelessWidget {
   const ChatInputBar({
     super.key,
     required this.controller,
     required this.isSending,
+    this.isListening = false,
     required this.onSend,
     required this.onVoicePressed,
   });
 
   final TextEditingController controller;
   final bool isSending;
+  final bool isListening;
   final VoidCallback onSend;
   final VoidCallback onVoicePressed;
 
@@ -31,18 +33,22 @@ class ChatInputBar extends StatelessWidget {
             color: colorScheme.surface,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+              color: isListening
+                  ? colorScheme.primary.withValues(alpha: 0.85)
+                  : colorScheme.outlineVariant.withValues(alpha: 0.7),
             ),
           ),
           child: Row(
             children: <Widget>[
               IconButton(
-                tooltip: 'Voice input',
+                tooltip: isListening ? 'Stop voice input' : 'Voice input',
                 onPressed: isSending ? null : onVoicePressed,
                 icon: Icon(
-                  Icons.mic_none_rounded,
+                  isListening ? Icons.stop_rounded : Icons.mic_none_rounded,
                   size: 22,
-                  color: colorScheme.onSurfaceVariant,
+                  color: isListening
+                      ? colorScheme.error
+                      : colorScheme.onSurfaceVariant,
                 ),
               ),
               Expanded(
@@ -54,13 +60,13 @@ class ChatInputBar extends StatelessWidget {
                   style: textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurface,
                   ),
-                  decoration: const InputDecoration(
-                    hintText: 'Message NEO AI...',
+                  decoration: InputDecoration(
+                    hintText: isListening ? 'Listening...' : 'Message NEO AI...',
                     filled: false,
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 6),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                   ),
                 ),
               ),

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,18 +9,24 @@ import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../../services/api/permission_service.dart';
 import '../../../services/authentication/auth_service.dart';
+import '../../../services/automation/automation_service.dart';
+import '../../../services/voice/voice_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
+import '../../../shared/widgets/neo_tunnel_dialog.dart';
+import '../models/chat_models.dart';
 import '../providers/chat_provider.dart';
 import '../widgets/chat_input_bar.dart';
 import '../widgets/chat_message_bubble.dart';
 import '../widgets/chat_sidebar.dart';
 
-/// NEO AI Chat screen featuring a ChatGPT-style sliding conversation drawer,
+/// NEO AI Chat screen featuring a responsive ChatGPT-style conversation drawer
+/// (sliding Drawer on mobile/tablet, collapsible docked rail on laptop),
 /// clean New Chat welcome screen, lightbulb Dark/Light theme switcher,
-/// animated message bubbles, typing indicator, and real PHP/MySQL history.
+/// inline voice mic + TTS reply, automation/navigation cards, and PHP/MySQL history.
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
 
@@ -29,7 +38,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+
   bool _desktopSidebarOpen = true;
+  bool _isListeningMic = false;
+  bool _voiceSubmissionQueued = false;
 
   @override
   void dispose() {
@@ -38,7 +50,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     super.dispose();
   }
 
-  Future<void> _handleSend([String? presetText]) async {
+  Future<void> _handleSend({
+    String? presetText,
+    bool fromVoice = false,
+  }) async {
     final String raw = presetText ?? _inputController.text;
     if (raw.trim().isEmpty) {
       return;
@@ -46,8 +61,121 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (presetText == null) {
       _inputController.clear();
     }
-    await ref.read(chatProvider.notifier).sendMessage(raw);
+    setState(() => _isListeningMic = false);
+
+    final outcome = await ref.read(chatProvider.notifier).sendMessage(raw);
     _scrollToBottom();
+    if (!mounted || outcome == null) {
+      return;
+    }
+
+    if (fromVoice && outcome.reply.success) {
+      await ref.read(voiceServiceProvider).speak(
+            (outcome.reply.spokenReply ?? outcome.reply.message).trim(),
+            languageCode: outcome.reply.detectedLang ?? 'en-IN',
+          );
+      if (!mounted) {
+        return;
+      }
+    }
+
+    final String? targetRoute = outcome.execution?.navigateRoute;
+    if (targetRoute != null) {
+      if (targetRoute == 'open_history') {
+        if (NeoBreakpoints.isLaptop(MediaQuery.sizeOf(context).width)) {
+          setState(() => _desktopSidebarOpen = true);
+        } else {
+          _scaffoldKey.currentState?.openDrawer();
+        }
+      } else if (targetRoute != AppRoutes.chat) {
+        context.go(targetRoute);
+      }
+    }
+  }
+
+  Future<void> _toggleComposerMic() async {
+    final ChatState chatState = ref.read(chatProvider);
+    if (chatState.isSending) {
+      return;
+    }
+
+    if (_isListeningMic) {
+      await ref.read(voiceServiceProvider).stopListening();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _isListeningMic = false);
+      final String captured = _inputController.text.trim();
+      if (captured.isNotEmpty && !_voiceSubmissionQueued) {
+        _voiceSubmissionQueued = true;
+        await _handleSend(presetText: captured, fromVoice: true);
+      }
+      return;
+    }
+
+    if (!kIsWeb) {
+      final MicPermissionResult perm =
+          await ref.read(permissionServiceProvider).requestMicrophone();
+      if (!mounted) {
+        return;
+      }
+      if (perm == MicPermissionResult.denied ||
+          perm == MicPermissionResult.permanentlyDenied) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Allow microphone permission to speak in chat.'),
+          ),
+        );
+        return;
+      }
+    }
+
+    _voiceSubmissionQueued = false;
+    setState(() => _isListeningMic = true);
+
+    final bool started = await ref.read(voiceServiceProvider).startListening(
+      locale: NeoVoiceLocale.auto,
+      onTranscript: (String words, bool isFinal) {
+        if (!mounted) {
+          return;
+        }
+        _inputController.text = words;
+        _inputController.selection = TextSelection.fromPosition(
+          TextPosition(offset: words.length),
+        );
+        if (isFinal && words.trim().isNotEmpty && !_voiceSubmissionQueued) {
+          _voiceSubmissionQueued = true;
+          setState(() => _isListeningMic = false);
+          unawaited(_handleSend(presetText: words, fromVoice: true));
+        }
+      },
+      onStatus: (String status) {
+        if (!mounted) {
+          return;
+        }
+        if ((status == 'done' || status == 'notListening') && _isListeningMic) {
+          setState(() => _isListeningMic = false);
+          final String text = _inputController.text.trim();
+          if (text.isNotEmpty && !_voiceSubmissionQueued) {
+            _voiceSubmissionQueued = true;
+            unawaited(_handleSend(presetText: text, fromVoice: true));
+          }
+        }
+      },
+      onError: (String message) {
+        if (!mounted) {
+          return;
+        }
+        setState(() => _isListeningMic = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Voice input error: $message')),
+        );
+      },
+    );
+
+    if (!started && mounted) {
+      setState(() => _isListeningMic = false);
+    }
   }
 
   void _scrollToBottom() {
@@ -108,7 +236,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         child: SizedBox.expand(
           child: Column(
             children: <Widget>[
-              // Full-width Top Bar: Sidebar Button | Conversation Title | Lightbulb & New Chat
+              // Full-width Top Bar: Sidebar | Conversation Title | Lightbulb, Voice Orb & New Chat
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   isLaptop ? 24 : 16,
@@ -154,7 +282,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       onTap: () =>
                           ref.read(themeModeProvider.notifier).toggle(),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
+                    NeoCircleIconButton(
+                      icon: Icons.graphic_eq_rounded,
+                      tooltip: 'Open ChatGPT Voice Orb mode',
+                      iconColor: accentText,
+                      onPressed: () => context.push(AppRoutes.voiceOrb),
+                    ),
+                    const SizedBox(width: 6),
                     NeoCircleIconButton(
                       icon: Icons.edit_note_rounded,
                       tooltip: 'New chat',
@@ -194,7 +329,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                       ? authSession.user!.firstName
                                       : null,
                                   onQuickPrompt: (String prompt) =>
-                                      _handleSend(prompt),
+                                      _handleSend(presetText: prompt),
                                 )
                               : ListView.builder(
                                   key: ValueKey<int?>(
@@ -213,8 +348,39 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                         chatState.activeMessages.length) {
                                       return const _TypingStatusRow();
                                     }
+                                    final ChatMessage msg =
+                                        chatState.activeMessages[index];
                                     return ChatMessageBubble(
-                                      message: chatState.activeMessages[index],
+                                      message: msg,
+                                      onSpeak: () => unawaited(
+                                        ref.read(voiceServiceProvider).speak(
+                                              msg.spokenReply ?? msg.content,
+                                              languageCode:
+                                                  msg.detectedLang ?? 'en-IN',
+                                            ),
+                                      ),
+                                      onFixTunnel: () => showUpdateAiTunnelDialog(
+                                        context,
+                                        ref,
+                                      ),
+                                      onApproveAction: () => ref
+                                          .read(chatProvider.notifier)
+                                          .approveMessageAction(msg.id),
+                                      onRejectAction: () => ref
+                                          .read(chatProvider.notifier)
+                                          .rejectMessageAction(msg.id),
+                                      onOpenActionAgain: msg.action == null
+                                          ? null
+                                          : () => unawaited(
+                                                ref
+                                                    .read(
+                                                      automationServiceProvider,
+                                                    )
+                                                    .executeAction(
+                                                      msg.action!,
+                                                      userApproved: true,
+                                                    ),
+                                              ),
                                     );
                                   },
                                 ),
@@ -223,15 +389,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
               ),
 
-              // Unified Message Input Bar (centered max 860 on large screens)
+              // Unified Message Input Bar (Text + Inline Mic + Send)
               Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 860),
                   child: ChatInputBar(
                     controller: _inputController,
                     isSending: chatState.isSending,
+                    isListening: _isListeningMic,
                     onSend: _handleSend,
-                    onVoicePressed: () => context.push(AppRoutes.voiceOrb),
+                    onVoicePressed: _toggleComposerMic,
                   ),
                 ),
               ),

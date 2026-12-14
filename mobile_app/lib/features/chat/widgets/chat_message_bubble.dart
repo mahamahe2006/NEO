@@ -1,18 +1,29 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/neo_colors.dart';
+import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../models/chat_models.dart';
 
 /// Animated NEO AI user or assistant chat message bubble supporting Dark Obsidian
-/// and Wabi Light themes.
+/// and Wabi Light themes, TTS playback, tunnel reconnect, and automation cards.
 class ChatMessageBubble extends StatelessWidget {
   const ChatMessageBubble({
     super.key,
     required this.message,
+    this.onSpeak,
+    this.onFixTunnel,
+    this.onApproveAction,
+    this.onRejectAction,
+    this.onOpenActionAgain,
   });
 
   final ChatMessage message;
+  final VoidCallback? onSpeak;
+  final VoidCallback? onFixTunnel;
+  final VoidCallback? onApproveAction;
+  final VoidCallback? onRejectAction;
+  final VoidCallback? onOpenActionAgain;
 
   @override
   Widget build(BuildContext context) {
@@ -67,47 +78,86 @@ class ChatMessageBubble extends StatelessWidget {
             )
           : Padding(
               padding: const EdgeInsets.only(bottom: 14),
-              child: Row(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const NeoEmblemView(
-                    size: 32,
-                    glowIntensity: 0.1,
-                    showBorder: true,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      const NeoEmblemView(
+                        size: 32,
+                        glowIntensity: 0.1,
+                        showBorder: true,
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surface,
+                            borderRadius: const BorderRadius.only(
+                              topLeft: Radius.circular(6),
+                              topRight: Radius.circular(22),
+                              bottomRight: Radius.circular(22),
+                              bottomLeft: Radius.circular(22),
+                            ),
+                            border: Border.all(
+                              color: message.isNotice
+                                  ? colorScheme.error.withValues(alpha: 0.45)
+                                  : colorScheme.outlineVariant
+                                      .withValues(alpha: 0.6),
+                            ),
+                          ),
+                          child: SelectableText(
+                            message.content,
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: message.isNotice
+                                  ? colorScheme.error
+                                  : colorScheme.onSurface,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (!message.isNotice && onSpeak != null)
+                        IconButton(
+                          tooltip: 'Speak reply',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.volume_up_outlined,
+                            size: 18,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          onPressed: onSpeak,
+                        ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colorScheme.surface,
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(6),
-                          topRight: Radius.circular(22),
-                          bottomRight: Radius.circular(22),
-                          bottomLeft: Radius.circular(22),
-                        ),
-                        border: Border.all(
-                          color: message.isNotice
-                              ? colorScheme.error.withValues(alpha: 0.45)
-                              : colorScheme.outlineVariant
-                                  .withValues(alpha: 0.6),
-                        ),
-                      ),
-                      child: SelectableText(
-                        message.content,
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: message.isNotice
-                              ? colorScheme.error
-                              : colorScheme.onSurface,
-                          height: 1.45,
-                        ),
+                  if (message.isTunnelError && onFixTunnel != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 42, top: 8),
+                      child: OutlinedButton.icon(
+                        onPressed: onFixTunnel,
+                        icon: const Icon(Icons.link_rounded, size: 16),
+                        label: const Text('Fix AI Tunnel URL'),
                       ),
                     ),
-                  ),
+                  if (message.action != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 42),
+                      child: NeoActionCard(
+                        action: message.action!,
+                        statusMessage: message.actionStatus,
+                        isApproved: message.actionApproved,
+                        isRejected: message.actionRejected,
+                        isRunning: false,
+                        onApprove: onApproveAction,
+                        onReject: onRejectAction,
+                        onOpenAgain: onOpenActionAgain,
+                      ),
+                    ),
                 ],
               ),
             ),

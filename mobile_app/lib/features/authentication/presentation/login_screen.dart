@@ -47,24 +47,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void _validateEmailLive(String value) {
     setState(() {
       _statusMessage = null;
-      _emailError =
-          value.isEmpty ? null : NeoValidators.validateEmail(value);
+      _emailError = value.isEmpty ? null : NeoValidators.validateEmail(value);
     });
   }
 
   void _validatePasswordLive(String value) {
     setState(() {
       _statusMessage = null;
-      _passwordError =
-          value.isEmpty ? null : NeoValidators.validateLoginPassword(value);
+      _passwordError = value.isEmpty
+          ? null
+          : NeoValidators.validateLoginPassword(value);
     });
   }
 
   Future<void> _handleSignIn() async {
     FocusScope.of(context).unfocus();
     final String? emailErr = NeoValidators.validateEmail(_emailController.text);
-    final String? passErr =
-        NeoValidators.validateLoginPassword(_passwordController.text);
+    final String? passErr = NeoValidators.validateLoginPassword(
+      _passwordController.text,
+    );
 
     setState(() {
       _emailError = emailErr;
@@ -78,10 +79,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     setState(() => _isLoading = true);
     final String trimmedEmail = _emailController.text.trim().toLowerCase();
-    final AuthApiResult result = await ref.read(authServiceProvider).login(
-          email: trimmedEmail,
-          password: _passwordController.text,
-        );
+    final AuthApiResult result = await ref
+        .read(authServiceProvider)
+        .login(email: trimmedEmail, password: _passwordController.text);
     if (!mounted) {
       return;
     }
@@ -94,18 +94,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     if (result.success) {
       if (result.user != null && result.token != null) {
-        ref.read(authSessionProvider.notifier).setSession(
-              user: result.user!,
-              token: result.token!,
-            );
+        ref
+            .read(authSessionProvider.notifier)
+            .setSession(user: result.user!, token: result.token!);
       }
       context.go(AppRoutes.chat);
     }
   }
 
   Future<void> _showForgotPasswordDialog() async {
-    final TextEditingController resetController =
-        TextEditingController(text: _emailController.text.trim());
+    final TextEditingController resetController = TextEditingController(
+      text: _emailController.text.trim(),
+    );
     String? resetError;
 
     final String? submittedEmail = await showDialog<String>(
@@ -128,7 +128,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     controller: resetController,
                     keyboardType: TextInputType.emailAddress,
                     decoration: InputDecoration(
-                      hintText: 'alex.mercer@studio.ai',
+                      hintText: 'you@example.com',
                       errorText: resetError,
                     ),
                   ),
@@ -141,8 +141,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
                 FilledButton(
                   onPressed: () {
-                    final String? err =
-                        NeoValidators.validateEmail(resetController.text);
+                    final String? err = NeoValidators.validateEmail(
+                      resetController.text,
+                    );
                     if (err != null) {
                       setDialogState(() => resetError = err);
                       return;
@@ -250,16 +251,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   children: <Widget>[
                     NeoTextField(
                       label: 'Email address',
-                      hintText: 'alex.mercer@studio.ai',
+                      hintText: 'you@example.com',
                       prefixIcon: Icons.mail_outline_rounded,
                       controller: _emailController,
                       focusNode: _emailFocus,
                       enabled: !_isLoading,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
-                      autofillHints: const <String>[
-                        AutofillHints.email,
-                      ],
+                      autofillHints: const <String>[AutofillHints.email],
                       errorText: _emailError,
                       showValidBadge: emailValid,
                       onChanged: _validateEmailLive,
@@ -275,9 +274,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       enabled: !_isLoading,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
-                      autofillHints: const <String>[
-                        AutofillHints.password,
-                      ],
+                      autofillHints: const <String>[AutofillHints.password],
                       errorText: _passwordError,
                       onChanged: _validatePasswordLive,
                       onSubmitted: (_) => _handleSignIn(),
@@ -286,9 +283,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ? 'Show password'
                             : 'Hide password',
                         onPressed: () {
-                          setState(
-                            () => _obscurePassword = !_obscurePassword,
-                          );
+                          setState(() => _obscurePassword = !_obscurePassword);
                         },
                         icon: Icon(
                           _obscurePassword
@@ -308,9 +303,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   onPressed: _isLoading ? null : _showForgotPasswordDialog,
                   child: Text(
                     'Forgot password?',
-                    style: textTheme.labelMedium?.copyWith(
-                      color: accentText,
-                    ),
+                    style: textTheme.labelMedium?.copyWith(color: accentText),
                   ),
                 ),
               ),
@@ -349,8 +342,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 leadingIcon: const GoogleLogoMark(size: 20),
                 onPressed: () {
                   setState(() {
-                    _statusMessage =
-                        'Google OAuth sign-in is not enabled yet. Please sign in with your Email and Password above.';
+                    _statusMessage = 'Google OAuth sign-in is not enabled yet. Please sign in with your Email and Password above.';
                     _statusIsError = true;
                   });
                 },
@@ -372,9 +364,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   onPressed: () => context.pushReplacement(AppRoutes.signup),
                   child: Text(
                     'Sign Up',
-                    style: textTheme.labelLarge?.copyWith(
-                      color: accentText,
-                    ),
+                    style: textTheme.labelLarge?.copyWith(color: accentText),
                   ),
                 ),
               ],
@@ -404,13 +394,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 flex: 6,
                                 child: Center(
                                   child: ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxWidth: 440),
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 440,
+                                    ),
                                     child: Container(
                                       padding: const EdgeInsets.all(24),
                                       decoration: BoxDecoration(
-                                        color: colorScheme.surface
-                                            .withValues(alpha: 0.72),
+                                        color: colorScheme.surface.withValues(
+                                          alpha: 0.72,
+                                        ),
                                         borderRadius: BorderRadius.circular(
                                           NeoConstants.radiusXl,
                                         ),

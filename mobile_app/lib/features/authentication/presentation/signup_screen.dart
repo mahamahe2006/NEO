@@ -83,13 +83,16 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
   Future<void> _handleCreateAccount() async {
     FocusScope.of(context).unfocus();
-    final String? nameErr =
-        NeoValidators.validateFullName(_nameController.text);
+    final String? nameErr = NeoValidators.validateFullName(
+      _nameController.text,
+    );
     final String? emailErr = NeoValidators.validateEmail(_emailController.text);
-    final String? passErr =
-        NeoValidators.validateSignUpPassword(_passwordController.text);
-    final PasswordStrengthResult pwd =
-        NeoValidators.evaluatePassword(_passwordController.text);
+    final String? passErr = NeoValidators.validateSignUpPassword(
+      _passwordController.text,
+    );
+    final PasswordStrengthResult pwd = NeoValidators.evaluatePassword(
+      _passwordController.text,
+    );
 
     setState(() {
       _submittedOnce = true;
@@ -105,10 +108,14 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     }
 
     setState(() => _isLoading = true);
-    final String trimmedName =
-        _nameController.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final String trimmedName = _nameController.text.trim().replaceAll(
+      RegExp(r'\s+'),
+      ' ',
+    );
     final String normalizedEmail = _emailController.text.trim().toLowerCase();
-    final AuthApiResult result = await ref.read(authServiceProvider).signup(
+    final AuthApiResult result = await ref
+        .read(authServiceProvider)
+        .signup(
           fullName: trimmedName,
           email: normalizedEmail,
           password: _passwordController.text,
@@ -125,10 +132,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
     if (result.success) {
       if (result.user != null && result.token != null) {
-        ref.read(authSessionProvider.notifier).setSession(
-              user: result.user!,
-              token: result.token!,
-            );
+        ref
+            .read(authSessionProvider.notifier)
+            .setSession(user: result.user!, token: result.token!);
       }
       context.go(AppRoutes.chat);
     }
@@ -206,7 +212,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   children: <Widget>[
                     NeoTextField(
                       label: 'Full name',
-                      hintText: 'Alex Mercer',
+                      hintText: 'Your full name',
                       prefixIcon: Icons.person_outline_rounded,
                       controller: _nameController,
                       focusNode: _nameFocus,
@@ -224,16 +230,14 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                     const SizedBox(height: NeoConstants.gutterMd),
                     NeoTextField(
                       label: 'Email address',
-                      hintText: 'alex.mercer@studio.ai',
+                      hintText: 'you@example.com',
                       prefixIcon: Icons.mail_outline_rounded,
                       controller: _emailController,
                       focusNode: _emailFocus,
                       enabled: !_isLoading,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
-                      autofillHints: const <String>[
-                        AutofillHints.email,
-                      ],
+                      autofillHints: const <String>[AutofillHints.email],
                       errorText: _emailError,
                       showValidBadge: NeoValidators.isValidEmail(
                         _emailController.text,
@@ -251,9 +255,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                       enabled: !_isLoading,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
-                      autofillHints: const <String>[
-                        AutofillHints.newPassword,
-                      ],
+                      autofillHints: const <String>[AutofillHints.newPassword],
                       errorText: _passwordError,
                       onChanged: _onPasswordChanged,
                       onSubmitted: (_) => _handleCreateAccount(),
@@ -262,9 +264,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                             ? 'Show password'
                             : 'Hide password',
                         onPressed: () {
-                          setState(
-                            () => _obscurePassword = !_obscurePassword,
-                          );
+                          setState(() => _obscurePassword = !_obscurePassword);
                         },
                         icon: Icon(
                           _obscurePassword
@@ -315,8 +315,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                 leadingIcon: const GoogleLogoMark(size: 20),
                 onPressed: () {
                   setState(() {
-                    _statusMessage =
-                        'Google OAuth sign-in is not enabled yet. Please use Full name, Email, and Password above to create your account.';
+                    _statusMessage = 'Google OAuth sign-in is not enabled yet. Please use Full name, Email, and Password above to create your account.';
                     _statusIsError = true;
                   });
                 },
@@ -338,9 +337,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   onPressed: () => context.pushReplacement(AppRoutes.login),
                   child: Text(
                     'Sign In',
-                    style: textTheme.labelLarge?.copyWith(
-                      color: accentText,
-                    ),
+                    style: textTheme.labelLarge?.copyWith(color: accentText),
                   ),
                 ),
               ],
@@ -370,13 +367,15 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                                 flex: 6,
                                 child: Center(
                                   child: ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxWidth: 440),
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 440,
+                                    ),
                                     child: Container(
                                       padding: const EdgeInsets.all(24),
                                       decoration: BoxDecoration(
-                                        color: colorScheme.surface
-                                            .withValues(alpha: 0.72),
+                                        color: colorScheme.surface.withValues(
+                                          alpha: 0.72,
+                                        ),
                                         borderRadius: BorderRadius.circular(
                                           NeoConstants.radiusXl,
                                         ),

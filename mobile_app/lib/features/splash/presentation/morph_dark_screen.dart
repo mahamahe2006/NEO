@@ -28,7 +28,7 @@ class _MorphDarkScreenState extends State<MorphDarkScreen>
   static const Map<String, String> _whispers = <String, String>{
     'chat': 'Ready to think and create with you',
     'voice': 'Hands-free natural voice conversations',
-    'instant': 'Fast answers powered by NEO AI & Qwen 2.5',
+    'instant': 'Fast answers powered by NEO AI & Qwen 3',
   };
 
   @override
