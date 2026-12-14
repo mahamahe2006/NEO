@@ -1,3 +1,4 @@
+
 -- Migration: 001_initial_schema.sql
 -- Purpose: Initial NEO AI MySQL 8.0 core tables (InnoDB, utf8mb4, BIGINT UNSIGNED)
 
