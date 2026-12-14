@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api/chat_api_service.dart';
 import '../neo_action_handler.dart';
+import 'phone_automation_service.dart';
 
 /// Outcome of executing an allowlisted NEO automation action.
 class AutomationExecutionResult {
@@ -11,23 +12,31 @@ class AutomationExecutionResult {
     required this.executed,
     required this.message,
     this.requiresManualLaunch = false,
+    this.requiresAccessibilitySetup = false,
     this.navigateRoute,
   });
 
   final bool executed;
   final String message;
   final bool requiresManualLaunch;
+  final bool requiresAccessibilitySetup;
   final String? navigateRoute;
 }
 
 /// Executes allowlisted URL, search, maps, in-app navigation, dialer, contacts-based
-/// Android calls, alarms, calendar reminders/meetings, Google Meet, SMS, and webhook actions
-/// across Chrome Web and Android devices, syncing state to PHP/MySQL.
+/// Android calls, alarms, calendar reminders/meetings, Google Meet, cross-app Android
+/// Accessibility automation, SMS, and webhook actions across Chrome Web and Android devices,
+/// syncing state to PHP/MySQL.
 class AutomationService {
-  AutomationService(this._chatApiService, this._actionHandler);
+  AutomationService(
+    this._chatApiService,
+    this._actionHandler,
+    this._phoneAutomationService,
+  );
 
   final ChatApiService _chatApiService;
   final NeoActionHandler _actionHandler;
+  final PhoneAutomationService _phoneAutomationService;
 
   Future<AutomationExecutionResult> executeAction(
     AgentActionModel action, {
@@ -38,6 +47,11 @@ class AutomationService {
         executed: false,
         message: 'Waiting for your approval before running this action.',
       );
+    }
+
+    final String normalizedName = action.name.toUpperCase();
+    if (normalizedName == 'PHONE_APP_AUTOMATION') {
+      return _executePhoneAppAutomation(action);
     }
 
     switch (action.name) {
@@ -213,6 +227,63 @@ class AutomationService {
   Future<NeoActionResult> executeRawModelAction(String rawJson) =>
       _actionHandler.executeFromRaw(rawJson);
 
+  Future<AutomationExecutionResult> _executePhoneAppAutomation(
+    AgentActionModel action,
+  ) async {
+    if (!_phoneAutomationService.isSupportedPlatform) {
+      return const AutomationExecutionResult(
+        executed: false,
+        message: 'Phone app automation runs on Android devices with Accessibility enabled.',
+      );
+    }
+
+    final bool enabled = await _phoneAutomationService.isAccessibilityEnabled();
+    if (!enabled) {
+      return const AutomationExecutionResult(
+        executed: false,
+        requiresAccessibilitySetup: true,
+        message:
+            'NEO AI Accessibility Service is disabled. Enable it in Settings, then tap Approve & Run.',
+      );
+    }
+
+    final String packageName = _phoneAutomationService.resolveAndroidPackage(
+      action.targetApp,
+      explicitPackage: action.packageName,
+    );
+    final List<Map<String, dynamic>> steps = action.automationSteps.isNotEmpty
+        ? action.automationSteps
+        : _phoneAutomationService.buildFallbackSteps(
+            targetApp: action.targetApp,
+            packageName: packageName,
+            fields: action.payload['fields'] is Map
+                ? (action.payload['fields'] as Map).map(
+                    (dynamic k, dynamic v) =>
+                        MapEntry<String, dynamic>(k.toString(), v),
+                  )
+                : const <String, dynamic>{},
+          );
+
+    final PhoneAutomationResult outcome =
+        await _phoneAutomationService.runAutomation(
+      packageName: packageName,
+      steps: steps,
+    );
+
+    if (action.id != null) {
+      await _chatApiService.updateActionStatus(
+        action.id!,
+        approvalStatus: 'approved',
+        executionStatus: outcome.success ? 'succeeded' : 'failed',
+      );
+    }
+
+    return AutomationExecutionResult(
+      executed: outcome.success,
+      requiresAccessibilitySetup: outcome.needsAccessibility,
+      message: outcome.message,
+    );
+  }
   Future<void> rejectAction(AgentActionModel action) async {
     if (action.id == null) {
       return;
@@ -238,5 +309,6 @@ final automationServiceProvider = Provider<AutomationService>(
   (Ref ref) => AutomationService(
     ref.watch(chatApiServiceProvider),
     ref.watch(neoActionHandlerProvider),
+    ref.watch(phoneAutomationServiceProvider),
   ),
 );

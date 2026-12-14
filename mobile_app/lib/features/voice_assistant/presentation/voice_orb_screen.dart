@@ -12,6 +12,7 @@ import '../../../core/theme/neo_colors.dart';
 import '../../../services/api/chat_api_service.dart';
 import '../../../services/api/permission_service.dart';
 import '../../../services/automation/automation_service.dart';
+import '../../../services/automation/phone_automation_service.dart';
 import '../../../services/voice/voice_service.dart';
 import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
@@ -34,7 +35,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
   final List<Map<String, String>> _history = <Map<String, String>>[];
 
   VoiceOrbState _voiceState = VoiceOrbState.idle;
-  final NeoVoiceLocale _selectedLocale = NeoVoiceLocale.auto;
+  final NeoVoiceLocale _selectedLocale = NeoVoiceLocale.english;
   final bool _handsFreeLoop = true;
   bool _userStoppedSession = false;
 
@@ -49,6 +50,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
   bool _actionApproved = false;
   bool _actionRejected = false;
   bool _actionRunning = false;
+  bool _needsAccessibilitySetup = false;
 
   bool _turnInFlight = false;
   bool _submittedCurrentSpeech = false;
@@ -249,9 +251,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
           history: recentHistory,
           language: _selectedLocale == NeoVoiceLocale.tamil
               ? 'ta-IN'
-              : _selectedLocale == NeoVoiceLocale.english
-                  ? 'en-IN'
-                  : 'auto',
+              : 'en-IN',
           source: 'voice',
         );
 
@@ -294,14 +294,16 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       }
     }
 
-    final String speakText =
-        (response.spokenReply ?? response.message).trim();
+    final String speakText = ChatApiService.cleanDisplayReply(
+      response.spokenReply ?? response.message,
+    );
 
     if (execResult?.navigateRoute != null) {
       final String targetRoute = execResult!.navigateRoute!;
       unawaited(
-        ref.read(voiceServiceProvider).speak(
+        ref.read(voiceServiceProvider).playReplyAudio(
               speakText,
+              audioBase64: response.audioBase64,
               languageCode: response.detectedLang ?? 'en-IN',
             ),
       );
@@ -322,8 +324,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       }
     }
 
-    await ref.read(voiceServiceProvider).speak(
+    await ref.read(voiceServiceProvider).playReplyAudio(
           speakText,
+          audioBase64: response.audioBase64,
           languageCode: response.detectedLang ?? 'en-IN',
         );
 
@@ -375,7 +378,14 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       _actionRunning = false;
       _actionApproved = result.executed;
       _actionStatusText = result.message;
+      _needsAccessibilitySetup = result.requiresAccessibilitySetup;
     });
+    if (result.requiresAccessibilitySetup && mounted) {
+      await showEnableAccessibilityDialog(
+        context,
+        ref.read(phoneAutomationServiceProvider),
+      );
+    }
   }
 
   Future<void> _rejectActiveAction() async {
@@ -629,8 +639,14 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
                           isApproved: _actionApproved,
                           isRejected: _actionRejected,
                           isRunning: _actionRunning,
+                          needsAccessibilitySetup: _needsAccessibilitySetup,
                           onApprove: _approveActiveAction,
                           onReject: _rejectActiveAction,
+                          onOpenAccessibilitySettings: () => unawaited(
+                            ref
+                                .read(phoneAutomationServiceProvider)
+                                .openAccessibilitySettings(),
+                          ),
                           onOpenAgain: () => unawaited(
                             ref.read(automationServiceProvider).executeAction(
                                   _activeAction!,

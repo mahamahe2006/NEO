@@ -22,7 +22,7 @@ Future<bool> showUpdateAiTunnelDialog(BuildContext context, WidgetRef ref) async
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  'Paste the latest https://...trycloudflare.com URL printed by Kaggle Cell 10:',
+                  'Paste the active tunnel URL from Kaggle (https://...trycloudflare.com or https://...loca.lt):',
                   style: Theme.of(ctx).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
@@ -31,7 +31,7 @@ Future<bool> showUpdateAiTunnelDialog(BuildContext context, WidgetRef ref) async
                   keyboardType: TextInputType.url,
                   autofocus: true,
                   decoration: InputDecoration(
-                    hintText: 'https://xxxx-xxxx.trycloudflare.com',
+                    hintText: 'https://xxxx.trycloudflare.com or https://xxxx.loca.lt',
                     errorText: errorText,
                   ),
                 ),

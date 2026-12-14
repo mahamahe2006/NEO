@@ -113,17 +113,19 @@ final class AgentAutomationService
             $action['payload']['items'] = $recentReminders;
         }
 
-        $promptForModel = $this->buildModelPrompt($message, $action, $recentReminders);
+        $effectiveLang = $this->resolveLanguagePreference($message, $preferredLang);
+        $promptForModel = $this->buildModelPrompt($message, $action, $recentReminders, $effectiveLang);
         $sessionId = $userId !== null ? 'user_' . $userId : 'default_session';
 
         try {
             $aiResult = $aiService->generateAgentResult(
                 $promptForModel,
                 $history,
-                $preferredLang,
+                $effectiveLang,
                 $sessionId,
                 $maxNewTokens,
-                $temperature
+                $temperature,
+                $message
             );
         } catch (HttpException $exception) {
             if ($action === null) {
@@ -131,7 +133,7 @@ final class AgentAutomationService
             }
             $aiResult = [
                 'reply' => $this->buildFallbackReply($action, $recentReminders) . ' (AI tunnel offline — ran tool directly.)',
-                'detected_lang' => $preferredLang !== 'auto' ? $preferredLang : 'en-IN',
+                'detected_lang' => $effectiveLang,
                 'remote_action' => null,
                 'requires_approval' => !empty($action['requires_approval']),
                 'audio_base64' => null,
@@ -164,14 +166,20 @@ final class AgentAutomationService
             }
         }
 
+        $cleanSpoken = $this->toSpokenText($replyText);
+        if ($cleanSpoken === '' && $action !== null) {
+            $cleanSpoken = $this->buildFallbackReply($action, $recentReminders);
+        }
+
         return [
-            'reply' => $replyText,
-            'spoken_reply' => $this->toSpokenText($replyText),
-            'detected_lang' => $aiResult['detected_lang'],
+            'reply' => $cleanSpoken,
+            'spoken_reply' => $cleanSpoken,
+            'detected_lang' => $effectiveLang === 'en-IN' ? 'en-IN' : $aiResult['detected_lang'],
             'action' => $action,
             'requires_approval' => $action !== null
                 ? !empty($action['requires_approval'])
                 : $aiResult['requires_approval'],
+            'audio_base64' => $aiResult['audio_base64'] ?? null,
         ];
     }
 
@@ -188,6 +196,14 @@ final class AgentAutomationService
         }
 
         $lower = strtolower($message);
+
+        if ($this->matchesAny($message, [
+            '/\b(?:schedule|create|add|book)\b.*\b(?:calendar|meeting|event|appointment)\b/i',
+            '/\bin\s+calendar\b/i',
+            '/\b(?:add|create|write|save)\b.*\b(?:google\s+keep|keep\s+notes?|notes?\s+app)\b/i',
+        ])) {
+            return $this->buildPhoneAppAutomationAction($message);
+        }
 
         if ($this->matchesAny($message, [
             '/^(?:please\s+)?(?:open|go\s+to|navigate\s+to|switch\s+to|take\s+me\s+to|show)\s+(?:the\s+)?(chat(?:\s+screen)?|voice(?:\s+(?:mode|orb|assistant))?|home(?:\s+screen)?|welcome(?:\s+screen)?|login(?:\s+page)?|sign\s*in|sign\s*up|register|history|saved\s+(?:tasks|actions))$/i',
@@ -392,6 +408,7 @@ final class AgentAutomationService
             '/^(?:please\s+)?(?:open|launch|start|visit|go\s+to)\s+(?:to\s+|the\s+|app\s+)?(.+)$/i',
             '/^(.+?)\s+open\s+pannu$/i',
         ], $m)) {
+            $isGoTo = preg_match('/^(?:please\s+)?go\s+to\b/i', $message) === 1;
             $target = strtolower(trim($m[1], " \t\n\r\0\x0B.!?"));
             $target = preg_replace('/\s+(?:app|website|site|page)$/i', '', $target) ?? $target;
             $target = trim($target);
@@ -424,7 +441,7 @@ final class AgentAutomationService
                 ];
             }
 
-            if ($this->isValidTarget($target)) {
+            if (!$isGoTo && $this->isValidTarget($target)) {
                 return [
                     'name' => 'web_search',
                     'title' => 'Open / Search: ' . ucfirst($target),
@@ -485,6 +502,40 @@ final class AgentAutomationService
                 'requires_approval' => false,
                 'approval_status' => 'approved',
                 'execution_status' => 'succeeded',
+            ];
+        }
+
+        if (strtoupper($name) === 'PHONE_APP_AUTOMATION') {
+            $targetApp = isset($remoteAction['target_app']) && is_string($remoteAction['target_app'])
+                ? strtolower(trim($remoteAction['target_app']))
+                : 'calendar';
+            $packageName = isset($remoteAction['package_name']) && is_string($remoteAction['package_name'])
+                ? trim($remoteAction['package_name'])
+                : $this->resolveAndroidPackage($targetApp);
+            $fields = isset($remoteAction['fields']) && is_array($remoteAction['fields'])
+                ? $remoteAction['fields']
+                : [];
+            $steps = isset($remoteAction['steps']) && is_array($remoteAction['steps'])
+                ? $remoteAction['steps']
+                : [];
+            $titleField = isset($fields['title']) && is_string($fields['title']) && trim($fields['title']) !== ''
+                ? trim($fields['title'])
+                : ucfirst($targetApp) . ' Automation';
+
+            return [
+                'name' => 'PHONE_APP_AUTOMATION',
+                'title' => 'Automate ' . ucfirst($targetApp),
+                'subtitle' => $titleField,
+                'payload' => [
+                    'type' => 'PHONE_APP_AUTOMATION',
+                    'target_app' => $targetApp,
+                    'package_name' => $packageName,
+                    'fields' => $fields,
+                    'steps' => $steps,
+                ],
+                'requires_approval' => true,
+                'approval_status' => 'pending',
+                'execution_status' => 'queued',
             ];
         }
 
@@ -672,11 +723,24 @@ final class AgentAutomationService
      * @param array<string, mixed>|null          $action
      * @param array<int, array<string, mixed>>   $recentReminders
      */
-    public function buildModelPrompt(string $userMessage, ?array $action, array $recentReminders = []): string
-    {
+    public function buildModelPrompt(
+        string $userMessage,
+        ?array $action,
+        array $recentReminders = [],
+        string $effectiveLang = 'en-IN'
+    ): string {
+        $langInstruction = match ($effectiveLang) {
+            'ta-IN' => 'Reply in Tamil.',
+            'ml-IN' => 'Reply in Malayalam.',
+            'te-IN' => 'Reply in Telugu.',
+            'hi-IN' => 'Reply in Hindi.',
+            'tanglish' => 'Reply in Tanglish.',
+            default => 'Always reply strictly in clear English.',
+        };
+
         if ($action === null) {
             return "User message: \"{$userMessage}\"\n"
-                . "Reply naturally in 1-2 short spoken sentences matching the user's language (English, Tamil, or Tanglish). "
+                . "{$langInstruction} Keep the reply concise in 1-2 short spoken sentences without markdown, JSON, or raw tags. "
                 . "If the user is asking to open an app/website, navigate in-app, search, open maps, play video, save/list a reminder, or call/SMS, append at the end: "
                 . '[[ACTION:{"name":"navigate_app|open_url|open_youtube|open_maps|web_search|create_reminder|list_reminders|call_phone|send_sms","target":"value"}]]';
         }
@@ -686,7 +750,7 @@ final class AgentAutomationService
 
         if ($name === 'list_reminders') {
             if ($recentReminders === []) {
-                return "User asked: \"{$userMessage}\". Database result: 0 reminders saved right now. Reply naturally in the user's language (English, Tamil, or Tanglish) in 1 short spoken sentence saying no reminders are saved yet.";
+                return "User asked: \"{$userMessage}\". Database result: 0 reminders saved right now. {$langInstruction} Reply in 1 short spoken sentence saying no reminders are saved yet.";
             }
             $titles = [];
             foreach (array_slice($recentReminders, 0, 5) as $item) {
@@ -696,19 +760,20 @@ final class AgentAutomationService
                 }
             }
             $joined = implode('; ', $titles);
-            return "User asked: \"{$userMessage}\". Saved reminders from database: {$joined}. Read these reminders concisely in 1-2 short spoken sentences in the user's language without markdown bullets.";
+            return "User asked: \"{$userMessage}\". Saved reminders from database: {$joined}. {$langInstruction} Read these reminders concisely in 1-2 short spoken sentences without markdown bullets.";
         }
 
         $approvalNote = !empty($action['requires_approval'])
-            ? 'Ask for quick confirmation before executing.'
+            ? 'Ask the user to tap Approve & Run to continue.'
             : 'Confirm it is ready/done.';
 
-        return "User voice/chat command: \"{$userMessage}\". Tool action: {$name} ({$subtitle}). {$approvalNote} Respond naturally like Siri/Alexa in 1-2 short spoken sentences matching the user's language (English, Tamil, or Tanglish), without markdown or emojis.";
+        return "User command: \"{$userMessage}\". Tool action: {$name} ({$subtitle}). {$approvalNote} {$langInstruction} Respond naturally in 1-2 short spoken sentences without markdown, JSON, or emojis.";
     }
 
     public function buildFallbackReply(array $action, array $recentReminders = []): string
     {
         return match ($action['name'] ?? '') {
+            'PHONE_APP_AUTOMATION' => 'Prepared ' . ucfirst((string) ($action['payload']['target_app'] ?? 'app')) . ' automation: ' . ($action['subtitle'] ?? 'Ready') . '. Tap Approve & Run to execute.',
             'navigate_app' => ($action['title'] ?? 'Navigating') . ' now.',
             'open_youtube' => 'Opening YouTube for ' . ($action['payload']['query'] ?? 'you') . '.',
             'open_maps' => 'Opening Google Maps for ' . ($action['payload']['destination'] ?? 'you') . '.',
@@ -728,14 +793,35 @@ final class AgentAutomationService
     }
 
     /**
-     * Cleans markdown formatting into crisp text suitable for mobile TTS playback.
+     * Cleans markdown, raw JSON wrappers, key prefixes, and action tags into
+     * clean conversational text for both Chat bubbles and TTS playback.
      */
     public function toSpokenText(string $text): string
     {
-        $clean = preg_replace('/```[\s\S]*?```/u', ' code snippet omitted. ', $text) ?? $text;
+        $clean = trim($text);
+        if ($clean !== '' && str_starts_with($clean, '{')) {
+            try {
+                $decoded = json_decode($clean, true, 16, JSON_THROW_ON_ERROR);
+                if (is_array($decoded)) {
+                    foreach (['spoken_reply', 'reply', 'message', 'text'] as $key) {
+                        if (isset($decoded[$key]) && is_string($decoded[$key]) && trim($decoded[$key]) !== '') {
+                            $clean = trim($decoded[$key]);
+                            break;
+                        }
+                    }
+                }
+            } catch (JsonException) {
+            }
+        }
+
+        $clean = preg_replace('/<think>[\s\S]*?<\/think>/iu', '', $clean) ?? $clean;
+        $clean = preg_replace('/\[\[ACTION:\s*\{.*?\}\s*\]\]/is', '', $clean) ?? $clean;
+        $clean = preg_replace('/^\s*"?(?:spoken_reply|reply)"?\s*:\s*/iu', '', $clean) ?? $clean;
+        $clean = preg_replace('/```[\s\S]*?```/u', ' code snippet omitted. ', $clean) ?? $clean;
         $clean = str_replace(['**', '__', '`', '#', '*'], '', $clean);
+        $clean = preg_replace('/\s+(?:en-IN|en-US|ta-IN|ml-IN|te-IN|hi-IN)\s*$/u', '', $clean) ?? $clean;
         $clean = preg_replace('/\s+/u', ' ', trim($clean)) ?? trim($clean);
-        return $clean;
+        return trim($clean, " \t\n\r\0\x0B\"");
     }
 
     /**
@@ -870,14 +956,19 @@ final class AgentAutomationService
         $scheme = strtolower((string) ($parsed['scheme'] ?? ''));
         $host = strtolower((string) ($parsed['host'] ?? ''));
 
-        $isCloudflare = $scheme === 'https' && str_ends_with($host, '.trycloudflare.com');
+        $isPublicTunnel = $scheme === 'https' && (
+            str_ends_with($host, '.trycloudflare.com') ||
+            str_ends_with($host, '.loca.lt') ||
+            str_ends_with($host, '.ngrok-free.app') ||
+            str_ends_with($host, '.ngrok.io')
+        );
         $isLocal = in_array($scheme, ['http', 'https'], true) && in_array($host, ['localhost', '127.0.0.1'], true);
 
-        if (!$isCloudflare && !$isLocal) {
+        if (!$isPublicTunnel && !$isLocal) {
             return [
                 'ok' => false,
                 'status' => 422,
-                'message' => 'Only https://*.trycloudflare.com or local inference URLs are allowed.',
+                'message' => 'Only https://*.trycloudflare.com, https://*.loca.lt, ngrok, or local inference URLs are allowed.',
             ];
         }
 
@@ -891,6 +982,7 @@ final class AgentAutomationService
         }
 
         curl_setopt_array($ch, [
+            CURLOPT_HTTPHEADER => ['Accept: application/json', 'Bypass-Tunnel-Reminder: true'],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 6,
             CURLOPT_TIMEOUT => 10,
@@ -1034,6 +1126,133 @@ final class AgentAutomationService
         }
 
         return ['ok' => true, 'status' => $status, 'message' => "Webhook executed (HTTP {$status})."];
+    }
+
+    /**
+     * Defaults language strictly to en-IN unless the user provides native script
+     * or explicitly asks to reply/translate in another supported language.
+     */
+    private function resolveLanguagePreference(string $message, string $requestedLang): string
+    {
+        $cleanReq = strtolower(trim($requestedLang));
+        if (in_array($cleanReq, ['ta-in', 'ml-in', 'te-in', 'hi-in', 'tanglish'], true)) {
+            return match ($cleanReq) {
+                'ta-in' => 'ta-IN',
+                'ml-in' => 'ml-IN',
+                'te-in' => 'te-IN',
+                'hi-in' => 'hi-IN',
+                default => 'tanglish',
+            };
+        }
+
+        if (preg_match('/[\x{0B80}-\x{0BFF}]/u', $message) === 1) {
+            return 'ta-IN';
+        }
+        if (preg_match('/[\x{0D00}-\x{0D7F}]/u', $message) === 1) {
+            return 'ml-IN';
+        }
+        if (preg_match('/[\x{0C00}-\x{0C7F}]/u', $message) === 1) {
+            return 'te-IN';
+        }
+        if (preg_match('/[\x{0900}-\x{097F}]/u', $message) === 1) {
+            return 'hi-IN';
+        }
+
+        if (preg_match('/\b(?:translate\s+(?:to|into)|reply\s+in|speak\s+in|answer\s+in|in)\s+(tamil|tanglish|malayalam|telugu|hindi)\b/i', $message, $m) === 1) {
+            return match (strtolower($m[1])) {
+                'tamil' => 'ta-IN',
+                'malayalam' => 'ml-IN',
+                'telugu' => 'te-IN',
+                'hindi' => 'hi-IN',
+                'tanglish' => 'tanglish',
+                default => 'en-IN',
+            };
+        }
+
+        return 'en-IN';
+    }
+
+    /**
+     * Builds a structured PHONE_APP_AUTOMATION payload for Calendar / Google Keep.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildPhoneAppAutomationAction(string $message): array
+    {
+        $isNotes = preg_match('/\b(?:google\s+keep|keep\s+notes?|notes?\s+app)\b/i', $message) === 1;
+        $targetApp = $isNotes ? 'notes' : 'calendar';
+        $packageName = $this->resolveAndroidPackage($targetApp);
+
+        $title = '';
+        if (preg_match('/\btitle\s*[:=-]?\s*(.+)$/i', $message, $tm) === 1) {
+            $title = trim($tm[1], " \t\n\r\0\x0B\"'");
+        } elseif ($isNotes && preg_match('/\b(?:note|keep)\s+(?:about|saying|that)?\s*(.+)$/i', $message, $nm) === 1) {
+            $title = trim($nm[1], " \t\n\r\0\x0B\"'");
+        } else {
+            $title = $isNotes ? 'New Note' : 'Meeting';
+        }
+
+        $dateText = '';
+        if (preg_match('/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}[\/-]\d{1,2}(?:[\/-]\d{2,4})?)\b/i', $message, $dm) === 1) {
+            $dateText = $dm[1];
+        }
+
+        $timeText = '';
+        if (preg_match('/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i', $message, $tim) === 1) {
+            $timeText = strtoupper(trim($tim[1]));
+        }
+
+        $fields = array_filter([
+            'title' => $title,
+            'date' => $dateText,
+            'time' => $timeText,
+            'notes' => $isNotes ? $title : trim(($dateText !== '' ? "{$dateText} " : '') . $timeText),
+        ], static fn (string $v): bool => $v !== '');
+
+        $steps = $isNotes
+            ? [
+                ['action' => 'OPEN_APP', 'package_name' => $packageName],
+                ['action' => 'CLICK_TEXT', 'target' => 'Take a note'],
+                ['action' => 'INPUT_TEXT', 'label' => 'Title', 'value' => $title],
+                ['action' => 'INPUT_TEXT', 'label' => 'Note', 'value' => $fields['notes'] ?? $title],
+            ]
+            : [
+                ['action' => 'OPEN_APP', 'package_name' => $packageName],
+                ['action' => 'CLICK_TEXT', 'target' => 'Create'],
+                ['action' => 'CLICK_TEXT', 'target' => 'Event'],
+                ['action' => 'INPUT_TEXT', 'label' => 'Add title', 'value' => $title],
+            ];
+
+        $subtitleParts = array_filter([$title, $dateText, $timeText]);
+        return [
+            'name' => 'PHONE_APP_AUTOMATION',
+            'title' => $isNotes ? 'Automate Google Keep' : 'Automate Calendar',
+            'subtitle' => implode(' • ', $subtitleParts),
+            'payload' => [
+                'type' => 'PHONE_APP_AUTOMATION',
+                'target_app' => $targetApp,
+                'package_name' => $packageName,
+                'fields' => $fields,
+                'steps' => $steps,
+            ],
+            'requires_approval' => true,
+            'approval_status' => 'pending',
+            'execution_status' => 'queued',
+        ];
+    }
+
+    private function resolveAndroidPackage(string $targetApp): string
+    {
+        return match (strtolower(trim($targetApp))) {
+            'calendar', 'google calendar' => 'com.google.android.calendar',
+            'notes', 'keep', 'google keep' => 'com.google.android.keep',
+            'gmail' => 'com.google.android.gm',
+            'whatsapp' => 'com.whatsapp',
+            'youtube' => 'com.google.android.youtube',
+            'maps', 'google maps' => 'com.google.android.apps.maps',
+            'chrome' => 'com.android.chrome',
+            default => '',
+        };
     }
 
     /**

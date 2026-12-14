@@ -28,10 +28,12 @@ class ChatMessage {
     this.isTunnelError = false,
     this.spokenReply,
     this.detectedLang,
+    this.audioBase64,
     this.action,
     this.actionStatus,
     this.actionApproved = false,
     this.actionRejected = false,
+    this.needsAccessibility = false,
   });
 
   final int id;
@@ -42,10 +44,12 @@ class ChatMessage {
   final bool isTunnelError;
   final String? spokenReply;
   final String? detectedLang;
+  final String? audioBase64;
   final AgentActionModel? action;
   final String? actionStatus;
   final bool actionApproved;
   final bool actionRejected;
+  final bool needsAccessibility;
 
   bool get isUser => role == 'user';
 
@@ -53,6 +57,7 @@ class ChatMessage {
     String? actionStatus,
     bool? actionApproved,
     bool? actionRejected,
+    bool? needsAccessibility,
   }) {
     return ChatMessage(
       id: id,
@@ -63,10 +68,12 @@ class ChatMessage {
       isTunnelError: isTunnelError,
       spokenReply: spokenReply,
       detectedLang: detectedLang,
+      audioBase64: audioBase64,
       action: action,
       actionStatus: actionStatus ?? this.actionStatus,
       actionApproved: actionApproved ?? this.actionApproved,
       actionRejected: actionRejected ?? this.actionRejected,
+      needsAccessibility: needsAccessibility ?? this.needsAccessibility,
     );
   }
 

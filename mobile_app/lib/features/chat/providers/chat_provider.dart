@@ -294,9 +294,11 @@ class ChatNotifier extends Notifier<ChatState> {
         isTunnelError: reply.isTunnelError,
         spokenReply: reply.spokenReply,
         detectedLang: reply.detectedLang,
+        audioBase64: reply.audioBase64,
         action: action,
         actionStatus: execResult?.message,
         actionApproved: execResult?.executed ?? false,
+        needsAccessibility: execResult?.requiresAccessibilitySetup ?? false,
       );
 
       final int currentActiveId = state.activeConversationId ?? resolvedId;
@@ -372,13 +374,13 @@ class ChatNotifier extends Notifier<ChatState> {
     }
   }
 
-  Future<void> approveMessageAction(int messageId) async {
+  Future<AutomationExecutionResult?> approveMessageAction(int messageId) async {
     final ChatMessage? target = state.activeMessages
         .cast<ChatMessage?>()
         .firstWhere((ChatMessage? m) => m?.id == messageId, orElse: () => null);
     final AgentActionModel? action = target?.action;
     if (target == null || action == null) {
-      return;
+      return null;
     }
     final AutomationExecutionResult exec = await ref
         .read(automationServiceProvider)
@@ -388,8 +390,10 @@ class ChatNotifier extends Notifier<ChatState> {
       target.copyWith(
         actionApproved: exec.executed,
         actionStatus: exec.message,
+        needsAccessibility: exec.requiresAccessibilitySetup,
       ),
     );
+    return exec;
   }
 
   Future<void> rejectMessageAction(int messageId) async {

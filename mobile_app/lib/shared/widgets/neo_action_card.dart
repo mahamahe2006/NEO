@@ -2,9 +2,43 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/neo_colors.dart';
 import '../../services/api/chat_api_service.dart';
+import '../../services/automation/phone_automation_service.dart';
 
-/// Displays an allowlisted NEO automation card (YouTube, Maps, Reminder, Call, SMS, Webhook)
-/// with automatic execution status or Approve / Cancel controls for sensitive actions.
+/// Prompts the user to enable NEO AI Automation in Android Accessibility Settings.
+Future<void> showEnableAccessibilityDialog(
+  BuildContext context,
+  PhoneAutomationService phoneAutomationService,
+) async {
+  final bool? openSettings = await showDialog<bool>(
+    context: context,
+    builder: (BuildContext dialogContext) {
+      return AlertDialog(
+        title: const Text('Enable NEO AI Accessibility'),
+        content: const Text(
+          'To automate Calendar, Notes, or other apps on your phone, turn on '
+          '"NEO AI Automation" in Android Accessibility Settings, then return and tap Approve & Run.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Open Settings'),
+          ),
+        ],
+      );
+    },
+  );
+
+  if (openSettings == true) {
+    await phoneAutomationService.openAccessibilitySettings();
+  }
+}
+
+/// Displays an allowlisted NEO automation card (Calendar, Google Keep, YouTube,
+/// Maps, Reminder, Call, SMS, Webhook) with extracted fields and Approve / Cancel controls.
 class NeoActionCard extends StatelessWidget {
   const NeoActionCard({
     super.key,
@@ -13,9 +47,11 @@ class NeoActionCard extends StatelessWidget {
     required this.isApproved,
     required this.isRejected,
     required this.isRunning,
+    this.needsAccessibilitySetup = false,
     this.onApprove,
     this.onReject,
     this.onOpenAgain,
+    this.onOpenAccessibilitySettings,
   });
 
   final AgentActionModel action;
@@ -23,11 +59,19 @@ class NeoActionCard extends StatelessWidget {
   final bool isApproved;
   final bool isRejected;
   final bool isRunning;
+  final bool needsAccessibilitySetup;
   final VoidCallback? onApprove;
   final VoidCallback? onReject;
   final VoidCallback? onOpenAgain;
+  final VoidCallback? onOpenAccessibilitySettings;
 
   IconData _iconForAction(String name) {
+    if (name.toUpperCase() == 'PHONE_APP_AUTOMATION') {
+      return action.targetApp.contains('keep') ||
+              action.targetApp.contains('note')
+          ? Icons.note_alt_outlined
+          : Icons.calendar_month_rounded;
+    }
     return switch (name) {
       'open_youtube' => Icons.play_circle_outline_rounded,
       'open_maps' => Icons.map_outlined,
@@ -55,6 +99,7 @@ class NeoActionCard extends StatelessWidget {
             : (isApproved || action.executionStatus == 'succeeded')
                 ? 'Ready'
                 : 'Queued';
+    final Map<String, String> fields = action.automationFields;
 
     return Container(
       margin: const EdgeInsets.only(top: 10),
@@ -129,6 +174,26 @@ class NeoActionCard extends StatelessWidget {
               ),
             ],
           ),
+          if (action.targetApp.isNotEmpty || fields.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                if (action.targetApp.isNotEmpty)
+                  _FieldChip(
+                    label: 'App',
+                    value: action.targetApp.toUpperCase(),
+                  ),
+                ...fields.entries.map(
+                  (MapEntry<String, String> e) => _FieldChip(
+                    label: e.key[0].toUpperCase() + e.key.substring(1),
+                    value: e.value,
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (action.listedItems.isNotEmpty) ...<Widget>[
             const SizedBox(height: 10),
             ...action.listedItems.take(5).map((AgentActionModel item) {
@@ -162,6 +227,15 @@ class NeoActionCard extends StatelessWidget {
               style: textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),
+            ),
+          ],
+          if (needsAccessibilitySetup &&
+              onOpenAccessibilitySettings != null) ...<Widget>[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: onOpenAccessibilitySettings,
+              icon: const Icon(Icons.accessibility_new_rounded, size: 17),
+              label: const Text('Enable Accessibility Service'),
             ),
           ],
           if (needsDecision && (onApprove != null || onReject != null)) ...<Widget>[
@@ -199,6 +273,38 @@ class NeoActionCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _FieldChip extends StatelessWidget {
+  const _FieldChip({
+    required this.label,
+    required this.value,
+  });
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final TextTheme textTheme = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+        ),
+      ),
+      child: Text(
+        '$label: $value',
+        style: textTheme.labelSmall?.copyWith(
+          color: colorScheme.onSurface,
+        ),
       ),
     );
   }

@@ -52,7 +52,8 @@ final class AiService
         string $preferredLang = 'auto',
         string $sessionId = 'default_session',
         int $maxNewTokens = 256,
-        float $temperature = 0.7
+        float $temperature = 0.7,
+        ?string $rawMessage = null
     ): array {
         $baseUrl = rtrim(trim(Env::get('AI_SERVICE_URL', '')), '/');
         if ($baseUrl === '' || filter_var($baseUrl, FILTER_VALIDATE_URL) === false) {
@@ -83,7 +84,10 @@ final class AiService
             throw new HttpException('Failed to encode AI request payload.', 400);
         }
 
-        $baseHeaders = ['Accept: application/json'];
+        $baseHeaders = [
+            'Accept: application/json',
+            'Bypass-Tunnel-Reminder: true',
+        ];
         if ($apiKey !== '') {
             $baseHeaders[] = 'X-API-Key: ' . $apiKey;
         }
@@ -97,17 +101,50 @@ final class AiService
 
         // Fallback for Kaggle "NEO AI Inference Engine" notebooks exposing /api/agent/process.
         if ($result['statusCode'] === 404) {
+            $cleanUserMessage = ($rawMessage !== null && trim($rawMessage) !== '')
+                ? trim($rawMessage)
+                : $message;
+            $resolvedLang = $preferredLang !== '' ? $preferredLang : 'auto';
+            $resolvedSession = $sessionId !== '' ? $sessionId : 'default_session';
+
+            try {
+                $agentJsonPayload = json_encode([
+                    'message' => $cleanUserMessage,
+                    'text' => $cleanUserMessage,
+                    'command_text' => $cleanUserMessage,
+                    'prompt' => $message,
+                    'company_id' => 'default_company',
+                    'session_id' => $resolvedSession,
+                    'preferred_lang' => $resolvedLang,
+                    'history' => array_values($history),
+                    'max_new_tokens' => $maxNewTokens,
+                    'temperature' => $temperature,
+                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
+                throw new HttpException('Failed to encode AI agent request payload.', 400);
+            }
+
             $result = $this->executePost(
                 $baseUrl . '/api/agent/process',
-                [
-                    'message' => $message,
-                    'company_id' => 'default_company',
-                    'session_id' => $sessionId !== '' ? $sessionId : 'default_session',
-                    'preferred_lang' => $preferredLang !== '' ? $preferredLang : 'auto',
-                ],
-                $baseHeaders,
+                $agentJsonPayload,
+                array_merge($baseHeaders, ['Content-Type: application/json']),
                 $timeout
             );
+
+            // Fallback for older FastAPI notebooks expecting Form(...) multipart fields instead of JSON.
+            if ($result['statusCode'] === 422 || $result['statusCode'] === 415) {
+                $result = $this->executePost(
+                    $baseUrl . '/api/agent/process',
+                    [
+                        'message' => $cleanUserMessage,
+                        'company_id' => 'default_company',
+                        'session_id' => $resolvedSession,
+                        'preferred_lang' => $resolvedLang,
+                    ],
+                    $baseHeaders,
+                    $timeout
+                );
+            }
         }
 
         return $this->parseResponse($result['statusCode'], $result['body']);
@@ -124,6 +161,10 @@ final class AiService
         array $headers,
         int $timeout
     ): array {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit($timeout + 25);
+        }
+
         $ch = curl_init($endpoint);
         if ($ch === false) {
             throw new HttpException('Unable to initialize HTTP client for AI service.', 500);
@@ -182,7 +223,7 @@ final class AiService
             );
         }
 
-        if ($statusCode === 502 || $statusCode === 530) {
+        if ($statusCode === 502 || $statusCode === 503 || $statusCode === 504 || $statusCode === 530) {
             throw new HttpException(
                 "Kaggle inference tunnel is offline or unavailable (HTTP {$statusCode}).",
                 503
@@ -203,9 +244,18 @@ final class AiService
         }
 
         if ($statusCode < 200 || $statusCode >= 300) {
-            $remoteDetail = isset($decoded['detail']) && is_string($decoded['detail'])
-                ? $decoded['detail']
-                : 'AI service returned an error';
+            $remoteDetail = 'AI service returned an error';
+            if (isset($decoded['detail'])) {
+                if (is_string($decoded['detail']) && trim($decoded['detail']) !== '') {
+                    $remoteDetail = trim($decoded['detail']);
+                } elseif (is_array($decoded['detail']) && $decoded['detail'] !== []) {
+                    $first = $decoded['detail'][0] ?? null;
+                    if (is_array($first) && isset($first['msg']) && is_string($first['msg'])) {
+                        $loc = isset($first['loc']) && is_array($first['loc']) ? implode('.', $first['loc']) . ': ' : '';
+                        $remoteDetail = $loc . $first['msg'];
+                    }
+                }
+            }
             throw new HttpException(
                 "AI service error (HTTP {$statusCode}): {$remoteDetail}",
                 502
@@ -213,9 +263,10 @@ final class AiService
         }
 
         $replyText = null;
-        foreach (['reply', 'spoken_reply', 'assistant_reply', 'response', 'answer', 'output', 'text', 'message'] as $key) {
+        foreach (['spoken_reply', 'reply', 'assistant_reply', 'response', 'answer', 'output', 'text', 'message'] as $key) {
             if (isset($decoded[$key]) && is_string($decoded[$key]) && trim($decoded[$key]) !== '') {
                 $candidate = preg_replace('/<think>[\s\S]*?<\/think>/i', '', $decoded[$key]) ?? $decoded[$key];
+                $candidate = preg_replace('/^\s*"?spoken_reply"?\s*:\s*/i', '', $candidate) ?? $candidate;
                 $candidate = trim($candidate);
                 if ($candidate !== '') {
                     $replyText = $candidate;
