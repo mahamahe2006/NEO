@@ -10,6 +10,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
+import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../widgets/liquid_orb_cta.dart';
 
@@ -117,193 +118,256 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       child: NeoScaffoldFrame(
         useWarmLightGradient: true,
         padding: const EdgeInsets.symmetric(
-          horizontal: 20,
-          vertical: 18,
+          horizontal: 24,
+          vertical: 20,
         ),
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
-            return SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: Column(
+            final bool isLaptop = constraints.maxWidth >= 820;
+
+            final Widget topBar = AnimatedBuilder(
+              animation: enterCurve,
+              builder: (BuildContext context, Widget? child) {
+                return Opacity(
+                  opacity: enterCurve.value,
+                  child: Transform.translate(
+                    offset: Offset(0, 10 * (1 - enterCurve.value)),
+                    child: child,
+                  ),
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
-                    // Animated Header (`animate-enter-up`)
-                    AnimatedBuilder(
-                      animation: enterCurve,
-                      builder: (BuildContext context, Widget? child) {
-                        return Opacity(
-                          opacity: enterCurve.value,
-                          child: Transform.translate(
-                            offset: Offset(0, 10 * (1 - enterCurve.value)),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: Column(
-                        children: <Widget>[
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: <Widget>[
-                                const SizedBox(width: 40),
-                                const NeoBrandPill(),
-                                _ThemeLightbulbButton(
-                                  isDark: themeMode == ThemeMode.dark,
-                                  onTap: () => ref
-                                      .read(themeModeProvider.notifier)
-                                      .toggle(),
-                                ),
-                              ],
+                    const SizedBox(width: 40),
+                    const NeoBrandPill(),
+                    _ThemeLightbulbButton(
+                      isDark: themeMode == ThemeMode.dark,
+                      onTap: () =>
+                          ref.read(themeModeProvider.notifier).toggle(),
+                    ),
+                  ],
+                ),
+              ),
+            );
+
+            Widget buildHeadline({required bool alignLeft}) {
+              return AnimatedBuilder(
+                animation: enterCurve,
+                builder: (BuildContext context, Widget? child) {
+                  return Opacity(
+                    opacity: enterCurve.value,
+                    child: Transform.translate(
+                      offset: Offset(0, 10 * (1 - enterCurve.value)),
+                      child: child,
+                    ),
+                  );
+                },
+                child: Column(
+                  crossAxisAlignment: alignLeft
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.center,
+                  children: <Widget>[
+                    Text.rich(
+                      TextSpan(
+                        text: 'Your Personal\n',
+                        style: isLaptop
+                            ? textTheme.displaySmall?.copyWith(
+                                fontSize: 40,
+                                height: 1.15,
+                              )
+                            : textTheme.displaySmall,
+                        children: <InlineSpan>[
+                          TextSpan(
+                            text: 'Intelligence\n',
+                            style: (isLaptop
+                                    ? textTheme.displaySmall?.copyWith(
+                                        fontSize: 40,
+                                        height: 1.15,
+                                      )
+                                    : textTheme.displaySmall)
+                                ?.copyWith(
+                              fontStyle: FontStyle.italic,
+                              fontWeight: FontWeight.w500,
+                              color: accentText,
                             ),
                           ),
-                          const SizedBox(height: NeoConstants.gutterMd),
-                          Text.rich(
-                            TextSpan(
-                              text: 'Your Personal\n',
-                              style: textTheme.displaySmall,
-                              children: <InlineSpan>[
-                                TextSpan(
-                                  text: 'Intelligence\n',
-                                  style: textTheme.displaySmall?.copyWith(
-                                    fontStyle: FontStyle.italic,
-                                    fontWeight: FontWeight.w500,
-                                    color: accentText,
-                                  ),
-                                ),
-                                const TextSpan(text: 'Built for Clarity'),
-                              ],
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: NeoConstants.gutterSm),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 280),
-                            child: Text(
-                              isDark
-                                  ? 'Voice, smart chat, and daily decisions in one calm obsidian workspace.'
-                                  : 'Voice, smart chat, and daily decisions in one calm workspace.',
-                              textAlign: TextAlign.center,
-                              style: textTheme.bodyLarge?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
+                          const TextSpan(text: 'Built for Clarity'),
                         ],
                       ),
+                      textAlign: alignLeft ? TextAlign.left : TextAlign.center,
                     ),
-
-                    // Centerpiece Emblem (`logoReveal3D` + `goldenBreathe` + transparent radial `.orb-blend`)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: NeoConstants.gutterMd,
+                    const SizedBox(height: NeoConstants.gutterSm),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: isLaptop ? 380 : 280,
                       ),
-                      child: AnimatedBuilder(
-                        animation: Listenable.merge(
-                          <Listenable>[logoCurve, _breatheController],
-                        ),
-                        builder: (BuildContext context, Widget? child) {
-                          final double v = logoCurve.value;
-                          final double rotX = (12 * math.pi / 180) * (1 - v);
-                          final double rotY = (-8 * math.pi / 180) * (1 - v);
-                          final double scale = 0.88 + (0.12 * v);
-                          final double breathe = _breatheController.value;
-                          final double glowAlpha =
-                              isDark ? 0.08 + (0.10 * breathe) : 0.0;
-
-                          final Matrix4 transform = Matrix4.identity()
-                            ..setEntry(3, 2, 0.0014)
-                            ..rotateX(rotX)
-                            ..rotateY(rotY)
-                            ..scaleByDouble(scale, scale, 1.0, 1.0);
-
-                          return Opacity(
-                            opacity: v,
-                            child: Transform(
-                              alignment: Alignment.center,
-                              transform: transform,
-                              child: SizedBox(
-                                width: 192,
-                                height: 192,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: <Widget>[
-                                    if (isDark)
-                                      Container(
-                                        width: 192,
-                                        height: 192,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          gradient: RadialGradient(
-                                            colors: <Color>[
-                                              NeoColors.accentAmber
-                                                  .withValues(alpha: glowAlpha),
-                                              Colors.transparent,
-                                            ],
-                                            stops: const <double>[0.0, 0.72],
-                                          ),
-                                        ),
-                                      ),
-                                    child!,
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                        child: ClipOval(
-                          child: SizedBox(
-                            width: 184,
-                            height: 184,
-                            child: Transform.scale(
-                              scale: 1.1,
-                              child: Image.asset(
-                                isDark
-                                    ? NeoConstants.emblemAssetPath
-                                    : NeoConstants.emblemLightAssetPath,
-                                fit: BoxFit.cover,
-                                filterQuality: FilterQuality.high,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Bottom Interactive Orb Bubble (`animate-enter-up` + `domeFloat` + `ringRipple`)
-                    AnimatedBuilder(
-                      animation: enterCurve,
-                      builder: (BuildContext context, Widget? child) {
-                        return Opacity(
-                          opacity: enterCurve.value,
-                          child: Transform.translate(
-                            offset: Offset(0, 10 * (1 - enterCurve.value)),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Column(
-                          children: <Widget>[
-                            LiquidOrbCta(
-                              size: 124,
-                              onTap: _handleOrbTap,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              _enteringWorkspace
-                                  ? 'Entering workspace...'
-                                  : 'Tap orb to morph',
-                              style: textTheme.labelMedium,
-                            ),
-                          ],
+                      child: Text(
+                        isDark
+                            ? 'Voice, smart chat, and daily decisions in one calm obsidian workspace.'
+                            : 'Voice, smart chat, and daily decisions in one calm workspace.',
+                        textAlign:
+                            alignLeft ? TextAlign.left : TextAlign.center,
+                        style: textTheme.bodyLarge?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ),
                   ],
                 ),
+              );
+            }
+
+            final double emblemDimension = isLaptop ? 216 : 188;
+            final Widget animatedEmblem = AnimatedBuilder(
+              animation: Listenable.merge(
+                <Listenable>[logoCurve, _breatheController],
+              ),
+              builder: (BuildContext context, Widget? child) {
+                final double v = logoCurve.value;
+                final double rotX = (12 * math.pi / 180) * (1 - v);
+                final double rotY = (-8 * math.pi / 180) * (1 - v);
+                final double scale = 0.88 + (0.12 * v);
+                final double breathe = _breatheController.value;
+                final double glowAlpha = isDark ? 0.10 + (0.12 * breathe) : 0.0;
+
+                final Matrix4 transform = Matrix4.identity()
+                  ..setEntry(3, 2, 0.0014)
+                  ..rotateX(rotX)
+                  ..rotateY(rotY)
+                  ..scaleByDouble(scale, scale, 1.0, 1.0);
+
+                return Opacity(
+                  opacity: v,
+                  child: Transform(
+                    alignment: Alignment.center,
+                    transform: transform,
+                    child: SizedBox(
+                      width: emblemDimension,
+                      height: emblemDimension,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: <Widget>[
+                          if (isDark)
+                            Container(
+                              width: emblemDimension,
+                              height: emblemDimension,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: RadialGradient(
+                                  colors: <Color>[
+                                    NeoColors.accentAmber
+                                        .withValues(alpha: glowAlpha),
+                                    Colors.transparent,
+                                  ],
+                                  stops: const <double>[0.0, 0.72],
+                                ),
+                              ),
+                            ),
+                          child!,
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+              child: NeoEmblemView(
+                size: emblemDimension - 8,
+                glowIntensity: 0,
+                imageScale: 1.12,
+              ),
+            );
+
+            final Widget orbAction = AnimatedBuilder(
+              animation: enterCurve,
+              builder: (BuildContext context, Widget? child) {
+                return Opacity(
+                  opacity: enterCurve.value,
+                  child: Transform.translate(
+                    offset: Offset(0, 10 * (1 - enterCurve.value)),
+                    child: child,
+                  ),
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Column(
+                  children: <Widget>[
+                    LiquidOrbCta(
+                      size: isLaptop ? 132 : 124,
+                      onTap: _handleOrbTap,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _enteringWorkspace
+                          ? 'Entering workspace...'
+                          : 'Tap orb to morph',
+                      style: textTheme.labelMedium,
+                    ),
+                  ],
+                ),
+              ),
+            );
+
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: isLaptop
+                    ? Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: <Widget>[
+                          topBar,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 32,
+                              vertical: 24,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: <Widget>[
+                                Expanded(
+                                  flex: 6,
+                                  child: buildHeadline(alignLeft: true),
+                                ),
+                                const SizedBox(width: 40),
+                                Expanded(
+                                  flex: 5,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      animatedEmblem,
+                                      const SizedBox(height: 24),
+                                      orbAction,
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                      )
+                    : Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: <Widget>[
+                          Column(
+                            children: <Widget>[
+                              topBar,
+                              const SizedBox(height: NeoConstants.gutterMd),
+                              buildHeadline(alignLeft: false),
+                            ],
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: NeoConstants.gutterMd,
+                            ),
+                            child: animatedEmblem,
+                          ),
+                          orbAction,
+                        ],
+                      ),
               ),
             );
           },

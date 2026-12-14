@@ -14,14 +14,13 @@ import '../../../services/automation/automation_service.dart';
 import '../../../services/voice/voice_service.dart';
 import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
-import '../../../shared/widgets/neo_pill_button.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../../../shared/widgets/neo_tunnel_dialog.dart';
 import '../widgets/voice_orb_stage.dart';
 import '../widgets/voice_waveform.dart';
 
 /// ChatGPT / Siri style NEO AI Voice Assistant powered by continuous Speech-to-Text,
-/// PHP + MySQL automation orchestration, in-app/external navigation, Qwen3 LoRA, and TTS.
+/// PHP + MySQL automation orchestration, in-app/external navigation, back navigation, and TTS.
 class VoiceOrbScreen extends ConsumerStatefulWidget {
   const VoiceOrbScreen({super.key});
 
@@ -492,355 +491,404 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       ),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
+          final bool isLaptop = constraints.maxWidth >= 820;
+
+          final Widget localeChips = Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            alignment: WrapAlignment.center,
+            children: <Widget>[
+              ...NeoVoiceLocale.values.map((NeoVoiceLocale loc) {
+                final bool selected = loc == _selectedLocale;
+                return Material(
+                  color: selected
+                      ? colorScheme.surfaceContainerHigh
+                      : colorScheme.surface,
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: selected
+                          ? colorScheme.primary.withValues(alpha: 0.65)
+                          : colorScheme.outlineVariant.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: InkWell(
+                    onTap: () => setState(() => _selectedLocale = loc),
+                    customBorder: const StadiumBorder(),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        loc.label,
+                        style: textTheme.labelMedium?.copyWith(
+                          color: selected
+                              ? accentText
+                              : colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+              Material(
+                color: _handsFreeLoop
+                    ? colorScheme.surfaceContainerHigh
+                    : colorScheme.surface,
+                shape: StadiumBorder(
+                  side: BorderSide(
+                    color: _handsFreeLoop
+                        ? colorScheme.primary.withValues(alpha: 0.65)
+                        : colorScheme.outlineVariant.withValues(alpha: 0.5),
+                  ),
+                ),
+                child: InkWell(
+                  onTap: () => setState(() => _handsFreeLoop = !_handsFreeLoop),
+                  customBorder: const StadiumBorder(),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    child: Text(
+                      _handsFreeLoop ? 'Hands-Free: ON' : 'Hands-Free: OFF',
+                      style: textTheme.labelMedium?.copyWith(
+                        color: _handsFreeLoop
+                            ? accentText
+                            : colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+
+          final Widget? transcriptPanel = (_transcript.isNotEmpty ||
+                  _replyText.isNotEmpty ||
+                  _errorText != null ||
+                  _activeAction != null)
+              ? Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      if (_transcript.isNotEmpty)
+                        Text(
+                          'You: $_transcript',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      if (_replyText.isNotEmpty) ...<Widget>[
+                        if (_transcript.isNotEmpty) const SizedBox(height: 6),
+                        Text(_replyText, style: textTheme.bodyMedium),
+                      ],
+                      if (_errorText != null) ...<Widget>[
+                        if (_transcript.isNotEmpty) const SizedBox(height: 6),
+                        Text(
+                          _errorText!,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.error,
+                          ),
+                        ),
+                        if (_isTunnelError) ...<Widget>[
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final bool ok = await showUpdateAiTunnelDialog(
+                                context,
+                                ref,
+                              );
+                              if (ok && mounted) {
+                                setState(() {
+                                  _errorText = null;
+                                  _isTunnelError = false;
+                                  _statusOverride =
+                                      'Connected! Tap orb to talk.';
+                                });
+                              }
+                            },
+                            icon: const Icon(Icons.link_rounded, size: 16),
+                            label: const Text('Fix AI Tunnel URL'),
+                          ),
+                        ],
+                      ],
+                      if (_activeAction != null)
+                        NeoActionCard(
+                          action: _activeAction!,
+                          statusMessage: _actionStatusText,
+                          isApproved: _actionApproved,
+                          isRejected: _actionRejected,
+                          isRunning: _actionRunning,
+                          onApprove: _approveActiveAction,
+                          onReject: _rejectActiveAction,
+                          onOpenAgain: () => unawaited(
+                            ref.read(automationServiceProvider).executeAction(
+                                  _activeAction!,
+                                  userApproved: true,
+                                ),
+                          ),
+                        ),
+                    ],
+                  ),
+                )
+              : null;
+
+          final Widget statusAndDock = Column(
+            children: <Widget>[
+              const SizedBox(height: NeoConstants.gutterMd),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.surface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+                  ),
+                ),
+                child: Text(
+                  _statusOverride ?? _voiceState.statusText,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: _voiceState == VoiceOrbState.idle
+                        ? colorScheme.onSurfaceVariant
+                        : accentText,
+                  ),
+                ),
+              ),
+              const SizedBox(height: NeoConstants.gutterSm),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.surface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                  ),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextField(
+                        controller: _commandController,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _submitTypedCommand(),
+                        style: textTheme.bodySmall,
+                        decoration: const InputDecoration(
+                          hintText:
+                              'Try: "Open Chat", "Navigate to Chennai", or ask anything',
+                          border: InputBorder.none,
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: _turnInFlight ? null : _submitTypedCommand,
+                      icon: Icon(
+                        Icons.send_rounded,
+                        size: 18,
+                        color: accentText,
+                      ),
+                      tooltip: 'Run voice command',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: NeoConstants.gutterMd),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    NeoCircleIconButton(
+                      icon: Icons.keyboard_rounded,
+                      tooltip: 'Switch to keyboard chat',
+                      onPressed: () => context.go(AppRoutes.chat),
+                    ),
+                    SizedBox(
+                      width: constraints.maxWidth < 260
+                          ? NeoConstants.gutterMd
+                          : NeoConstants.gutterXl,
+                    ),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colorScheme.surface,
+                        border: Border.all(
+                          color: colorScheme.primary.withValues(
+                            alpha: _voiceState == VoiceOrbState.idle
+                                ? 0.35
+                                : 0.85,
+                          ),
+                        ),
+                      ),
+                      child: Material(
+                        color: colorScheme.primary,
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          onTap: _handleMicTap,
+                          customBorder: const CircleBorder(),
+                          child: Tooltip(
+                            message: _voiceState == VoiceOrbState.listening
+                                ? 'Stop listening'
+                                : _voiceState == VoiceOrbState.speaking
+                                    ? 'Stop speaking'
+                                    : 'Start voice assistant',
+                            child: SizedBox(
+                              width: 64,
+                              height: 64,
+                              child: Icon(
+                                _voiceState == VoiceOrbState.listening
+                                    ? Icons.stop_rounded
+                                    : _voiceState == VoiceOrbState.speaking
+                                        ? Icons.volume_up_rounded
+                                        : Icons.mic_rounded,
+                                size: 28,
+                                color: colorScheme.onPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: constraints.maxWidth < 260
+                          ? NeoConstants.gutterMd
+                          : NeoConstants.gutterXl,
+                    ),
+                    NeoCircleIconButton(
+                      icon: Icons.history_rounded,
+                      tooltip: 'Saved reminders & automations',
+                      onPressed: _openSavedActionsSheet,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: NeoConstants.gutterSm),
+            ],
+          );
+
           return SingleChildScrollView(
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: <Widget>[
-                  Column(
-                    children: <Widget>[
-                      VoiceOrbStage(
-                        state: _voiceState,
-                        onTapOrb: _handleMicTap,
-                      ),
-                      const SizedBox(height: NeoConstants.gutterSm),
-                      VoiceWaveform(state: _voiceState),
-                      const SizedBox(height: NeoConstants.gutterMd),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        alignment: WrapAlignment.center,
-                        children: <Widget>[
-                          ...NeoVoiceLocale.values.map((NeoVoiceLocale loc) {
-                            final bool selected = loc == _selectedLocale;
-                            return Material(
-                              color: selected
-                                  ? colorScheme.surfaceContainerHigh
-                                  : colorScheme.surface,
-                              shape: StadiumBorder(
-                                side: BorderSide(
-                                  color: selected
-                                      ? colorScheme.primary
-                                          .withValues(alpha: 0.65)
-                                      : colorScheme.outlineVariant
-                                          .withValues(alpha: 0.5),
+              child: isLaptop
+                  ? Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        const NeoBackHeader(fallbackRoute: AppRoutes.welcome),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 16,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: <Widget>[
+                              Expanded(
+                                flex: 6,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    VoiceOrbStage(
+                                      size: 288,
+                                      state: _voiceState,
+                                      onTapOrb: _handleMicTap,
+                                    ),
+                                    const SizedBox(height: NeoConstants.gutterSm),
+                                    VoiceWaveform(state: _voiceState),
+                                  ],
                                 ),
                               ),
-                              child: InkWell(
-                                onTap: () =>
-                                    setState(() => _selectedLocale = loc),
-                                customBorder: const StadiumBorder(),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  child: Text(
-                                    loc.label,
-                                    style: textTheme.labelMedium?.copyWith(
-                                      color: selected
-                                          ? accentText
-                                          : colorScheme.onSurfaceVariant,
-                                      fontWeight: FontWeight.w600,
+                              const SizedBox(width: 36),
+                              Expanded(
+                                flex: 5,
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 440),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(24),
+                                    decoration: BoxDecoration(
+                                      color: colorScheme.surface
+                                          .withValues(alpha: 0.72),
+                                      borderRadius: BorderRadius.circular(
+                                        NeoConstants.radiusXl,
+                                      ),
+                                      border: Border.all(
+                                        color: colorScheme.outlineVariant
+                                            .withValues(alpha: 0.55),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        Text(
+                                          'NEO Voice Assistant',
+                                          style: textTheme.headlineSmall,
+                                        ),
+                                        const SizedBox(height: 16),
+                                        localeChips,
+                                        if (transcriptPanel != null) ...<Widget>[
+                                          const SizedBox(
+                                            height: NeoConstants.gutterMd,
+                                          ),
+                                          transcriptPanel,
+                                        ],
+                                        statusAndDock,
+                                      ],
                                     ),
                                   ),
                                 ),
                               ),
-                            );
-                          }),
-                          Material(
-                            color: _handsFreeLoop
-                                ? colorScheme.surfaceContainerHigh
-                                : colorScheme.surface,
-                            shape: StadiumBorder(
-                              side: BorderSide(
-                                color: _handsFreeLoop
-                                    ? colorScheme.primary.withValues(alpha: 0.65)
-                                    : colorScheme.outlineVariant
-                                        .withValues(alpha: 0.5),
-                              ),
-                            ),
-                            child: InkWell(
-                              onTap: () => setState(
-                                () => _handsFreeLoop = !_handsFreeLoop,
-                              ),
-                              customBorder: const StadiumBorder(),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                child: Text(
-                                  _handsFreeLoop
-                                      ? 'Hands-Free: ON'
-                                      : 'Hands-Free: OFF',
-                                  style: textTheme.labelMedium?.copyWith(
-                                    color: _handsFreeLoop
-                                        ? accentText
-                                        : colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_transcript.isNotEmpty ||
-                          _replyText.isNotEmpty ||
-                          _errorText != null ||
-                          _activeAction != null) ...<Widget>[
-                        const SizedBox(height: NeoConstants.gutterMd),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surface,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: colorScheme.outlineVariant
-                                  .withValues(alpha: 0.55),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              if (_transcript.isNotEmpty)
-                                Text(
-                                  'You: $_transcript',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              if (_replyText.isNotEmpty) ...<Widget>[
-                                if (_transcript.isNotEmpty)
-                                  const SizedBox(height: 6),
-                                Text(
-                                  _replyText,
-                                  style: textTheme.bodyMedium,
-                                ),
-                              ],
-                              if (_errorText != null) ...<Widget>[
-                                if (_transcript.isNotEmpty)
-                                  const SizedBox(height: 6),
-                                Text(
-                                  _errorText!,
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.error,
-                                  ),
-                                ),
-                                if (_isTunnelError) ...<Widget>[
-                                  const SizedBox(height: 8),
-                                  OutlinedButton.icon(
-                                    onPressed: () async {
-                                      final bool ok =
-                                          await showUpdateAiTunnelDialog(
-                                        context,
-                                        ref,
-                                      );
-                                      if (ok && mounted) {
-                                        setState(() {
-                                          _errorText = null;
-                                          _isTunnelError = false;
-                                          _statusOverride =
-                                              'Connected! Tap orb to talk.';
-                                        });
-                                      }
-                                    },
-                                    icon: const Icon(Icons.link_rounded, size: 16),
-                                    label: const Text('Fix AI Tunnel URL'),
-                                  ),
-                                ],
-                              ],
-                              if (_activeAction != null)
-                                NeoActionCard(
-                                  action: _activeAction!,
-                                  statusMessage: _actionStatusText,
-                                  isApproved: _actionApproved,
-                                  isRejected: _actionRejected,
-                                  isRunning: _actionRunning,
-                                  onApprove: _approveActiveAction,
-                                  onReject: _rejectActiveAction,
-                                  onOpenAgain: () => unawaited(
-                                    ref
-                                        .read(automationServiceProvider)
-                                        .executeAction(
-                                          _activeAction!,
-                                          userApproved: true,
-                                        ),
-                                  ),
-                                ),
                             ],
                           ),
                         ),
+                        const SizedBox(height: 12),
                       ],
-                    ],
-                  ),
-                  Column(
-                    children: <Widget>[
-                      const SizedBox(height: NeoConstants.gutterMd),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surface,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: colorScheme.outlineVariant
-                                .withValues(alpha: 0.55),
-                          ),
-                        ),
-                        child: Text(
-                          _statusOverride ?? _voiceState.statusText,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: _voiceState == VoiceOrbState.idle
-                                ? colorScheme.onSurfaceVariant
-                                : accentText,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: NeoConstants.gutterSm),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surface,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: colorScheme.outlineVariant
-                                .withValues(alpha: 0.5),
-                          ),
-                        ),
-                        child: Row(
+                    )
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        Column(
                           children: <Widget>[
-                            Expanded(
-                              child: TextField(
-                                controller: _commandController,
-                                textInputAction: TextInputAction.send,
-                                onSubmitted: (_) => _submitTypedCommand(),
-                                style: textTheme.bodySmall,
-                                decoration: const InputDecoration(
-                                  hintText:
-                                      'Try: "Open Chat", "Navigate to Chennai", or ask anything',
-                                  border: InputBorder.none,
-                                  isDense: true,
-                                ),
-                              ),
+                            const NeoBackHeader(
+                              fallbackRoute: AppRoutes.welcome,
                             ),
-                            IconButton(
-                              onPressed:
-                                  _turnInFlight ? null : _submitTypedCommand,
-                              icon: Icon(
-                                Icons.send_rounded,
-                                size: 18,
-                                color: accentText,
-                              ),
-                              tooltip: 'Run voice command',
+                            const SizedBox(height: NeoConstants.gutterSm),
+                            VoiceOrbStage(
+                              state: _voiceState,
+                              onTapOrb: _handleMicTap,
                             ),
+                            const SizedBox(height: NeoConstants.gutterSm),
+                            VoiceWaveform(state: _voiceState),
+                            const SizedBox(height: NeoConstants.gutterMd),
+                            localeChips,
+                            if (transcriptPanel != null) ...<Widget>[
+                              const SizedBox(height: NeoConstants.gutterMd),
+                              transcriptPanel,
+                            ],
                           ],
                         ),
-                      ),
-                      const SizedBox(height: NeoConstants.gutterMd),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: <Widget>[
-                            NeoCircleIconButton(
-                              icon: Icons.keyboard_rounded,
-                              tooltip: 'Switch to keyboard chat',
-                              onPressed: () => context.push(AppRoutes.chat),
-                            ),
-                            SizedBox(
-                              width: constraints.maxWidth < 260
-                                  ? NeoConstants.gutterMd
-                                  : NeoConstants.gutterXl,
-                            ),
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: colorScheme.surface,
-                                border: Border.all(
-                                  color: colorScheme.primary.withValues(
-                                    alpha: _voiceState == VoiceOrbState.idle
-                                        ? 0.35
-                                        : 0.85,
-                                  ),
-                                ),
-                              ),
-                              child: Material(
-                                color: colorScheme.primary,
-                                shape: const CircleBorder(),
-                                child: InkWell(
-                                  onTap: _handleMicTap,
-                                  customBorder: const CircleBorder(),
-                                  child: Tooltip(
-                                    message: _voiceState == VoiceOrbState.listening
-                                        ? 'Stop listening'
-                                        : _voiceState == VoiceOrbState.speaking
-                                            ? 'Stop speaking'
-                                            : 'Start voice assistant',
-                                    child: SizedBox(
-                                      width: 64,
-                                      height: 64,
-                                      child: Icon(
-                                        _voiceState == VoiceOrbState.listening
-                                            ? Icons.stop_rounded
-                                            : _voiceState == VoiceOrbState.speaking
-                                                ? Icons.volume_up_rounded
-                                                : Icons.mic_rounded,
-                                        size: 28,
-                                        color: colorScheme.onPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            SizedBox(
-                              width: constraints.maxWidth < 260
-                                  ? NeoConstants.gutterMd
-                                  : NeoConstants.gutterXl,
-                            ),
-                            NeoCircleIconButton(
-                              icon: Icons.history_rounded,
-                              tooltip: 'Saved reminders & automations',
-                              onPressed: _openSavedActionsSheet,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: NeoConstants.gutterLg),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: NeoPrimaryPillButton(
-                              label: 'Sign Up',
-                              height: 48,
-                              onPressed: () => context.push(AppRoutes.signup),
-                            ),
-                          ),
-                          const SizedBox(width: NeoConstants.gutterSm),
-                          Expanded(
-                            child: NeoSecondaryPillButton(
-                              label: 'Sign In',
-                              height: 48,
-                              onPressed: () => context.push(AppRoutes.login),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                        statusAndDock,
+                      ],
+                    ),
             ),
           );
         },

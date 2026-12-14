@@ -57,284 +57,334 @@ class _MorphDarkScreenState extends State<MorphDarkScreen>
       useWarmLightGradient: true,
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
-          return SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          final bool isLaptop = constraints.maxWidth >= 820;
+
+          final Widget headerRow = Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              Flexible(
+                child: NeoHeaderChipButton(
+                  label: 'Intro',
+                  leadingIcon: Icons.arrow_back_rounded,
+                  onPressed: () => context.go(AppRoutes.splashAmber),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const NeoBrandPill(),
+              const SizedBox(width: 6),
+              Flexible(
+                child: NeoHeaderChipButton(
+                  label: 'Next',
+                  trailingIcon: Icons.arrow_forward_rounded,
+                  onPressed: () => context.go(AppRoutes.welcome),
+                ),
+              ),
+            ],
+          );
+
+          final double stageDimension = isLaptop ? 336 : 300;
+          final double orbSize = isLaptop ? 232 : 208;
+          final double emblemSize = isLaptop ? 64 : 58;
+
+          final Widget orbitalStage = FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SizedBox(
+              width: stageDimension,
+              height: stageDimension,
+              child: Stack(
+                alignment: Alignment.center,
                 children: <Widget>[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: <Widget>[
-                      Flexible(
-                        child: NeoHeaderChipButton(
-                          label: '← Intro',
-                          onPressed: () => context.go(AppRoutes.splashAmber),
+                  AnimatedBuilder(
+                    animation: _orbitController,
+                    builder: (BuildContext context, Widget? _) {
+                      return Transform.rotate(
+                        angle: _orbitController.value * 2 * math.pi,
+                        child: CustomPaint(
+                          size: Size.square(stageDimension - 28),
+                          painter: _DashedCirclePainter(
+                            color: colorScheme.primary.withValues(alpha: 0.34),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      const NeoBrandPill(),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: NeoHeaderChipButton(
-                          label: 'Next →',
-                          onPressed: () => context.go(AppRoutes.welcome),
-                        ),
-                      ),
-                    ],
+                      );
+                    },
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: NeoConstants.gutterMd,
+                  Container(
+                    width: orbSize + 18,
+                    height: orbSize + 18,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color:
+                            colorScheme.outlineVariant.withValues(alpha: 0.4),
+                      ),
                     ),
+                  ),
+                  LiquidOrbCta(
+                    size: orbSize,
+                    morphContour: true,
+                    showRippleRing: false,
+                    onTap: () => context.go(AppRoutes.welcome),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: SizedBox(
-                            width: 300,
-                            height: 300,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: <Widget>[
-                                AnimatedBuilder(
-                                  animation: _orbitController,
-                                  builder: (BuildContext context, Widget? _) {
-                                    return Transform.rotate(
-                                      angle:
-                                          _orbitController.value * 2 * math.pi,
-                                      child: CustomPaint(
-                                        size: const Size.square(272),
-                                        painter: _DashedCirclePainter(
-                                          color: colorScheme.primary
-                                              .withValues(alpha: 0.34),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                                Container(
-                                  width: 224,
-                                  height: 224,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: colorScheme.outlineVariant
-                                          .withValues(alpha: 0.4),
-                                    ),
-                                  ),
-                                ),
-                                LiquidOrbCta(
-                                  size: 208,
-                                  morphContour: true,
-                                  showRippleRing: false,
-                                  onTap: () => context.go(AppRoutes.welcome),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      const NeoEmblemView(
-                                        size: 56,
-                                        glowIntensity: 0.25,
-                                        showBorder: true,
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                          vertical: 6,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: colorScheme
-                                              .surfaceContainerLowest
-                                              .withValues(alpha: 0.9),
-                                          borderRadius:
-                                              BorderRadius.circular(999),
-                                          border: Border.all(
-                                            color: colorScheme.primary
-                                                .withValues(alpha: 0.38),
-                                          ),
-                                          boxShadow: <BoxShadow>[
-                                            BoxShadow(
-                                              color: isDark
-                                                  ? Colors.black
-                                                      .withValues(alpha: 0.65)
-                                                  : const Color(0xFF1E1B18)
-                                                      .withValues(alpha: 0.14),
-                                              blurRadius: 18,
-                                              offset: const Offset(0, 6),
-                                            ),
-                                          ],
-                                        ),
-                                        child: Text.rich(
-                                          TextSpan(
-                                            text: 'Meet ',
-                                            style: textTheme.headlineSmall,
-                                            children: <InlineSpan>[
-                                              TextSpan(
-                                                text: 'NEO AI',
-                                                style: textTheme.headlineSmall
-                                                    ?.copyWith(
-                                                  fontStyle: FontStyle.italic,
-                                                  color: accentText,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 10,
-                                  left: 6,
-                                  child: AnimatedBuilder(
-                                    animation: _orbitController,
-                                    builder:
-                                        (BuildContext context, Widget? child) {
-                                      final double dy = 4.0 *
-                                          math.sin(
-                                            _orbitController.value *
-                                                2 *
-                                                math.pi *
-                                                6,
-                                          );
-                                      return Transform.translate(
-                                        offset: Offset(0, dy),
-                                        child: child,
-                                      );
-                                    },
-                                    child: _MorphFeatureChip(
-                                      icon: Icons.auto_awesome_rounded,
-                                      label: 'Smart Chat',
-                                      selected: _selectedFeature == 'chat',
-                                      onTap: () => setState(
-                                        () => _selectedFeature = 'chat',
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 32,
-                                  right: 4,
-                                  child: AnimatedBuilder(
-                                    animation: _orbitController,
-                                    builder:
-                                        (BuildContext context, Widget? child) {
-                                      final double dy = 4.0 *
-                                          math.sin(
-                                            (_orbitController.value *
-                                                    2 *
-                                                    math.pi *
-                                                    5) +
-                                                1.2,
-                                          );
-                                      return Transform.translate(
-                                        offset: Offset(0, dy),
-                                        child: child,
-                                      );
-                                    },
-                                    child: _MorphFeatureChip(
-                                      icon: Icons.mic_rounded,
-                                      label: 'Voice',
-                                      selected: _selectedFeature == 'voice',
-                                      onTap: () => setState(
-                                        () => _selectedFeature = 'voice',
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  bottom: 14,
-                                  right: 14,
-                                  child: AnimatedBuilder(
-                                    animation: _orbitController,
-                                    builder:
-                                        (BuildContext context, Widget? child) {
-                                      final double dy = 4.0 *
-                                          math.sin(
-                                            (_orbitController.value *
-                                                    2 *
-                                                    math.pi *
-                                                    5.5) +
-                                                2.4,
-                                          );
-                                      return Transform.translate(
-                                        offset: Offset(0, dy),
-                                        child: child,
-                                      );
-                                    },
-                                    child: _MorphFeatureChip(
-                                      icon: Icons.bolt_rounded,
-                                      label: 'Instant',
-                                      selected: _selectedFeature == 'instant',
-                                      onTap: () => setState(
-                                        () => _selectedFeature = 'instant',
-                                      ),
-                                    ),
+                        NeoEmblemView(
+                          size: emblemSize,
+                          glowIntensity: 0.16,
+                          showBorder: false,
+                          featherEdges: true,
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surfaceContainerLowest
+                                .withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color:
+                                  colorScheme.primary.withValues(alpha: 0.38),
+                            ),
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: isDark
+                                    ? Colors.black.withValues(alpha: 0.65)
+                                    : const Color(0xFF1E1B18)
+                                        .withValues(alpha: 0.14),
+                                blurRadius: 18,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: Text.rich(
+                            TextSpan(
+                              text: 'Meet ',
+                              style: textTheme.headlineSmall,
+                              children: <InlineSpan>[
+                                TextSpan(
+                                  text: 'NEO AI',
+                                  style: textTheme.headlineSmall?.copyWith(
+                                    fontStyle: FontStyle.italic,
+                                    color: accentText,
                                   ),
                                 ),
                               ],
                             ),
                           ),
                         ),
-                        const SizedBox(height: NeoConstants.gutterMd),
-                        Container(
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    top: 10,
+                    left: 6,
+                    child: AnimatedBuilder(
+                      animation: _orbitController,
+                      builder: (BuildContext context, Widget? child) {
+                        final double dy = 4.0 *
+                            math.sin(_orbitController.value * 2 * math.pi * 6);
+                        return Transform.translate(
+                          offset: Offset(0, dy),
+                          child: child,
+                        );
+                      },
+                      child: _MorphFeatureChip(
+                        icon: Icons.auto_awesome_rounded,
+                        label: 'Smart Chat',
+                        selected: _selectedFeature == 'chat',
+                        onTap: () => setState(() => _selectedFeature = 'chat'),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 32,
+                    right: 4,
+                    child: AnimatedBuilder(
+                      animation: _orbitController,
+                      builder: (BuildContext context, Widget? child) {
+                        final double dy = 4.0 *
+                            math.sin(
+                              (_orbitController.value * 2 * math.pi * 5) + 1.2,
+                            );
+                        return Transform.translate(
+                          offset: Offset(0, dy),
+                          child: child,
+                        );
+                      },
+                      child: _MorphFeatureChip(
+                        icon: Icons.mic_rounded,
+                        label: 'Voice',
+                        selected: _selectedFeature == 'voice',
+                        onTap: () => setState(() => _selectedFeature = 'voice'),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 14,
+                    right: 14,
+                    child: AnimatedBuilder(
+                      animation: _orbitController,
+                      builder: (BuildContext context, Widget? child) {
+                        final double dy = 4.0 *
+                            math.sin(
+                              (_orbitController.value * 2 * math.pi * 5.5) +
+                                  2.4,
+                            );
+                        return Transform.translate(
+                          offset: Offset(0, dy),
+                          child: child,
+                        );
+                      },
+                      child: _MorphFeatureChip(
+                        icon: Icons.bolt_rounded,
+                        label: 'Instant',
+                        selected: _selectedFeature == 'instant',
+                        onTap: () =>
+                            setState(() => _selectedFeature = 'instant'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+
+          final Widget whisperPill = Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 10,
+            ),
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _whispers[_selectedFeature] ?? '',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          final Widget footerActions = Column(
+            children: <Widget>[
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 264),
+                child: NeoPrimaryPillButton(
+                  label: 'Tap glass lens to expand',
+                  trailingIcon: Icons.arrow_forward_rounded,
+                  height: 50,
+                  onPressed: () => context.go(AppRoutes.welcome),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const _StepDots(activeIndex: 1),
+            ],
+          );
+
+          return SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: isLaptop
+                  ? Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        headerRow,
+                        Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surface,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: colorScheme.outlineVariant
-                                  .withValues(alpha: 0.6),
-                            ),
+                            horizontal: 24,
+                            vertical: 20,
                           ),
                           child: Row(
-                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: <Widget>[
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: colorScheme.primary,
-                                  shape: BoxShape.circle,
-                                ),
+                              Expanded(
+                                flex: 6,
+                                child: Center(child: orbitalStage),
                               ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  _whispers[_selectedFeature] ?? '',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurface,
+                              const SizedBox(width: 32),
+                              Expanded(
+                                flex: 5,
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 380),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Text.rich(
+                                        TextSpan(
+                                          text: 'Adaptive\n',
+                                          style: textTheme.displaySmall
+                                              ?.copyWith(fontSize: 34),
+                                          children: <InlineSpan>[
+                                            TextSpan(
+                                              text: 'Intelligence Core',
+                                              style: textTheme.displaySmall
+                                                  ?.copyWith(
+                                                fontSize: 34,
+                                                fontStyle: FontStyle.italic,
+                                                color: accentText,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      whisperPill,
+                                      const SizedBox(height: 24),
+                                      footerActions,
+                                    ],
                                   ),
                                 ),
                               ),
                             ],
                           ),
                         ),
+                        const SizedBox(height: 12),
+                      ],
+                    )
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        headerRow,
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: NeoConstants.gutterMd,
+                          ),
+                          child: Column(
+                            children: <Widget>[
+                              orbitalStage,
+                              const SizedBox(height: NeoConstants.gutterMd),
+                              whisperPill,
+                            ],
+                          ),
+                        ),
+                        footerActions,
                       ],
                     ),
-                  ),
-                  Column(
-                    children: <Widget>[
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 248),
-                        child: NeoPrimaryPillButton(
-                          label: 'Tap glass lens to expand',
-                          trailingIcon: Icons.arrow_forward_rounded,
-                          height: 48,
-                          onPressed: () => context.go(AppRoutes.welcome),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      const _StepDots(activeIndex: 1),
-                    ],
-                  ),
-                ],
-              ),
             ),
           );
         },

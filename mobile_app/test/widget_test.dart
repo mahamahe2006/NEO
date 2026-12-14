@@ -118,23 +118,31 @@ void main() {
         findsOneWidget,
       );
 
-      await tapAndWait(find.text('Next →'));
+      await tapAndWait(find.text('Next'));
 
-      // 3. Welcome Dark -> Continue with Google -> ChatScreen -> Open Voice Orb Mode
+      // 3. Welcome Dark -> verify Sign In / Sign Up replaced Google / Apple -> Try voice demo
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       expect(find.text('Private & encrypted workspace'), findsOneWidget);
-      expect(find.text('Try voice demo →'), findsNothing);
-      await tapAndWait(find.text('Continue with Google'));
+      expect(find.text('Continue with Google'), findsNothing);
+      expect(find.text('Continue with Apple'), findsNothing);
+      expect(find.text('Sign In'), findsOneWidget);
+      expect(find.text('Sign Up'), findsOneWidget);
+      expect(find.text('Try voice demo →'), findsOneWidget);
+      await tapAndWait(find.text('Try voice demo →'));
 
-      expect(find.byType(ChatScreen), findsOneWidget);
-      await tapAndWait(find.byTooltip('Open ChatGPT Voice Orb mode'));
-
-      // 4. Voice Orb (Hands-Free continuous mode + locale controls)
+      // 4. Voice Orb (Back button present, Sign In / Sign Up removed, Hands-Free mode)
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
+      expect(find.byTooltip('Go back'), findsOneWidget);
+      expect(find.text('Sign In'), findsNothing);
+      expect(find.text('Sign Up'), findsNothing);
       expect(find.text('Tap to talk'), findsOneWidget);
       expect(find.text('Hands-Free: ON'), findsOneWidget);
 
-      // 5. Sign Up Screen + Password Strength + Checklist
+      // Back from Voice Orb -> returns to Welcome Dark
+      await tapAndWait(find.byTooltip('Go back'));
+      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+
+      // 5. Welcome -> Sign Up Screen + Password Strength + Checklist
       await tapAndWait(find.text('Sign Up'));
       expect(find.byType(SignUpScreen), findsOneWidget);
 
@@ -152,10 +160,10 @@ void main() {
       await tester.pump();
       expect(find.text('Strong'), findsOneWidget);
 
-      // Switch to Login Screen
+      // Switch to Login Screen (pushReplacement preserves Welcome underneath)
       await tapAndWait(find.text('Sign In'));
 
-      // 6. Login Screen + Form Validation + Visibility Toggle + Forgot Password
+      // 6. Login Screen + Form Validation + Forgot Password + Back -> Welcome
       expect(find.byType(LoginScreen), findsOneWidget);
       await tester.tap(find.text('Sign In'));
       await tester.pump();
@@ -188,8 +196,17 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      // Back to Voice Orb -> Keyboard -> AI Assistant Chat
+      // Back from Login -> Welcome -> Sign In -> Back -> Welcome -> Voice Orb -> Chat
       await tapAndWait(find.byTooltip('Go back'));
+      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+
+      await tapAndWait(find.text('Sign In'));
+      expect(find.byType(LoginScreen), findsOneWidget);
+      await tapAndWait(find.byTooltip('Go back'));
+      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+
+      await tapAndWait(find.text('Try voice demo →'));
+      expect(find.byType(VoiceOrbScreen), findsOneWidget);
       await tapAndWait(find.byTooltip('Switch to keyboard chat'));
 
       expect(find.byType(ChatScreen), findsOneWidget);
@@ -214,6 +231,12 @@ void main() {
       expect(find.text('New Chat'), findsOneWidget);
       expect(find.text('History'), findsOneWidget);
       await tapAndWait(find.byTooltip('Close sidebar'));
+
+      // Chat Voice Orb button -> Voice Orb -> Back button returns to ChatScreen
+      await tapAndWait(find.byTooltip('Open ChatGPT Voice Orb mode'));
+      expect(find.byType(VoiceOrbScreen), findsOneWidget);
+      await tapAndWait(find.byTooltip('Go back'));
+      expect(find.byType(ChatScreen), findsOneWidget);
     },
   );
 
@@ -241,12 +264,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
       }
 
-      // Navigate Splash -> Morph -> Welcome -> Chat -> Voice Orb -> Sign Up
+      // Navigate Splash -> Morph -> Welcome -> Sign Up
       await tapAndWait(find.byType(LiquidOrbCta));
       await tester.pump(const Duration(milliseconds: 300));
-      await tapAndWait(find.text('Next →'));
-      await tapAndWait(find.text('Continue with Google'));
-      await tapAndWait(find.byTooltip('Open ChatGPT Voice Orb mode'));
+      await tapAndWait(find.text('Next'));
       await tapAndWait(find.text('Sign Up'));
       expect(find.byType(SignUpScreen), findsOneWidget);
 

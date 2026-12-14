@@ -83,13 +83,16 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
   Future<void> _handleCreateAccount() async {
     FocusScope.of(context).unfocus();
-    final String? nameErr =
-        NeoValidators.validateFullName(_nameController.text);
+    final String? nameErr = NeoValidators.validateFullName(
+      _nameController.text,
+    );
     final String? emailErr = NeoValidators.validateEmail(_emailController.text);
-    final String? passErr =
-        NeoValidators.validateSignUpPassword(_passwordController.text);
-    final PasswordStrengthResult pwd =
-        NeoValidators.evaluatePassword(_passwordController.text);
+    final String? passErr = NeoValidators.validateSignUpPassword(
+      _passwordController.text,
+    );
+    final PasswordStrengthResult pwd = NeoValidators.evaluatePassword(
+      _passwordController.text,
+    );
 
     setState(() {
       _submittedOnce = true;
@@ -105,10 +108,14 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     }
 
     setState(() => _isLoading = true);
-    final String trimmedName =
-        _nameController.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final String trimmedName = _nameController.text.trim().replaceAll(
+      RegExp(r'\s+'),
+      ' ',
+    );
     final String normalizedEmail = _emailController.text.trim().toLowerCase();
-    final AuthApiResult result = await ref.read(authServiceProvider).signup(
+    final AuthApiResult result = await ref
+        .read(authServiceProvider)
+        .signup(
           fullName: trimmedName,
           email: normalizedEmail,
           password: _passwordController.text,
@@ -125,10 +132,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
     if (result.success) {
       if (result.user != null && result.token != null) {
-        ref.read(authSessionProvider.notifier).setSession(
-              user: result.user!,
-              token: result.token!,
-            );
+        ref
+            .read(authSessionProvider.notifier)
+            .setSession(user: result.user!, token: result.token!);
       }
       context.go(AppRoutes.chat);
     }
@@ -148,219 +154,271 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       ),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
-          return SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: <Widget>[
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      SizedBox(
-                        height: 44,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: <Widget>[
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: NeoCircleIconButton(
-                                icon: Icons.arrow_back_rounded,
-                                tooltip: 'Go back',
-                                onPressed: () => context.go(AppRoutes.voiceOrb),
-                              ),
-                            ),
-                            const NeoBrandPill(),
-                          ],
-                        ),
+          final bool isLaptop = constraints.maxWidth >= 820;
+
+          final Widget emblemHero = Column(
+            children: <Widget>[
+              NeoEmblemView(
+                size: isLaptop ? 104 : 68,
+                glowIntensity: 0.24,
+                showBorder: false,
+                featherEdges: true,
+              ),
+              const SizedBox(height: NeoConstants.gutterSm),
+              Text.rich(
+                TextSpan(
+                  text: 'Create your ',
+                  style: textTheme.headlineMedium?.copyWith(
+                    fontSize: isLaptop ? 30 : null,
+                  ),
+                  children: <InlineSpan>[
+                    TextSpan(
+                      text: 'NEO AI',
+                      style: textTheme.headlineMedium?.copyWith(
+                        fontSize: isLaptop ? 30 : null,
+                        fontStyle: FontStyle.italic,
+                        fontWeight: FontWeight.w500,
+                        color: accentText,
                       ),
-                      const SizedBox(height: NeoConstants.gutterSm),
-                      const Center(
-                        child: NeoEmblemView(size: 68, glowIntensity: 0.24),
+                    ),
+                  ],
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: NeoConstants.gutterXs),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: Text(
+                  'Set up your profile to unlock smart chat, voice, and wallet tools.',
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodySmall,
+                ),
+              ),
+            ],
+          );
+
+          final Widget formBody = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (_statusMessage != null) ...<Widget>[
+                AuthStatusBanner(
+                  message: _statusMessage!,
+                  isError: _statusIsError,
+                ),
+                const SizedBox(height: NeoConstants.gutterMd),
+              ],
+              AutofillGroup(
+                child: Column(
+                  children: <Widget>[
+                    NeoTextField(
+                      label: 'Full name',
+                      hintText: 'Your full name',
+                      prefixIcon: Icons.person_outline_rounded,
+                      controller: _nameController,
+                      focusNode: _nameFocus,
+                      enabled: !_isLoading,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const <String>[AutofillHints.name],
+                      errorText: _nameError,
+                      showValidBadge: NeoValidators.isValidFullName(
+                        _nameController.text,
                       ),
-                      const SizedBox(height: NeoConstants.gutterSm),
-                      Text.rich(
-                        TextSpan(
-                          text: 'Create your ',
-                          style: textTheme.headlineMedium,
-                          children: <InlineSpan>[
-                            TextSpan(
-                              text: 'NEO AI',
-                              style: textTheme.headlineMedium?.copyWith(
-                                fontStyle: FontStyle.italic,
-                                fontWeight: FontWeight.w500,
-                                color: accentText,
-                              ),
-                            ),
-                          ],
-                        ),
-                        textAlign: TextAlign.center,
+                      onChanged: _onNameChanged,
+                      onSubmitted: (_) => _emailFocus.requestFocus(),
+                    ),
+                    const SizedBox(height: NeoConstants.gutterMd),
+                    NeoTextField(
+                      label: 'Email address',
+                      hintText: 'you@example.com',
+                      prefixIcon: Icons.mail_outline_rounded,
+                      controller: _emailController,
+                      focusNode: _emailFocus,
+                      enabled: !_isLoading,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const <String>[AutofillHints.email],
+                      errorText: _emailError,
+                      showValidBadge: NeoValidators.isValidEmail(
+                        _emailController.text,
                       ),
-                      const SizedBox(height: NeoConstants.gutterXs),
-                      Text(
-                        'Set up your profile to unlock smart chat, voice, and wallet tools.',
-                        textAlign: TextAlign.center,
-                        style: textTheme.bodySmall,
-                      ),
-                      if (_statusMessage != null) ...<Widget>[
-                        const SizedBox(height: NeoConstants.gutterMd),
-                        AuthStatusBanner(
-                          message: _statusMessage!,
-                          isError: _statusIsError,
-                        ),
-                      ],
-                      const SizedBox(height: NeoConstants.gutterMd),
-                      AutofillGroup(
-                        child: Column(
-                          children: <Widget>[
-                            NeoTextField(
-                              label: 'Full name',
-                              hintText: 'Your full name',
-                              prefixIcon: Icons.person_outline_rounded,
-                              controller: _nameController,
-                              focusNode: _nameFocus,
-                              enabled: !_isLoading,
-                              textCapitalization: TextCapitalization.words,
-                              textInputAction: TextInputAction.next,
-                              autofillHints: const <String>[AutofillHints.name],
-                              errorText: _nameError,
-                              showValidBadge: NeoValidators.isValidFullName(
-                                _nameController.text,
-                              ),
-                              onChanged: _onNameChanged,
-                              onSubmitted: (_) => _emailFocus.requestFocus(),
-                            ),
-                            const SizedBox(height: NeoConstants.gutterMd),
-                            NeoTextField(
-                              label: 'Email address',
-                              hintText: 'you@example.com',
-                              prefixIcon: Icons.mail_outline_rounded,
-                              controller: _emailController,
-                              focusNode: _emailFocus,
-                              enabled: !_isLoading,
-                              keyboardType: TextInputType.emailAddress,
-                              textInputAction: TextInputAction.next,
-                              autofillHints: const <String>[
-                                AutofillHints.email,
-                              ],
-                              errorText: _emailError,
-                              showValidBadge: NeoValidators.isValidEmail(
-                                _emailController.text,
-                              ),
-                              onChanged: _onEmailChanged,
-                              onSubmitted: (_) =>
-                                  _passwordFocus.requestFocus(),
-                            ),
-                            const SizedBox(height: NeoConstants.gutterMd),
-                            NeoTextField(
-                              label: 'Create password',
-                              hintText: 'At least 8 characters',
-                              prefixIcon: Icons.lock_outline_rounded,
-                              controller: _passwordController,
-                              focusNode: _passwordFocus,
-                              enabled: !_isLoading,
-                              obscureText: _obscurePassword,
-                              textInputAction: TextInputAction.done,
-                              autofillHints: const <String>[
-                                AutofillHints.newPassword,
-                              ],
-                              errorText: _passwordError,
-                              onChanged: _onPasswordChanged,
-                              onSubmitted: (_) => _handleCreateAccount(),
-                              suffixWidget: IconButton(
-                                tooltip: _obscurePassword
-                                    ? 'Show password'
-                                    : 'Hide password',
-                                onPressed: () {
-                                  setState(
-                                    () =>
-                                        _obscurePassword = !_obscurePassword,
-                                  );
-                                },
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined,
-                                  size: 20,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: NeoConstants.gutterSm),
-                      PasswordStrengthMeter(strength: _strength),
-                      const SizedBox(height: NeoConstants.gutterMd),
-                      NeoPrimaryPillButton(
-                        label: 'Create Account',
-                        height: 56,
-                        isLoading: _isLoading,
-                        onPressed: _handleCreateAccount,
-                      ),
-                      const SizedBox(height: NeoConstants.gutterMd),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Divider(
-                              color: colorScheme.outlineVariant
-                                  .withValues(alpha: 0.5),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Text(
-                              'or sign up with',
-                              style: textTheme.labelMedium,
-                            ),
-                          ),
-                          Expanded(
-                            child: Divider(
-                              color: colorScheme.outlineVariant
-                                  .withValues(alpha: 0.5),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: NeoConstants.gutterMd),
-                      NeoSecondaryPillButton(
-                        label: 'Continue with Google',
-                        leadingIcon: const GoogleLogoMark(size: 20),
+                      onChanged: _onEmailChanged,
+                      onSubmitted: (_) => _passwordFocus.requestFocus(),
+                    ),
+                    const SizedBox(height: NeoConstants.gutterMd),
+                    NeoTextField(
+                      label: 'Create password',
+                      hintText: 'At least 8 characters',
+                      prefixIcon: Icons.lock_outline_rounded,
+                      controller: _passwordController,
+                      focusNode: _passwordFocus,
+                      enabled: !_isLoading,
+                      obscureText: _obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const <String>[AutofillHints.newPassword],
+                      errorText: _passwordError,
+                      onChanged: _onPasswordChanged,
+                      onSubmitted: (_) => _handleCreateAccount(),
+                      suffixWidget: IconButton(
+                        tooltip: _obscurePassword
+                            ? 'Show password'
+                            : 'Hide password',
                         onPressed: () {
-                          setState(() {
-                            _statusMessage =
-                                'Google OAuth sign-in is not enabled yet. Please use Full name, Email, and Password above to create your account.';
-                            _statusIsError = true;
-                          });
+                          setState(() => _obscurePassword = !_obscurePassword);
                         },
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          size: 20,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
-                    ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: NeoConstants.gutterSm),
+              PasswordStrengthMeter(strength: _strength),
+              const SizedBox(height: NeoConstants.gutterMd),
+              NeoPrimaryPillButton(
+                label: 'Create Account',
+                height: 56,
+                isLoading: _isLoading,
+                onPressed: _handleCreateAccount,
+              ),
+              const SizedBox(height: NeoConstants.gutterMd),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Divider(
+                      color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                    ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.only(
-                      top: NeoConstants.gutterMd,
-                      bottom: NeoConstants.gutterSm,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                      'or sign up with',
+                      style: textTheme.labelMedium,
                     ),
-                    child: Wrap(
-                      alignment: WrapAlignment.center,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        Text('Already have an account?', style: textTheme.bodySmall),
-                        TextButton(
-                          onPressed: () => context.go(AppRoutes.login),
-                          child: Text(
-                            'Sign In',
-                            style: textTheme.labelLarge?.copyWith(
-                              color: accentText,
-                            ),
-                          ),
-                        ),
-                      ],
+                  ),
+                  Expanded(
+                    child: Divider(
+                      color: colorScheme.outlineVariant.withValues(alpha: 0.5),
                     ),
                   ),
                 ],
               ),
+              const SizedBox(height: NeoConstants.gutterMd),
+              NeoSecondaryPillButton(
+                label: 'Continue with Google',
+                leadingIcon: const GoogleLogoMark(size: 20),
+                onPressed: () {
+                  setState(() {
+                    _statusMessage = 'Google OAuth sign-in is not enabled yet. Please use Full name, Email, and Password above to create your account.';
+                    _statusIsError = true;
+                  });
+                },
+              ),
+            ],
+          );
+
+          final Widget footerLink = Padding(
+            padding: const EdgeInsets.only(
+              top: NeoConstants.gutterMd,
+              bottom: NeoConstants.gutterSm,
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                Text('Already have an account?', style: textTheme.bodySmall),
+                TextButton(
+                  onPressed: () => context.pushReplacement(AppRoutes.login),
+                  child: Text(
+                    'Sign In',
+                    style: textTheme.labelLarge?.copyWith(color: accentText),
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          return SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: isLaptop
+                  ? Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        const NeoBackHeader(fallbackRoute: AppRoutes.welcome),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 16,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: <Widget>[
+                              Expanded(flex: 5, child: emblemHero),
+                              const SizedBox(width: 36),
+                              Expanded(
+                                flex: 6,
+                                child: Center(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 440,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(24),
+                                      decoration: BoxDecoration(
+                                        color: colorScheme.surface.withValues(
+                                          alpha: 0.72,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          NeoConstants.radiusXl,
+                                        ),
+                                        border: Border.all(
+                                          color: colorScheme.outlineVariant
+                                              .withValues(alpha: 0.55),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: <Widget>[
+                                          formBody,
+                                          footerLink,
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                    )
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            const NeoBackHeader(
+                              fallbackRoute: AppRoutes.welcome,
+                            ),
+                            const SizedBox(height: NeoConstants.gutterSm),
+                            emblemHero,
+                            const SizedBox(height: NeoConstants.gutterMd),
+                            formBody,
+                          ],
+                        ),
+                        footerLink,
+                      ],
+                    ),
             ),
           );
         },
