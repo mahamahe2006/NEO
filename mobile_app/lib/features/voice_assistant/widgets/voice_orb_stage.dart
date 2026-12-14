@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/neo_constants.dart';
 import '../../../core/theme/neo_colors.dart';
+import '../../../shared/widgets/neo_emblem_view.dart';
 
 /// Five animated voice interaction states matching the Stitch Voice Orb design.
 enum VoiceOrbState {
@@ -25,10 +25,12 @@ class VoiceOrbStage extends StatefulWidget {
     super.key,
     required this.state,
     required this.onTapOrb,
+    this.size = 248,
   });
 
   final VoiceOrbState state;
   final VoidCallback onTapOrb;
+  final double size;
 
   @override
   State<VoiceOrbStage> createState() => _VoiceOrbStageState();
@@ -60,11 +62,13 @@ class _VoiceOrbStageState extends State<VoiceOrbStage>
     final Color accentColor = isDark ? NeoColors.accentAmber : NeoColors.lightPrimary;
     final bool isCompleted = widget.state == VoiceOrbState.completed;
 
+    final double orbStageSize = widget.size;
+    final double emblemSize = widget.size * 0.78;
     return GestureDetector(
       onTap: widget.onTapOrb,
       child: SizedBox(
-        width: 248,
-        height: 248,
+        width: orbStageSize,
+        height: orbStageSize,
         child: Stack(
           alignment: Alignment.center,
           children: <Widget>[
@@ -105,15 +109,15 @@ class _VoiceOrbStageState extends State<VoiceOrbStage>
                 return Transform.scale(
                   scale: scale,
                   child: SizedBox(
-                    width: 204,
-                    height: 204,
+                    width: emblemSize + 10,
+                    height: emblemSize + 10,
                     child: Stack(
                       alignment: Alignment.center,
                       children: <Widget>[
                         if (isDark)
                           Container(
-                            width: 204,
-                            height: 204,
+                            width: emblemSize + 10,
+                            height: emblemSize + 10,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               gradient: RadialGradient(
@@ -131,21 +135,10 @@ class _VoiceOrbStageState extends State<VoiceOrbStage>
                   ),
                 );
               },
-              child: ClipOval(
-                child: SizedBox(
-                  width: 196,
-                  height: 196,
-                  child: Transform.scale(
-                    scale: 1.08,
-                    child: Image.asset(
-                      isDark
-                          ? NeoConstants.emblemAssetPath
-                          : NeoConstants.emblemLightAssetPath,
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.high,
-                    ),
-                  ),
-                ),
+              child: NeoEmblemView(
+                size: emblemSize,
+                glowIntensity: 0,
+                imageScale: 1.08,
               ),
             ),
             Positioned(

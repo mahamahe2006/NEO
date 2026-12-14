@@ -19,7 +19,9 @@ import 'new_chat_button.dart';
 /// ChatGPT-inspired, NEO AI-branded sliding sidebar containing ONLY two
 /// primary navigation options: New Chat and History.
 class ChatSidebar extends ConsumerStatefulWidget {
-  const ChatSidebar({super.key});
+  const ChatSidebar({super.key, this.isDocked = false});
+
+  final bool isDocked;
 
   @override
   ConsumerState<ChatSidebar> createState() => _ChatSidebarState();
@@ -89,6 +91,12 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
     }
   }
 
+  void _closeIfDrawer() {
+    if (!widget.isDocked) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
@@ -99,258 +107,286 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
 
     final ChatState chatState = ref.watch(chatProvider);
     final AuthSession authSession = ref.watch(authSessionProvider);
-    final double drawerWidth =
-        math.min(316, MediaQuery.sizeOf(context).width * 0.85);
+    final double drawerWidth = widget.isDocked
+        ? 300
+        : math.min(316, MediaQuery.sizeOf(context).width * 0.85);
 
-    return Drawer(
-      width: drawerWidth,
-      backgroundColor:
-          isDark ? NeoColors.darkSurfaceLow : NeoColors.lightSurfaceLow,
-      surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.horizontal(right: Radius.circular(20)),
-      ),
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            // Sidebar Header: NEO AI logo/wordmark + Search + Lightbulb + Close
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 10, 8),
-              child: Row(
-                children: <Widget>[
-                  const NeoEmblemView(size: 30, glowIntensity: 0.14),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      NeoConstants.appName,
-                      style: textTheme.titleMedium?.copyWith(
-                        letterSpacing: 1.0,
-                        fontWeight: FontWeight.w700,
-                      ),
+    final Widget panelContent = SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // Sidebar Header: NEO AI logo/wordmark + Search + Lightbulb + Close
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 10, 8),
+            child: Row(
+              children: <Widget>[
+                const NeoEmblemView(
+                  size: 30,
+                  glowIntensity: 0.14,
+                  featherEdges: true,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    NeoConstants.appName,
+                    style: textTheme.titleMedium?.copyWith(
+                      letterSpacing: 1.0,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  IconButton(
-                    tooltip: _showSearch
-                        ? 'Hide search'
-                        : 'Search conversations',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () {
-                      setState(() {
-                        _showSearch = !_showSearch;
-                        if (!_showSearch) {
-                          _searchController.clear();
-                          ref.read(chatProvider.notifier).setSearchQuery('');
-                        }
-                      });
-                    },
-                    icon: Icon(
-                      _showSearch ? Icons.search_off_rounded : Icons.search_rounded,
-                      size: 20,
-                      color: _showSearch
-                          ? accentText
-                          : colorScheme.onSurfaceVariant,
-                    ),
+                ),
+                IconButton(
+                  tooltip: _showSearch ? 'Hide search' : 'Search conversations',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    setState(() {
+                      _showSearch = !_showSearch;
+                      if (!_showSearch) {
+                        _searchController.clear();
+                        ref.read(chatProvider.notifier).setSearchQuery('');
+                      }
+                    });
+                  },
+                  icon: Icon(
+                    _showSearch
+                        ? Icons.search_off_rounded
+                        : Icons.search_rounded,
+                    size: 20,
+                    color: _showSearch
+                        ? accentText
+                        : colorScheme.onSurfaceVariant,
                   ),
-                  IconButton(
-                    tooltip: themeMode == ThemeMode.dark
-                        ? 'Switch to Light Theme'
-                        : 'Switch to Dark Theme',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () =>
-                        ref.read(themeModeProvider.notifier).toggle(),
-                    icon: Icon(
-                      isDark
-                          ? Icons.lightbulb_rounded
-                          : Icons.lightbulb_outline_rounded,
-                      size: 20,
-                      color: isDark ? colorScheme.primary : colorScheme.onSurface,
-                    ),
+                ),
+                IconButton(
+                  tooltip: themeMode == ThemeMode.dark
+                      ? 'Switch to Light Theme'
+                      : 'Switch to Dark Theme',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () =>
+                      ref.read(themeModeProvider.notifier).toggle(),
+                  icon: Icon(
+                    isDark
+                        ? Icons.lightbulb_rounded
+                        : Icons.lightbulb_outline_rounded,
+                    size: 20,
+                    color: isDark ? colorScheme.primary : colorScheme.onSurface,
                   ),
+                ),
+                if (!widget.isDocked)
                   IconButton(
                     tooltip: 'Close sidebar',
                     visualDensity: VisualDensity.compact,
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: _closeIfDrawer,
                     icon: Icon(
                       Icons.close_rounded,
                       size: 20,
                       color: colorScheme.onSurfaceVariant,
                     ),
                   ),
-                ],
-              ),
+              ],
             ),
+          ),
 
-            // Strictly ONLY Two Primary Navigation Options: New Chat & History
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  NewChatButton(
-                    selected: chatState.selectedSection == ChatNavSection.newChat &&
-                        chatState.activeConversationId == null,
-                    onTap: () {
-                      ref.read(chatProvider.notifier).startNewChat();
-                      Navigator.of(context).pop();
-                    },
-                  ),
-                  const SizedBox(height: 6),
-                  HistoryButton(
-                    selected: chatState.selectedSection == ChatNavSection.history,
-                    count: chatState.conversations.length,
-                    onTap: () {
-                      ref.read(chatProvider.notifier).selectHistorySection();
-                    },
-                  ),
-                ],
-              ),
+          // Strictly ONLY Two Primary Navigation Options: New Chat & History
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                NewChatButton(
+                  selected:
+                      chatState.selectedSection == ChatNavSection.newChat &&
+                          chatState.activeConversationId == null,
+                  onTap: () {
+                    ref.read(chatProvider.notifier).startNewChat();
+                    _closeIfDrawer();
+                  },
+                ),
+                const SizedBox(height: 6),
+                HistoryButton(
+                  selected: chatState.selectedSection == ChatNavSection.history,
+                  count: chatState.conversations.length,
+                  onTap: () {
+                    ref.read(chatProvider.notifier).selectHistorySection();
+                  },
+                ),
+              ],
             ),
+          ),
 
-            // Optional compact history search field
-            AnimatedCrossFade(
-              duration: const Duration(milliseconds: 180),
-              crossFadeState: _showSearch
-                  ? CrossFadeState.showSecond
-                  : CrossFadeState.showFirst,
-              firstChild: const SizedBox(height: 6),
-              secondChild: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (String value) =>
-                      ref.read(chatProvider.notifier).setSearchQuery(value),
-                  style: textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurface,
+          // Optional compact history search field
+          AnimatedCrossFade(
+            duration: const Duration(milliseconds: 180),
+            crossFadeState: _showSearch
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            firstChild: const SizedBox(height: 6),
+            secondChild: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (String value) =>
+                    ref.read(chatProvider.notifier).setSearchQuery(value),
+                style: textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurface,
+                ),
+                decoration: InputDecoration(
+                  hintText: 'Search conversations...',
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
                   ),
-                  decoration: InputDecoration(
-                    hintText: 'Search conversations...',
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    prefixIcon: Icon(
-                      Icons.search_rounded,
-                      size: 18,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            tooltip: 'Clear search',
-                            icon: const Icon(Icons.clear_rounded, size: 16),
-                            onPressed: () {
-                              _searchController.clear();
-                              ref
-                                  .read(chatProvider.notifier)
-                                  .setSearchQuery('');
-                            },
-                          )
-                        : null,
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    size: 18,
+                    color: colorScheme.onSurfaceVariant,
                   ),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.clear_rounded, size: 16),
+                          onPressed: () {
+                            _searchController.clear();
+                            ref.read(chatProvider.notifier).setSearchQuery('');
+                          },
+                        )
+                      : null,
                 ),
               ),
             ),
+          ),
 
-            Divider(
-              height: 1,
+          Divider(
+            height: 1,
+            color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+
+          // Scrollable Chronological History List
+          Expanded(
+            child: ChatHistoryList(
+              conversations: chatState.filteredConversations,
+              activeConversationId: chatState.activeConversationId,
+              isLoading: chatState.isLoadingHistory,
+              searchQuery: chatState.searchQuery,
+              errorMessage: chatState.historyError,
+              onSelectConversation: (ChatConversation convo) {
+                ref.read(chatProvider.notifier).selectConversation(convo);
+                _closeIfDrawer();
+              },
+              onRenameConversation: _showRenameDialog,
+              onDeleteConversation: _confirmDelete,
+            ),
+          ),
+
+          // Minimal Account Footer
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+                ),
+              ),
+            ),
+            child: Row(
+              children: <Widget>[
+                const NeoEmblemView(
+                  size: 32,
+                  showBorder: false,
+                  featherEdges: true,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        authSession.isAuthenticated
+                            ? (authSession.user!.fullName.isNotEmpty
+                                ? authSession.user!.fullName
+                                : authSession.user!.firstName)
+                            : 'Guest Session',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelLarge?.copyWith(fontSize: 13),
+                      ),
+                      Text(
+                        authSession.isAuthenticated
+                            ? authSession.user!.email
+                            : 'Sign in to sync history',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelMedium?.copyWith(
+                          fontSize: 11,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (authSession.isAuthenticated)
+                  IconButton(
+                    tooltip: 'Sign Out',
+                    onPressed: () {
+                      _closeIfDrawer();
+                      ref.read(authSessionProvider.notifier).signOut();
+                      context.go(AppRoutes.login);
+                    },
+                    icon: Icon(
+                      Icons.logout_rounded,
+                      size: 19,
+                      color: colorScheme.error,
+                    ),
+                  )
+                else
+                  TextButton(
+                    onPressed: () {
+                      _closeIfDrawer();
+                      context.go(AppRoutes.login);
+                    },
+                    child: Text(
+                      'Sign In',
+                      style: textTheme.labelMedium?.copyWith(
+                        color: accentText,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final Color bgColor =
+        isDark ? NeoColors.darkSurfaceLow : NeoColors.lightSurfaceLow;
+
+    if (widget.isDocked) {
+      return Container(
+        width: drawerWidth,
+        decoration: BoxDecoration(
+          color: bgColor,
+          border: Border(
+            right: BorderSide(
               color: colorScheme.outlineVariant.withValues(alpha: 0.45),
             ),
-
-            // Scrollable Chronological History List
-            Expanded(
-              child: ChatHistoryList(
-                conversations: chatState.filteredConversations,
-                activeConversationId: chatState.activeConversationId,
-                isLoading: chatState.isLoadingHistory,
-                searchQuery: chatState.searchQuery,
-                errorMessage: chatState.historyError,
-                onSelectConversation: (ChatConversation convo) {
-                  ref.read(chatProvider.notifier).selectConversation(convo);
-                  Navigator.of(context).pop();
-                },
-                onRenameConversation: _showRenameDialog,
-                onDeleteConversation: _confirmDelete,
-              ),
-            ),
-
-            // Minimal Account Footer
-            Container(
-              padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.45),
-                  ),
-                ),
-              ),
-              child: Row(
-                children: <Widget>[
-                  const NeoEmblemView(size: 32, showBorder: true),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          authSession.isAuthenticated
-                              ? (authSession.user!.fullName.isNotEmpty
-                                  ? authSession.user!.fullName
-                                  : authSession.user!.firstName)
-                              : 'Guest Session',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.labelLarge?.copyWith(fontSize: 13),
-                        ),
-                        Text(
-                          authSession.isAuthenticated
-                              ? authSession.user!.email
-                              : 'Sign in to sync history',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.labelMedium?.copyWith(
-                            fontSize: 11,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (authSession.isAuthenticated)
-                    IconButton(
-                      tooltip: 'Sign Out',
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        ref.read(authSessionProvider.notifier).signOut();
-                        context.go(AppRoutes.login);
-                      },
-                      icon: Icon(
-                        Icons.logout_rounded,
-                        size: 19,
-                        color: colorScheme.error,
-                      ),
-                    )
-                  else
-                    TextButton(
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        context.go(AppRoutes.login);
-                      },
-                      child: Text(
-                        'Sign In',
-                        style: textTheme.labelMedium?.copyWith(
-                          color: accentText,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
+        child: panelContent,
+      );
+    }
+
+    return Drawer(
+      width: drawerWidth,
+      backgroundColor: bgColor,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(20)),
       ),
+      child: panelContent,
     );
   }
 }

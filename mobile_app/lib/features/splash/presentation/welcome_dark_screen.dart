@@ -27,210 +27,253 @@ class WelcomeDarkScreen extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: NeoConstants.gutterLg),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
+          final bool isLaptop = constraints.maxWidth >= 820;
+
+          final Widget headerChips = Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              Flexible(
+                child: NeoHeaderChipButton(
+                  label: 'Morph',
+                  leadingIcon: Icons.arrow_back_rounded,
+                  onPressed: () => context.go(AppRoutes.morph),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const NeoBrandPill(),
+              const SizedBox(width: 6),
+              Flexible(
+                child: NeoHeaderChipButton(
+                  label: 'Replay',
+                  trailingIcon: Icons.replay_rounded,
+                  onPressed: () => context.go(AppRoutes.splashAmber),
+                ),
+              ),
+            ],
+          );
+
+          final Widget heroIdentity = Column(
+            children: <Widget>[
+              NeoEmblemView(
+                size: isLaptop ? 86 : 68,
+                glowIntensity: 0.22,
+                showBorder: false,
+                featherEdges: true,
+              ),
+              const SizedBox(height: 12),
+              Text.rich(
+                TextSpan(
+                  text: 'Meet ',
+                  style: textTheme.displaySmall?.copyWith(
+                    fontSize: isLaptop ? 42 : 36,
+                  ),
+                  children: <InlineSpan>[
+                    TextSpan(
+                      text: 'NEO AI.',
+                      style: textTheme.displaySmall?.copyWith(
+                        fontSize: isLaptop ? 42 : 36,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? accentText : colorScheme.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Your personal intelligence\nplatform',
+                textAlign: TextAlign.center,
+                style: textTheme.bodyLarge?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.surface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      Icons.lock_rounded,
+                      size: 13,
+                      color: accentText,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Private & encrypted workspace',
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelMedium,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+
+          final Widget authActions = Column(
+            children: <Widget>[
+              TextButton.icon(
+                onPressed: () => context.push(AppRoutes.voiceOrb),
+                icon: Icon(
+                  Icons.graphic_eq_rounded,
+                  size: 17,
+                  color: accentText,
+                ),
+                label: Text(
+                  'Try voice demo →',
+                  style: textTheme.labelLarge?.copyWith(
+                    fontSize: 14,
+                    color: accentText,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              NeoPrimaryPillButton(
+                label: 'Sign In',
+                height: 56,
+                leadingIcon: Icon(
+                  Icons.login_rounded,
+                  size: 19,
+                  color: colorScheme.onPrimary,
+                ),
+                onPressed: () => context.push(AppRoutes.login),
+              ),
+              const SizedBox(height: 10),
+              NeoSecondaryPillButton(
+                label: 'Sign Up',
+                height: 56,
+                leadingIcon: Icon(
+                  Icons.person_add_alt_1_rounded,
+                  size: 19,
+                  color: colorScheme.onSurface,
+                ),
+                onPressed: () => context.push(AppRoutes.signup),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List<Widget>.generate(3, (int i) {
+                  final bool active = i == 2;
+                  return Container(
+                    width: active ? 20 : 6,
+                    height: 6,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    decoration: BoxDecoration(
+                      color: active
+                          ? colorScheme.primary
+                          : colorScheme.onSurface.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  );
+                }),
+              ),
+            ],
+          );
+
           return SingleChildScrollView(
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: <Widget>[
-                  SizedBox(
-                    height: 224,
-                    child: Stack(
+              child: isLaptop
+                  ? Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        const Positioned.fill(
-                          child: ObsidianOrbCluster(height: 224),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 18, 24, 0),
+                          child: headerChips,
                         ),
-                        Positioned(
-                          top: 18,
-                          left: 20,
-                          right: 20,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: <Widget>[
-                              Flexible(
-                                child: NeoHeaderChipButton(
-                                  label: '← Morph',
-                                  onPressed: () => context.go(AppRoutes.morph),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              const NeoBrandPill(),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: NeoHeaderChipButton(
-                                  label: 'Replay ↺',
-                                  onPressed: () =>
-                                      context.go(AppRoutes.splashAmber),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: NeoConstants.pageMargin,
-                    ),
-                    child: Column(
-                      children: <Widget>[
-                        const NeoEmblemView(
-                          size: 64,
-                          glowIntensity: 0.25,
-                          showBorder: true,
-                        ),
-                        const SizedBox(height: 12),
-                        Text.rich(
-                          TextSpan(
-                            text: 'Meet ',
-                            style:
-                                textTheme.displaySmall?.copyWith(fontSize: 36),
-                            children: <InlineSpan>[
-                              TextSpan(
-                                text: 'NEO AI.',
-                                style: textTheme.displaySmall?.copyWith(
-                                  fontSize: 36,
-                                  fontStyle: isDark
-                                      ? FontStyle.normal
-                                      : FontStyle.normal,
-                                  fontWeight: FontWeight.w500,
-                                  color: isDark
-                                      ? accentText
-                                      : colorScheme.onSurface,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Your personal intelligence\nplatform',
-                          textAlign: TextAlign.center,
-                          style: textTheme.bodyLarge?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
+                        Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 13,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surface,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: colorScheme.outlineVariant
-                                  .withValues(alpha: 0.7),
-                            ),
+                            horizontal: 32,
+                            vertical: 20,
                           ),
                           child: Row(
-                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: <Widget>[
-                              Icon(
-                                Icons.lock_rounded,
-                                size: 13,
-                                color: accentText,
+                              Expanded(
+                                flex: 6,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    const ObsidianOrbCluster(height: 190),
+                                    const SizedBox(height: 8),
+                                    heroIdentity,
+                                  ],
+                                ),
                               ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  'Private & encrypted workspace',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.labelMedium,
+                              const SizedBox(width: 40),
+                              Expanded(
+                                flex: 5,
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 380),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(24),
+                                    decoration: BoxDecoration(
+                                      color: colorScheme.surface
+                                          .withValues(alpha: isDark ? 0.7 : 0.85),
+                                      borderRadius: BorderRadius.circular(
+                                        NeoConstants.radiusXl,
+                                      ),
+                                      border: Border.all(
+                                        color: colorScheme.outlineVariant
+                                            .withValues(alpha: 0.55),
+                                      ),
+                                    ),
+                                    child: authActions,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: NeoConstants.pageMargin,
-                    ),
-                    child: Column(
-                      children: <Widget>[
-                        TextButton(
-                          onPressed: () => context.go(AppRoutes.voiceOrb),
-                          child: Text(
-                            'Try voice demo →',
-                            style: textTheme.labelLarge?.copyWith(
-                              fontSize: 14,
-                              color: accentText,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        if (isDark)
-                          NeoPrimaryPillButton(
-                            label: 'Continue with Google',
-                            height: 56,
-                            leadingIcon: const GoogleLogoMark(
-                              size: 20,
-                              monochromeDark: true,
-                            ),
-                            onPressed: () => context.go(AppRoutes.chat),
-                          )
-                        else
-                          NeoSecondaryPillButton(
-                            label: 'Continue with Google',
-                            height: 56,
-                            leadingIcon: const GoogleLogoMark(size: 20),
-                            onPressed: () => context.go(AppRoutes.chat),
-                          ),
-                        const SizedBox(height: 10),
-                        if (isDark)
-                          NeoSecondaryPillButton(
-                            label: 'Continue with Apple',
-                            leadingIcon: Icon(
-                              Icons.apple_rounded,
-                              size: 22,
-                              color: colorScheme.onSurface,
-                            ),
-                            height: 56,
-                            onPressed: () => context.go(AppRoutes.chat),
-                          )
-                        else
-                          NeoSecondaryPillButton(
-                            label: 'Continue with Apple',
-                            backgroundColor: const Color(0xFF1E1B18),
-                            foregroundColor: Colors.white,
-                            borderColor: const Color(0xFF1E1B18),
-                            leadingIcon: const Icon(
-                              Icons.apple_rounded,
-                              size: 22,
-                              color: Colors.white,
-                            ),
-                            height: 56,
-                            onPressed: () => context.go(AppRoutes.chat),
-                          ),
                         const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: List<Widget>.generate(3, (int i) {
-                            final bool active = i == 2;
-                            return Container(
-                              width: active ? 20 : 6,
-                              height: 6,
-                              margin: const EdgeInsets.symmetric(horizontal: 3),
-                              decoration: BoxDecoration(
-                                color: active
-                                    ? colorScheme.primary
-                                    : colorScheme.onSurface
-                                        .withValues(alpha: 0.25),
-                                borderRadius: BorderRadius.circular(99),
+                      ],
+                    )
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        SizedBox(
+                          height: 224,
+                          child: Stack(
+                            children: <Widget>[
+                              const Positioned.fill(
+                                child: ObsidianOrbCluster(height: 224),
                               ),
-                            );
-                          }),
+                              Positioned(
+                                top: 18,
+                                left: 20,
+                                right: 20,
+                                child: headerChips,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: NeoConstants.pageMargin,
+                          ),
+                          child: heroIdentity,
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: NeoConstants.pageMargin,
+                          ),
+                          child: authActions,
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
             ),
           );
         },

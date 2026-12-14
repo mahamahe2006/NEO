@@ -7,6 +7,7 @@ import 'package:neo_ai/core/theme/neo_theme.dart';
 import 'package:neo_ai/features/authentication/presentation/login_screen.dart';
 import 'package:neo_ai/features/authentication/presentation/signup_screen.dart';
 import 'package:neo_ai/features/chat/presentation/chat_screen.dart';
+import 'package:neo_ai/features/chat/widgets/chat_sidebar.dart';
 import 'package:neo_ai/features/splash/presentation/morph_dark_screen.dart';
 import 'package:neo_ai/features/splash/presentation/splash_amber_screen.dart';
 import 'package:neo_ai/features/splash/presentation/welcome_dark_screen.dart';
@@ -163,5 +164,52 @@ void main() {
     await tester.tap(find.byTooltip('Open sidebar'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'All 7 screens adapt cleanly across Tablet (768x1024) and Laptop (1280x800, 1440x900) in Dark & Light themes',
+      (WidgetTester tester) async {
+    final List<Widget> screens = <Widget>[
+      const SplashAmberScreen(),
+      const MorphDarkScreen(),
+      const WelcomeDarkScreen(),
+      const VoiceOrbScreen(),
+      const LoginScreen(),
+      const SignUpScreen(),
+      const ChatScreen(),
+    ];
+
+    for (final Size viewport in const <Size>[
+      Size(768, 1024),
+      Size(1280, 800),
+      Size(1440, 900),
+    ]) {
+      for (final ThemeMode mode in const <ThemeMode>[
+        ThemeMode.dark,
+        ThemeMode.light,
+      ]) {
+        for (final Widget screen in screens) {
+          await pumpScreen(
+            tester,
+            screen,
+            size: viewport,
+            themeMode: mode,
+          );
+        }
+      }
+    }
+
+    // Confirm ChatScreen docks ChatSidebar on laptop >= 960px and toggles cleanly.
+    await pumpScreen(
+      tester,
+      const ChatScreen(),
+      size: const Size(1280, 800),
+      themeMode: ThemeMode.dark,
+    );
+    expect(find.byType(ChatSidebar), findsOneWidget);
+    expect(find.byTooltip('Toggle sidebar'), findsOneWidget);
+    await tester.tap(find.byTooltip('Toggle sidebar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatSidebar), findsNothing);
   });
 }

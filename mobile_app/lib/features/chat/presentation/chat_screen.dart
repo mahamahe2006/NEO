@@ -9,6 +9,7 @@ import '../../../core/theme/theme_provider.dart';
 import '../../../services/authentication/auth_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
+import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../providers/chat_provider.dart';
 import '../widgets/chat_input_bar.dart';
 import '../widgets/chat_message_bubble.dart';
@@ -28,6 +29,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  bool _desktopSidebarOpen = true;
 
   @override
   void dispose() {
@@ -82,84 +84,101 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       },
     );
 
-    return Scaffold(
-      key: _scaffoldKey,
-      drawer: const ChatSidebar(),
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          color: isDark ? NeoColors.darkBackground : null,
-          gradient: isDark
-              ? null
-              : const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: <Color>[
-                    NeoColors.lightBackground,
-                    NeoColors.lightBackground,
-                    NeoColors.lightBackgroundWarmBottom,
-                  ],
-                  stops: <double>[0.0, 0.55, 1.0],
+    final double screenWidth = MediaQuery.sizeOf(context).width;
+    final bool isLaptop = NeoBreakpoints.isLaptop(screenWidth);
+
+    final Widget chatMainWorkspace = DecoratedBox(
+      decoration: BoxDecoration(
+        color: isDark ? NeoColors.darkBackground : null,
+        gradient: isDark
+            ? null
+            : const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: <Color>[
+                  NeoColors.lightBackground,
+                  NeoColors.lightBackground,
+                  NeoColors.lightBackgroundWarmBottom,
+                ],
+                stops: <double>[0.0, 0.55, 1.0],
+              ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: SizedBox.expand(
+          child: Column(
+            children: <Widget>[
+              // Full-width Top Bar: Sidebar Button | Conversation Title | Lightbulb & New Chat
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  isLaptop ? 24 : 16,
+                  10,
+                  isLaptop ? 24 : 16,
+                  10,
                 ),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: Column(
-                children: <Widget>[
-                  // Top Bar: Sidebar Button | Conversation Title | Lightbulb & New Chat
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                    child: Row(
-                      children: <Widget>[
-                        NeoCircleIconButton(
-                          icon: Icons.menu_rounded,
-                          tooltip: 'Open sidebar',
-                          onPressed: () =>
-                              _scaffoldKey.currentState?.openDrawer(),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            activeTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        _ThemeLightButton(
-                          isDark: isDark,
-                          tooltip: themeMode == ThemeMode.dark
-                              ? 'Switch to Light Theme'
-                              : 'Switch to Dark Theme',
-                          onTap: () =>
-                              ref.read(themeModeProvider.notifier).toggle(),
-                        ),
-                        const SizedBox(width: 8),
-                        NeoCircleIconButton(
-                          icon: Icons.edit_note_rounded,
-                          tooltip: 'New chat',
-                          iconColor: accentText,
-                          onPressed: () =>
-                              ref.read(chatProvider.notifier).startNewChat(),
-                        ),
-                      ],
+                child: Row(
+                  children: <Widget>[
+                    NeoCircleIconButton(
+                      icon: isLaptop && _desktopSidebarOpen
+                          ? Icons.menu_open_rounded
+                          : Icons.menu_rounded,
+                      tooltip: isLaptop ? 'Toggle sidebar' : 'Open sidebar',
+                      onPressed: () {
+                        if (isLaptop) {
+                          setState(
+                            () => _desktopSidebarOpen = !_desktopSidebarOpen,
+                          );
+                        } else {
+                          _scaffoldKey.currentState?.openDrawer();
+                        }
+                      },
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        activeTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    _ThemeLightButton(
+                      isDark: isDark,
+                      tooltip: themeMode == ThemeMode.dark
+                          ? 'Switch to Light Theme'
+                          : 'Switch to Dark Theme',
+                      onTap: () =>
+                          ref.read(themeModeProvider.notifier).toggle(),
+                    ),
+                    const SizedBox(width: 8),
+                    NeoCircleIconButton(
+                      icon: Icons.edit_note_rounded,
+                      tooltip: 'New chat',
+                      iconColor: accentText,
+                      onPressed: () =>
+                          ref.read(chatProvider.notifier).startNewChat(),
+                    ),
+                  ],
+                ),
+              ),
 
-                  Divider(
-                    height: 1,
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.45),
-                  ),
+              Divider(
+                height: 1,
+                color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+              ),
 
-                  // Conversation Feed or Empty New Chat Welcome View
-                  Expanded(
-                    child: AnimatedSwitcher(
+              // Conversation Feed or Empty New Chat Welcome View
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints feedBounds) {
+                    final double feedSidePad = feedBounds.maxWidth > 820
+                        ? (feedBounds.maxWidth - 820) / 2 + 18
+                        : 18;
+                    return AnimatedSwitcher(
                       duration: const Duration(milliseconds: 200),
                       child: chatState.isLoadingConversation &&
                               chatState.activeMessages.isEmpty
@@ -182,8 +201,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                     chatState.activeConversationId,
                                   ),
                                   controller: _scrollController,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 18,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: feedSidePad,
                                     vertical: 16,
                                   ),
                                   itemCount: chatState.activeMessages.length +
@@ -199,22 +218,40 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                     );
                                   },
                                 ),
-                    ),
-                  ),
+                    );
+                  },
+                ),
+              ),
 
-                  // Unified Message Input Bar (Text + Mic + Send)
-                  ChatInputBar(
+              // Unified Message Input Bar (centered max 860 on large screens)
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 860),
+                  child: ChatInputBar(
                     controller: _inputController,
                     isSending: chatState.isSending,
                     onSend: _handleSend,
-                    onVoicePressed: () => context.go(AppRoutes.voiceOrb),
+                    onVoicePressed: () => context.push(AppRoutes.voiceOrb),
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
+    );
+
+    return Scaffold(
+      key: _scaffoldKey,
+      drawer: isLaptop ? null : const ChatSidebar(),
+      body: isLaptop
+          ? Row(
+              children: <Widget>[
+                if (_desktopSidebarOpen) const ChatSidebar(isDocked: true),
+                Expanded(child: chatMainWorkspace),
+              ],
+            )
+          : chatMainWorkspace,
     );
   }
 }
@@ -292,9 +329,10 @@ class _NewChatWelcomeView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             const NeoEmblemView(
-              size: 72,
+              size: 78,
               glowIntensity: 0.22,
-              showBorder: true,
+              showBorder: false,
+              featherEdges: true,
             ),
             const SizedBox(height: 18),
             Text.rich(
@@ -362,7 +400,12 @@ class _TypingStatusRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: <Widget>[
-          const NeoEmblemView(size: 32, glowIntensity: 0.12, showBorder: true),
+          const NeoEmblemView(
+            size: 32,
+            glowIntensity: 0.12,
+            showBorder: false,
+            featherEdges: true,
+          ),
           const SizedBox(width: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
