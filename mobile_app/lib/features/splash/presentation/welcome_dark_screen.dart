@@ -6,6 +6,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
+import '../../../shared/widgets/neo_motion.dart';
 import '../../../shared/widgets/neo_pill_button.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../widgets/liquid_orb_cta.dart';
@@ -52,134 +53,144 @@ class WelcomeDarkScreen extends StatelessWidget {
             ],
           );
 
-          final Widget heroIdentity = Column(
-            children: <Widget>[
-              NeoEmblemView(
-                size: isLaptop ? 86 : 68,
-                glowIntensity: 0.22,
-                showBorder: false,
-                featherEdges: true,
-              ),
-              const SizedBox(height: 12),
-              Text.rich(
-                TextSpan(
-                  text: 'Meet ',
-                  style: textTheme.displaySmall?.copyWith(
-                    fontSize: isLaptop ? 42 : 36,
-                  ),
-                  children: <InlineSpan>[
-                    TextSpan(
-                      text: 'NEO AI.',
-                      style: textTheme.displaySmall?.copyWith(
-                        fontSize: isLaptop ? 42 : 36,
-                        fontWeight: FontWeight.w500,
-                        color: isDark ? accentText : colorScheme.onSurface,
-                      ),
+          final Widget heroIdentity = NeoEntranceFadeSlide(
+            delay: const Duration(milliseconds: 50),
+            child: Column(
+              children: <Widget>[
+                NeoEmblemView(
+                  size: isLaptop ? 168 : 132,
+                  imageScale: 1.32,
+                  glowIntensity: 0.28,
+                  showBorder: false,
+                  featherEdges: true,
+                  animateEntrance: true,
+                  animatePulse: true,
+                  levitate: true,
+                ),
+                const SizedBox(height: 10),
+                Text.rich(
+                  TextSpan(
+                    text: 'Meet ',
+                    style: textTheme.displaySmall?.copyWith(
+                      fontSize: isLaptop ? 42 : 36,
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Your personal intelligence\nplatform',
-                textAlign: TextAlign.center,
-                style: textTheme.bodyLarge?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                    children: <InlineSpan>[
+                      TextSpan(
+                        text: 'NEO AI.',
+                        style: textTheme.displaySmall?.copyWith(
+                          fontSize: isLaptop ? 42 : 36,
+                          fontWeight: FontWeight.w500,
+                          color: isDark ? accentText : colorScheme.onSurface,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      Icons.lock_rounded,
-                      size: 13,
-                      color: accentText,
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        'Private & encrypted workspace',
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelMedium,
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 6),
+                Text(
+                  'Your personal intelligence\nplatform',
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyLarge?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surface,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        Icons.lock_rounded,
+                        size: 13,
+                        color: accentText,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'Private & encrypted workspace',
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.labelMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           );
 
-          final Widget authActions = Column(
-            children: <Widget>[
-              TextButton.icon(
-                onPressed: () => context.push(AppRoutes.voiceOrb),
-                icon: Icon(
-                  Icons.graphic_eq_rounded,
-                  size: 17,
-                  color: accentText,
-                ),
-                label: Text(
-                  'Try voice demo →',
-                  style: textTheme.labelLarge?.copyWith(
-                    fontSize: 14,
+          final Widget authActions = NeoEntranceFadeSlide(
+            delay: const Duration(milliseconds: 140),
+            child: Column(
+              children: <Widget>[
+                TextButton.icon(
+                  onPressed: () => context.push(AppRoutes.voiceOrb),
+                  icon: Icon(
+                    Icons.graphic_eq_rounded,
+                    size: 17,
                     color: accentText,
                   ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              NeoPrimaryPillButton(
-                label: 'Sign In',
-                height: 56,
-                leadingIcon: Icon(
-                  Icons.login_rounded,
-                  size: 19,
-                  color: colorScheme.onPrimary,
-                ),
-                onPressed: () => context.push(AppRoutes.login),
-              ),
-              const SizedBox(height: 10),
-              NeoSecondaryPillButton(
-                label: 'Sign Up',
-                height: 56,
-                leadingIcon: Icon(
-                  Icons.person_add_alt_1_rounded,
-                  size: 19,
-                  color: colorScheme.onSurface,
-                ),
-                onPressed: () => context.push(AppRoutes.signup),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: List<Widget>.generate(3, (int i) {
-                  final bool active = i == 2;
-                  return Container(
-                    width: active ? 20 : 6,
-                    height: 6,
-                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                    decoration: BoxDecoration(
-                      color: active
-                          ? colorScheme.primary
-                          : colorScheme.onSurface.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(99),
+                  label: Text(
+                    'Try voice demo →',
+                    style: textTheme.labelLarge?.copyWith(
+                      fontSize: 14,
+                      color: accentText,
                     ),
-                  );
-                }),
-              ),
-            ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                NeoPrimaryPillButton(
+                  label: 'Sign In',
+                  height: 56,
+                  leadingIcon: Icon(
+                    Icons.login_rounded,
+                    size: 19,
+                    color: colorScheme.onPrimary,
+                  ),
+                  onPressed: () => context.push(AppRoutes.login),
+                ),
+                const SizedBox(height: 10),
+                NeoSecondaryPillButton(
+                  label: 'Sign Up',
+                  height: 56,
+                  leadingIcon: Icon(
+                    Icons.person_add_alt_1_rounded,
+                    size: 19,
+                    color: colorScheme.onSurface,
+                  ),
+                  onPressed: () => context.push(AppRoutes.signup),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List<Widget>.generate(3, (int i) {
+                    final bool active = i == 2;
+                    return Container(
+                      width: active ? 20 : 6,
+                      height: 6,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      decoration: BoxDecoration(
+                        color: active
+                            ? colorScheme.primary
+                            : colorScheme.onSurface.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    );
+                  }),
+                ),
+              ],
+            ),
           );
 
           return SingleChildScrollView(
@@ -245,11 +256,11 @@ class WelcomeDarkScreen extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
                         SizedBox(
-                          height: 224,
+                          height: 184,
                           child: Stack(
                             children: <Widget>[
                               const Positioned.fill(
-                                child: ObsidianOrbCluster(height: 224),
+                                child: ObsidianOrbCluster(height: 184),
                               ),
                               Positioned(
                                 top: 18,

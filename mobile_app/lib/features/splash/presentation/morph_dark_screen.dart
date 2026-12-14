@@ -8,6 +8,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
+import '../../../shared/widgets/neo_motion.dart';
 import '../../../shared/widgets/neo_pill_button.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../widgets/liquid_orb_cta.dart';
@@ -82,9 +83,9 @@ class _MorphDarkScreenState extends State<MorphDarkScreen>
             ],
           );
 
-          final double stageDimension = isLaptop ? 336 : 300;
-          final double orbSize = isLaptop ? 232 : 208;
-          final double emblemSize = isLaptop ? 64 : 58;
+          final double stageDimension = isLaptop ? 356 : 316;
+          final double orbSize = isLaptop ? 256 : 228;
+          final double emblemSize = isLaptop ? 98 : 86;
 
           final Widget orbitalStage = FittedBox(
             fit: BoxFit.scaleDown,
@@ -129,9 +130,11 @@ class _MorphDarkScreenState extends State<MorphDarkScreen>
                       children: <Widget>[
                         NeoEmblemView(
                           size: emblemSize,
-                          glowIntensity: 0.16,
+                          imageScale: 1.30,
+                          glowIntensity: 0.22,
                           showBorder: false,
                           featherEdges: true,
+                          animatePulse: true,
                         ),
                         const SizedBox(height: 8),
                         Container(
@@ -287,20 +290,23 @@ class _MorphDarkScreenState extends State<MorphDarkScreen>
             ),
           );
 
-          final Widget footerActions = Column(
-            children: <Widget>[
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 264),
-                child: NeoPrimaryPillButton(
-                  label: 'Tap glass lens to expand',
-                  trailingIcon: Icons.arrow_forward_rounded,
-                  height: 50,
-                  onPressed: () => context.go(AppRoutes.welcome),
+          final Widget footerActions = NeoEntranceFadeSlide(
+            delay: const Duration(milliseconds: 110),
+            child: Column(
+              children: <Widget>[
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 264),
+                  child: NeoPrimaryPillButton(
+                    label: 'Tap glass lens to expand',
+                    trailingIcon: Icons.arrow_forward_rounded,
+                    height: 50,
+                    onPressed: () => context.go(AppRoutes.welcome),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              const _StepDots(activeIndex: 1),
-            ],
+                const SizedBox(height: 12),
+                const _StepDots(activeIndex: 1),
+              ],
+            ),
           );
 
           return SingleChildScrollView(

@@ -117,10 +117,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       duration: const Duration(milliseconds: 300),
       child: NeoScaffoldFrame(
         useWarmLightGradient: true,
-        padding: const EdgeInsets.symmetric(
-          horizontal: 24,
-          vertical: 20,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final bool isLaptop = constraints.maxWidth >= 820;
@@ -182,17 +179,18 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                         children: <InlineSpan>[
                           TextSpan(
                             text: 'Intelligence\n',
-                            style: (isLaptop
-                                    ? textTheme.displaySmall?.copyWith(
-                                        fontSize: 40,
-                                        height: 1.15,
-                                      )
-                                    : textTheme.displaySmall)
-                                ?.copyWith(
-                              fontStyle: FontStyle.italic,
-                              fontWeight: FontWeight.w500,
-                              color: accentText,
-                            ),
+                            style:
+                                (isLaptop
+                                        ? textTheme.displaySmall?.copyWith(
+                                            fontSize: 40,
+                                            height: 1.15,
+                                          )
+                                        : textTheme.displaySmall)
+                                    ?.copyWith(
+                                      fontStyle: FontStyle.italic,
+                                      fontWeight: FontWeight.w500,
+                                      color: accentText,
+                                    ),
                           ),
                           const TextSpan(text: 'Built for Clarity'),
                         ],
@@ -208,8 +206,9 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                         isDark
                             ? 'Voice, smart chat, and daily decisions in one calm obsidian workspace.'
                             : 'Voice, smart chat, and daily decisions in one calm workspace.',
-                        textAlign:
-                            alignLeft ? TextAlign.left : TextAlign.center,
+                        textAlign: alignLeft
+                            ? TextAlign.left
+                            : TextAlign.center,
                         style: textTheme.bodyLarge?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -220,18 +219,23 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
               );
             }
 
-            final double emblemDimension = isLaptop ? 216 : 188;
+            final double emblemDimension = isLaptop ? 264 : 224;
+            final Color auraColor =
+                isDark ? NeoColors.accentAmber : NeoColors.lightPrimary;
             final Widget animatedEmblem = AnimatedBuilder(
-              animation: Listenable.merge(
-                <Listenable>[logoCurve, _breatheController],
-              ),
+              animation: Listenable.merge(<Listenable>[
+                logoCurve,
+                _breatheController,
+              ]),
               builder: (BuildContext context, Widget? child) {
                 final double v = logoCurve.value;
                 final double rotX = (12 * math.pi / 180) * (1 - v);
                 final double rotY = (-8 * math.pi / 180) * (1 - v);
-                final double scale = 0.88 + (0.12 * v);
                 final double breathe = _breatheController.value;
-                final double glowAlpha = isDark ? 0.10 + (0.12 * breathe) : 0.0;
+                final double scale = (0.88 + (0.12 * v)) * (1.0 + (0.02 * breathe));
+                final double glowAlpha = isDark
+                    ? (0.12 + (0.14 * breathe))
+                    : (0.06 + (0.08 * breathe));
 
                 final Matrix4 transform = Matrix4.identity()
                   ..setEntry(3, 2, 0.0014)
@@ -250,22 +254,20 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                       child: Stack(
                         alignment: Alignment.center,
                         children: <Widget>[
-                          if (isDark)
-                            Container(
-                              width: emblemDimension,
-                              height: emblemDimension,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: RadialGradient(
-                                  colors: <Color>[
-                                    NeoColors.accentAmber
-                                        .withValues(alpha: glowAlpha),
-                                    Colors.transparent,
-                                  ],
-                                  stops: const <double>[0.0, 0.72],
-                                ),
+                          Container(
+                            width: emblemDimension,
+                            height: emblemDimension,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: <Color>[
+                                  auraColor.withValues(alpha: glowAlpha),
+                                  Colors.transparent,
+                                ],
+                                stops: const <double>[0.0, 0.74],
                               ),
                             ),
+                          ),
                           child!,
                         ],
                       ),
@@ -274,9 +276,9 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                 );
               },
               child: NeoEmblemView(
-                size: emblemDimension - 8,
+                size: emblemDimension - 6,
                 glowIntensity: 0,
-                imageScale: 1.12,
+                imageScale: 1.26,
               ),
             );
 
@@ -378,10 +380,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
 }
 
 class _ThemeLightbulbButton extends StatelessWidget {
-  const _ThemeLightbulbButton({
-    required this.isDark,
-    required this.onTap,
-  });
+  const _ThemeLightbulbButton({required this.isDark, required this.onTap});
 
   final bool isDark;
   final VoidCallback onTap;
@@ -419,7 +418,9 @@ class _ThemeLightbulbButton extends StatelessWidget {
                   : null,
             ),
             child: Icon(
-              isDark ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
+              isDark
+                  ? Icons.lightbulb_rounded
+                  : Icons.lightbulb_outline_rounded,
               size: 19,
               color: isDark ? colorScheme.primary : colorScheme.onSurface,
             ),

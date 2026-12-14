@@ -9,6 +9,7 @@ import '../../../core/utils/validators.dart';
 import '../../../services/authentication/auth_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
+import '../../../shared/widgets/neo_motion.dart';
 import '../../../shared/widgets/neo_pill_button.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../../../shared/widgets/neo_text_field.dart';
@@ -195,45 +196,52 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         builder: (BuildContext context, BoxConstraints constraints) {
           final bool isLaptop = constraints.maxWidth >= 820;
 
-          final Widget emblemHero = Column(
-            children: <Widget>[
-              NeoEmblemView(
-                size: isLaptop ? 108 : 76,
-                glowIntensity: 0.24,
-                showBorder: false,
-                featherEdges: true,
-              ),
-              const SizedBox(height: NeoConstants.gutterMd),
-              Text.rich(
-                TextSpan(
-                  text: 'Welcome back to ',
-                  style: textTheme.headlineMedium?.copyWith(
-                    fontSize: isLaptop ? 30 : null,
-                  ),
-                  children: <InlineSpan>[
-                    TextSpan(
-                      text: 'NEO AI',
-                      style: textTheme.headlineMedium?.copyWith(
-                        fontSize: isLaptop ? 30 : null,
-                        fontStyle: FontStyle.italic,
-                        fontWeight: FontWeight.w500,
-                        color: accentText,
-                      ),
+          final Widget emblemHero = NeoEntranceFadeSlide(
+            delay: const Duration(milliseconds: 40),
+            child: Column(
+              children: <Widget>[
+                NeoEmblemView(
+                  size: isLaptop ? 148 : 112,
+                  imageScale: 1.3,
+                  glowIntensity: 0.28,
+                  showBorder: false,
+                  featherEdges: true,
+                  animateEntrance: true,
+                  animatePulse: true,
+                  levitate: true,
+                ),
+                const SizedBox(height: NeoConstants.gutterMd),
+                Text.rich(
+                  TextSpan(
+                    text: 'Welcome back to ',
+                    style: textTheme.headlineMedium?.copyWith(
+                      fontSize: isLaptop ? 30 : null,
                     ),
-                  ],
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: NeoConstants.gutterXs),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 320),
-                child: Text(
-                  'Sign in to continue your chats, voice sessions, and smart wallet.',
+                    children: <InlineSpan>[
+                      TextSpan(
+                        text: 'NEO AI',
+                        style: textTheme.headlineMedium?.copyWith(
+                          fontSize: isLaptop ? 30 : null,
+                          fontStyle: FontStyle.italic,
+                          fontWeight: FontWeight.w500,
+                          color: accentText,
+                        ),
+                      ),
+                    ],
+                  ),
                   textAlign: TextAlign.center,
-                  style: textTheme.bodySmall,
                 ),
-              ),
-            ],
+                const SizedBox(height: NeoConstants.gutterXs),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: Text(
+                    'Sign in to continue your chats, voice sessions, and smart wallet.',
+                    textAlign: TextAlign.center,
+                    style: textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
           );
 
           final Widget formBody = Column(

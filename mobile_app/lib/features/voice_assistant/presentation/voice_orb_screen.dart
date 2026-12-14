@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -33,8 +34,8 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
   final List<Map<String, String>> _history = <Map<String, String>>[];
 
   VoiceOrbState _voiceState = VoiceOrbState.idle;
-  NeoVoiceLocale _selectedLocale = NeoVoiceLocale.auto;
-  bool _handsFreeLoop = true;
+  final NeoVoiceLocale _selectedLocale = NeoVoiceLocale.auto;
+  final bool _handsFreeLoop = true;
   bool _userStoppedSession = false;
 
   String _transcript = '';
@@ -492,77 +493,74 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final bool isLaptop = constraints.maxWidth >= 820;
-
-          final Widget localeChips = Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            alignment: WrapAlignment.center,
-            children: <Widget>[
-              ...NeoVoiceLocale.values.map((NeoVoiceLocale loc) {
-                final bool selected = loc == _selectedLocale;
-                return Material(
-                  color: selected
-                      ? colorScheme.surfaceContainerHigh
-                      : colorScheme.surface,
-                  shape: StadiumBorder(
-                    side: BorderSide(
-                      color: selected
-                          ? colorScheme.primary.withValues(alpha: 0.65)
-                          : colorScheme.outlineVariant.withValues(alpha: 0.5),
-                    ),
-                  ),
-                  child: InkWell(
-                    onTap: () => setState(() => _selectedLocale = loc),
-                    customBorder: const StadiumBorder(),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      child: Text(
-                        loc.label,
-                        style: textTheme.labelMedium?.copyWith(
-                          color: selected
-                              ? accentText
-                              : colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
+          final double orbStageSize = isLaptop
+              ? math.min(356.0, math.max(296.0, constraints.maxHeight * 0.48))
+              : math.min(
+                  316.0,
+                  math.min(
+                    constraints.maxWidth * 0.86,
+                    math.max(216.0, constraints.maxHeight * 0.42),
                   ),
                 );
-              }),
-              Material(
-                color: _handsFreeLoop
-                    ? colorScheme.surfaceContainerHigh
-                    : colorScheme.surface,
-                shape: StadiumBorder(
-                  side: BorderSide(
-                    color: _handsFreeLoop
-                        ? colorScheme.primary.withValues(alpha: 0.65)
-                        : colorScheme.outlineVariant.withValues(alpha: 0.5),
-                  ),
+          final String liveStatusLabel = _statusOverride ?? _voiceState.statusText;
+
+          final Widget centeredStatusPill = AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (Widget child, Animation<double> animation) {
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.16),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
                 ),
-                child: InkWell(
-                  onTap: () => setState(() => _handsFreeLoop = !_handsFreeLoop),
-                  customBorder: const StadiumBorder(),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    child: Text(
-                      _handsFreeLoop ? 'Hands-Free: ON' : 'Hands-Free: OFF',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: _handsFreeLoop
-                            ? accentText
-                            : colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+              );
+            },
+            child: Container(
+              key: ValueKey<String>(liveStatusLabel),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 9,
+              ),
+              decoration: BoxDecoration(
+                color: colorScheme.surface,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: _voiceState == VoiceOrbState.idle
+                      ? colorScheme.outlineVariant.withValues(alpha: 0.55)
+                      : colorScheme.primary.withValues(alpha: 0.45),
                 ),
               ),
+              child: Text(
+                liveStatusLabel,
+                textAlign: TextAlign.center,
+                style: textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: _voiceState == VoiceOrbState.idle
+                      ? colorScheme.onSurfaceVariant
+                      : accentText,
+                ),
+              ),
+            ),
+          );
+
+          final Widget centeredHeroStage = Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              VoiceOrbStage(
+                size: orbStageSize,
+                state: _voiceState,
+                onTapOrb: _handleMicTap,
+              ),
+              const SizedBox(height: NeoConstants.gutterSm),
+              VoiceWaveform(state: _voiceState),
+              const SizedBox(height: NeoConstants.gutterMd),
+              centeredStatusPill,
             ],
           );
 
@@ -645,31 +643,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
                 )
               : null;
 
-          final Widget statusAndDock = Column(
+          final Widget bottomControlsDock = Column(
+            mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const SizedBox(height: NeoConstants.gutterMd),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.55),
-                  ),
-                ),
-                child: Text(
-                  _statusOverride ?? _voiceState.statusText,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: _voiceState == VoiceOrbState.idle
-                        ? colorScheme.onSurfaceVariant
-                        : accentText,
-                  ),
-                ),
-              ),
-              const SizedBox(height: NeoConstants.gutterSm),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -804,55 +780,40 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
                             children: <Widget>[
                               Expanded(
                                 flex: 6,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    VoiceOrbStage(
-                                      size: 288,
-                                      state: _voiceState,
-                                      onTapOrb: _handleMicTap,
-                                    ),
-                                    const SizedBox(height: NeoConstants.gutterSm),
-                                    VoiceWaveform(state: _voiceState),
-                                  ],
-                                ),
+                                child: Center(child: centeredHeroStage),
                               ),
                               const SizedBox(width: 36),
                               Expanded(
                                 flex: 5,
-                                child: ConstrainedBox(
-                                  constraints:
-                                      const BoxConstraints(maxWidth: 440),
-                                  child: Container(
-                                    padding: const EdgeInsets.all(24),
-                                    decoration: BoxDecoration(
-                                      color: colorScheme.surface
-                                          .withValues(alpha: 0.72),
-                                      borderRadius: BorderRadius.circular(
-                                        NeoConstants.radiusXl,
-                                      ),
-                                      border: Border.all(
-                                        color: colorScheme.outlineVariant
-                                            .withValues(alpha: 0.55),
-                                      ),
-                                    ),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: <Widget>[
-                                        Text(
-                                          'NEO Voice Assistant',
-                                          style: textTheme.headlineSmall,
+                                child: Center(
+                                  child: ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(maxWidth: 440),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(24),
+                                      decoration: BoxDecoration(
+                                        color: colorScheme.surface
+                                            .withValues(alpha: 0.72),
+                                        borderRadius: BorderRadius.circular(
+                                          NeoConstants.radiusXl,
                                         ),
-                                        const SizedBox(height: 16),
-                                        localeChips,
-                                        if (transcriptPanel != null) ...<Widget>[
-                                          const SizedBox(
-                                            height: NeoConstants.gutterMd,
-                                          ),
-                                          transcriptPanel,
+                                        border: Border.all(
+                                          color: colorScheme.outlineVariant
+                                              .withValues(alpha: 0.55),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: <Widget>[
+                                          if (transcriptPanel != null) ...<Widget>[
+                                            transcriptPanel,
+                                            const SizedBox(
+                                              height: NeoConstants.gutterMd,
+                                            ),
+                                          ],
+                                          bottomControlsDock,
                                         ],
-                                        statusAndDock,
-                                      ],
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -866,27 +827,23 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
                   : Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        Column(
-                          children: <Widget>[
-                            const NeoBackHeader(
-                              fallbackRoute: AppRoutes.welcome,
-                            ),
-                            const SizedBox(height: NeoConstants.gutterSm),
-                            VoiceOrbStage(
-                              state: _voiceState,
-                              onTapOrb: _handleMicTap,
-                            ),
-                            const SizedBox(height: NeoConstants.gutterSm),
-                            VoiceWaveform(state: _voiceState),
-                            const SizedBox(height: NeoConstants.gutterMd),
-                            localeChips,
-                            if (transcriptPanel != null) ...<Widget>[
-                              const SizedBox(height: NeoConstants.gutterMd),
-                              transcriptPanel,
+                        const NeoBackHeader(fallbackRoute: AppRoutes.welcome),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: NeoConstants.gutterSm,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              centeredHeroStage,
+                              if (transcriptPanel != null) ...<Widget>[
+                                const SizedBox(height: NeoConstants.gutterMd),
+                                transcriptPanel,
+                              ],
                             ],
-                          ],
+                          ),
                         ),
-                        statusAndDock,
+                        bottomControlsDock,
                       ],
                     ),
             ),

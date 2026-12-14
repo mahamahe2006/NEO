@@ -13,9 +13,11 @@ import 'package:neo_ai/features/splash/presentation/splash_amber_screen.dart';
 import 'package:neo_ai/features/splash/presentation/welcome_dark_screen.dart';
 import 'package:neo_ai/features/splash/widgets/liquid_orb_cta.dart';
 import 'package:neo_ai/features/voice_assistant/presentation/voice_orb_screen.dart';
+import 'package:neo_ai/features/voice_assistant/widgets/voice_orb_stage.dart';
 import 'package:neo_ai/services/api/dio_client.dart';
 import 'package:neo_ai/services/authentication/auth_service.dart';
 import 'package:neo_ai/services/authentication/secure_storage_service.dart';
+import 'package:neo_ai/shared/widgets/neo_emblem_view.dart';
 
 class _InMemoryAuthService extends AuthService {
   _InMemoryAuthService()
@@ -120,8 +122,12 @@ void main() {
 
       await tapAndWait(find.text('Next'));
 
-      // 3. Welcome Dark -> verify Sign In / Sign Up replaced Google / Apple -> Try voice demo
+      // 3. Welcome Dark -> verify enlarged emblem + Sign In / Sign Up replaced Google / Apple -> Try voice demo
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+      final NeoEmblemView welcomeEmblem = tester.widget<NeoEmblemView>(
+        find.byType(NeoEmblemView),
+      );
+      expect(welcomeEmblem.size, greaterThanOrEqualTo(132));
       expect(find.text('Private & encrypted workspace'), findsOneWidget);
       expect(find.text('Continue with Google'), findsNothing);
       expect(find.text('Continue with Apple'), findsNothing);
@@ -130,13 +136,20 @@ void main() {
       expect(find.text('Try voice demo →'), findsOneWidget);
       await tapAndWait(find.text('Try voice demo →'));
 
-      // 4. Voice Orb (Back button present, Sign In / Sign Up removed, Hands-Free mode)
+      // 4. Voice Orb (Back button present, pill chips & Sign In / Sign Up removed, enlarged centered orb)
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
       expect(find.byTooltip('Go back'), findsOneWidget);
       expect(find.text('Sign In'), findsNothing);
       expect(find.text('Sign Up'), findsNothing);
+      expect(find.text('Auto'), findsNothing);
+      expect(find.text('English'), findsNothing);
+      expect(find.text('தமிழ்'), findsNothing);
+      expect(find.text('Hands-Free: ON'), findsNothing);
       expect(find.text('Tap to talk'), findsOneWidget);
-      expect(find.text('Hands-Free: ON'), findsOneWidget);
+      final VoiceOrbStage orbStage = tester.widget<VoiceOrbStage>(
+        find.byType(VoiceOrbStage),
+      );
+      expect(orbStage.size, greaterThanOrEqualTo(290));
 
       // Back from Voice Orb -> returns to Welcome Dark
       await tapAndWait(find.byTooltip('Go back'));

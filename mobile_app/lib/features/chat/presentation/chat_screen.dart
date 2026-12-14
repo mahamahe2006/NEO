@@ -15,6 +15,7 @@ import '../../../services/automation/automation_service.dart';
 import '../../../services/voice/voice_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
+import '../../../shared/widgets/neo_motion.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../../../shared/widgets/neo_tunnel_dialog.dart';
 import '../models/chat_models.dart';
@@ -50,10 +51,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     super.dispose();
   }
 
-  Future<void> _handleSend({
-    String? presetText,
-    bool fromVoice = false,
-  }) async {
+  Future<void> _handleSend({String? presetText, bool fromVoice = false}) async {
     final String raw = presetText ?? _inputController.text;
     if (raw.trim().isEmpty) {
       return;
@@ -70,7 +68,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
 
     if (fromVoice && outcome.reply.success) {
-      await ref.read(voiceServiceProvider).speak(
+      await ref
+          .read(voiceServiceProvider)
+          .speak(
             (outcome.reply.spokenReply ?? outcome.reply.message).trim(),
             languageCode: outcome.reply.detectedLang ?? 'en-IN',
           );
@@ -114,8 +114,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
 
     if (!kIsWeb) {
-      final MicPermissionResult perm =
-          await ref.read(permissionServiceProvider).requestMicrophone();
+      final MicPermissionResult perm = await ref
+          .read(permissionServiceProvider)
+          .requestMicrophone();
       if (!mounted) {
         return;
       }
@@ -133,45 +134,48 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _voiceSubmissionQueued = false;
     setState(() => _isListeningMic = true);
 
-    final bool started = await ref.read(voiceServiceProvider).startListening(
-      locale: NeoVoiceLocale.auto,
-      onTranscript: (String words, bool isFinal) {
-        if (!mounted) {
-          return;
-        }
-        _inputController.text = words;
-        _inputController.selection = TextSelection.fromPosition(
-          TextPosition(offset: words.length),
+    final bool started = await ref
+        .read(voiceServiceProvider)
+        .startListening(
+          locale: NeoVoiceLocale.auto,
+          onTranscript: (String words, bool isFinal) {
+            if (!mounted) {
+              return;
+            }
+            _inputController.text = words;
+            _inputController.selection = TextSelection.fromPosition(
+              TextPosition(offset: words.length),
+            );
+            if (isFinal && words.trim().isNotEmpty && !_voiceSubmissionQueued) {
+              _voiceSubmissionQueued = true;
+              setState(() => _isListeningMic = false);
+              unawaited(_handleSend(presetText: words, fromVoice: true));
+            }
+          },
+          onStatus: (String status) {
+            if (!mounted) {
+              return;
+            }
+            if ((status == 'done' || status == 'notListening') &&
+                _isListeningMic) {
+              setState(() => _isListeningMic = false);
+              final String text = _inputController.text.trim();
+              if (text.isNotEmpty && !_voiceSubmissionQueued) {
+                _voiceSubmissionQueued = true;
+                unawaited(_handleSend(presetText: text, fromVoice: true));
+              }
+            }
+          },
+          onError: (String message) {
+            if (!mounted) {
+              return;
+            }
+            setState(() => _isListeningMic = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Voice input error: $message')),
+            );
+          },
         );
-        if (isFinal && words.trim().isNotEmpty && !_voiceSubmissionQueued) {
-          _voiceSubmissionQueued = true;
-          setState(() => _isListeningMic = false);
-          unawaited(_handleSend(presetText: words, fromVoice: true));
-        }
-      },
-      onStatus: (String status) {
-        if (!mounted) {
-          return;
-        }
-        if ((status == 'done' || status == 'notListening') && _isListeningMic) {
-          setState(() => _isListeningMic = false);
-          final String text = _inputController.text.trim();
-          if (text.isNotEmpty && !_voiceSubmissionQueued) {
-            _voiceSubmissionQueued = true;
-            unawaited(_handleSend(presetText: text, fromVoice: true));
-          }
-        }
-      },
-      onError: (String message) {
-        if (!mounted) {
-          return;
-        }
-        setState(() => _isListeningMic = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Voice input error: $message')),
-        );
-      },
-    );
 
     if (!started && mounted) {
       setState(() => _isListeningMic = false);
@@ -315,7 +319,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         : 18;
                     return AnimatedSwitcher(
                       duration: const Duration(milliseconds: 200),
-                      child: chatState.isLoadingConversation &&
+                      child:
+                          chatState.isLoadingConversation &&
                               chatState.activeMessages.isEmpty
                           ? Center(
                               child: CircularProgressIndicator(
@@ -324,66 +329,63 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               ),
                             )
                           : chatState.activeMessages.isEmpty
-                              ? _NewChatWelcomeView(
-                                  userName: authSession.isAuthenticated
-                                      ? authSession.user!.firstName
-                                      : null,
-                                  onQuickPrompt: (String prompt) =>
-                                      _handleSend(presetText: prompt),
-                                )
-                              : ListView.builder(
-                                  key: ValueKey<int?>(
-                                    chatState.activeConversationId,
+                          ? _NewChatWelcomeView(
+                              userName: authSession.isAuthenticated
+                                  ? authSession.user!.firstName
+                                  : null,
+                              onQuickPrompt: (String prompt) =>
+                                  _handleSend(presetText: prompt),
+                            )
+                          : ListView.builder(
+                              key: ValueKey<int?>(
+                                chatState.activeConversationId,
+                              ),
+                              controller: _scrollController,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: feedSidePad,
+                                vertical: 16,
+                              ),
+                              itemCount:
+                                  chatState.activeMessages.length +
+                                  (chatState.isSending ? 1 : 0),
+                              itemBuilder: (BuildContext context, int index) {
+                                if (index == chatState.activeMessages.length) {
+                                  return const _TypingStatusRow();
+                                }
+                                final ChatMessage msg =
+                                    chatState.activeMessages[index];
+                                return ChatMessageBubble(
+                                  message: msg,
+                                  onSpeak: () => unawaited(
+                                    ref
+                                        .read(voiceServiceProvider)
+                                        .speak(
+                                          msg.spokenReply ?? msg.content,
+                                          languageCode:
+                                              msg.detectedLang ?? 'en-IN',
+                                        ),
                                   ),
-                                  controller: _scrollController,
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: feedSidePad,
-                                    vertical: 16,
-                                  ),
-                                  itemCount: chatState.activeMessages.length +
-                                      (chatState.isSending ? 1 : 0),
-                                  itemBuilder:
-                                      (BuildContext context, int index) {
-                                    if (index ==
-                                        chatState.activeMessages.length) {
-                                      return const _TypingStatusRow();
-                                    }
-                                    final ChatMessage msg =
-                                        chatState.activeMessages[index];
-                                    return ChatMessageBubble(
-                                      message: msg,
-                                      onSpeak: () => unawaited(
-                                        ref.read(voiceServiceProvider).speak(
-                                              msg.spokenReply ?? msg.content,
-                                              languageCode:
-                                                  msg.detectedLang ?? 'en-IN',
-                                            ),
-                                      ),
-                                      onFixTunnel: () => showUpdateAiTunnelDialog(
-                                        context,
-                                        ref,
-                                      ),
-                                      onApproveAction: () => ref
-                                          .read(chatProvider.notifier)
-                                          .approveMessageAction(msg.id),
-                                      onRejectAction: () => ref
-                                          .read(chatProvider.notifier)
-                                          .rejectMessageAction(msg.id),
-                                      onOpenActionAgain: msg.action == null
-                                          ? null
-                                          : () => unawaited(
-                                                ref
-                                                    .read(
-                                                      automationServiceProvider,
-                                                    )
-                                                    .executeAction(
-                                                      msg.action!,
-                                                      userApproved: true,
-                                                    ),
+                                  onFixTunnel: () =>
+                                      showUpdateAiTunnelDialog(context, ref),
+                                  onApproveAction: () => ref
+                                      .read(chatProvider.notifier)
+                                      .approveMessageAction(msg.id),
+                                  onRejectAction: () => ref
+                                      .read(chatProvider.notifier)
+                                      .rejectMessageAction(msg.id),
+                                  onOpenActionAgain: msg.action == null
+                                      ? null
+                                      : () => unawaited(
+                                          ref
+                                              .read(automationServiceProvider)
+                                              .executeAction(
+                                                msg.action!,
+                                                userApproved: true,
                                               ),
-                                    );
-                                  },
-                                ),
+                                        ),
+                                );
+                              },
+                            ),
                     );
                   },
                 ),
@@ -489,26 +491,33 @@ class _NewChatWelcomeView extends StatelessWidget {
     final TextTheme textTheme = Theme.of(context).textTheme;
     final Color accentText = NeoColors.accentTextFor(context);
 
+    final bool isLaptop = NeoBreakpoints.isLaptop(MediaQuery.sizeOf(context).width);
+
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const NeoEmblemView(
-              size: 78,
-              glowIntensity: 0.22,
-              showBorder: false,
-              featherEdges: true,
-            ),
-            const SizedBox(height: 18),
+        child: NeoEntranceFadeSlide(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              NeoEmblemView(
+                size: isLaptop ? 136 : 118,
+                imageScale: 1.3,
+                glowIntensity: 0.26,
+                showBorder: false,
+                featherEdges: true,
+                animateEntrance: true,
+              ),
+              const SizedBox(height: 16),
             Text.rich(
               TextSpan(
                 text: userName != null ? 'Hi $userName, ' : 'How can ',
                 style: textTheme.headlineMedium,
                 children: <InlineSpan>[
                   TextSpan(
-                    text: userName != null ? 'how can NEO help?' : 'NEO AI help?',
+                    text: userName != null
+                        ? 'how can NEO help?'
+                        : 'NEO AI help?',
                     style: textTheme.headlineMedium?.copyWith(
                       fontStyle: FontStyle.italic,
                       color: accentText,
@@ -549,6 +558,7 @@ class _NewChatWelcomeView extends StatelessWidget {
               }).toList(),
             ),
           ],
+        ),
         ),
       ),
     );
