@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
@@ -9,13 +10,19 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 /// Supported Siri/Alexa speech input locales.
 enum NeoVoiceLocale {
-  auto('Auto', ''),
-  english('English', 'en_IN'),
-  tamil('தமிழ்', 'ta_IN');
+  auto('Auto', '', ''),
+  english('English', 'en_IN', 'en-IN'),
+  tamil('தமிழ்', 'ta_IN', 'ta-IN');
 
-  const NeoVoiceLocale(this.label, this.sttLocaleId);
+  const NeoVoiceLocale(this.label, this.androidLocaleId, this.webLocaleId);
   final String label;
-  final String sttLocaleId;
+  final String androidLocaleId;
+  final String webLocaleId;
+
+  String? get platformLocaleId {
+    final String raw = kIsWeb ? webLocaleId : androidLocaleId;
+    return raw.isEmpty ? null : raw;
+  }
 }
 
 /// Cross-platform Speech-to-Text + Text-to-Speech coordinator for Android & Chrome Web.
@@ -30,6 +37,8 @@ class VoiceService {
   bool _speechReady = false;
   bool _ttsConfigured = false;
   bool _isSpeaking = false;
+  Timer? _webSilenceTimer;
+  String _lastTranscript = '';
 
   bool get isListening => _speech.isListening;
   bool get isSpeaking => _isSpeaking;
@@ -55,7 +64,9 @@ class VoiceService {
     void Function(String status)? onStatus,
     void Function(String error)? onError,
   }) async {
-    await stopSpeaking();
+    if (_isSpeaking) {
+      await stopSpeaking();
+    }
 
     try {
       if (!_speechReady) {
@@ -67,13 +78,41 @@ class VoiceService {
       }
 
       if (!_speechReady) {
-        onError?.call('Speech recognition is unavailable on this browser or device.');
+        onError?.call(
+          kIsWeb
+              ? 'Speech recognition requires Chrome/Edge with microphone permission allowed.'
+              : 'Speech recognition is unavailable on this device.',
+        );
         return false;
       }
 
+      if (_speech.isListening) {
+        await _speech.cancel();
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+
+      _lastTranscript = '';
+      _webSilenceTimer?.cancel();
+
       await _speech.listen(
         onResult: (SpeechRecognitionResult result) {
+          _lastTranscript = result.recognizedWords;
+          _webSilenceTimer?.cancel();
           onTranscript(result.recognizedWords, result.finalResult);
+
+          // Chrome Web SpeechRecognition reports partial results even after a phrase ends;
+          // emit a final transcript automatically after 1.7s of silence.
+          if (kIsWeb &&
+              !result.finalResult &&
+              result.recognizedWords.trim().isNotEmpty) {
+            _webSilenceTimer = Timer(const Duration(milliseconds: 1700), () {
+              final String pending = _lastTranscript.trim();
+              if (pending.isNotEmpty) {
+                unawaited(stopListening());
+                onTranscript(pending, true);
+              }
+            });
+          }
         },
         listenOptions: SpeechListenOptions(
           listenMode: ListenMode.confirmation,
@@ -81,17 +120,23 @@ class VoiceService {
           cancelOnError: true,
           pauseFor: const Duration(seconds: 3),
           listenFor: const Duration(seconds: 30),
-          localeId: locale.sttLocaleId.isEmpty ? null : locale.sttLocaleId,
+          localeId: locale.platformLocaleId,
         ),
       );
       return true;
-    } catch (_) {
-      onError?.call('Unable to start microphone listening.');
+    } on MissingPluginException {
+      onError?.call(
+        'Voice plugin not loaded in running session. Stop Flutter (q) and re-run flutter run.',
+      );
+      return false;
+    } catch (error) {
+      onError?.call('Unable to start microphone listening ($error).');
       return false;
     }
   }
 
   Future<void> stopListening() async {
+    _webSilenceTimer?.cancel();
     try {
       if (_speech.isListening) {
         await _speech.stop();
@@ -100,6 +145,7 @@ class VoiceService {
   }
 
   Future<void> cancelListening() async {
+    _webSilenceTimer?.cancel();
     try {
       if (_speech.isListening) {
         await _speech.cancel();
@@ -123,7 +169,9 @@ class VoiceService {
       try {
         await _tts.setLanguage(resolvedLang);
       } catch (_) {}
-      await _tts.speak(cleanText);
+      await _tts
+          .speak(cleanText)
+          .timeout(const Duration(seconds: 15), onTimeout: () {});
     } catch (_) {
       // Do not crash UI if TTS engine rejects playback in headless/muted environments.
     } finally {
@@ -150,6 +198,7 @@ class VoiceService {
   }
 
   void dispose() {
+    _webSilenceTimer?.cancel();
     unawaited(cancelListening());
     unawaited(stopSpeaking());
   }

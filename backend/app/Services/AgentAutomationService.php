@@ -19,11 +19,16 @@ final class AgentAutomationService
 {
     /** @var array<string, array{title: string, url: string}> */
     private const KNOWN_APP_URLS = [
+        'chrome' => ['title' => 'Open Chrome', 'url' => 'https://www.google.com'],
+        'google chrome' => ['title' => 'Open Chrome', 'url' => 'https://www.google.com'],
+        'browser' => ['title' => 'Open Browser', 'url' => 'https://www.google.com'],
+        'new tab' => ['title' => 'Open New Tab', 'url' => 'https://www.google.com'],
         'youtube' => ['title' => 'Open YouTube', 'url' => 'https://www.youtube.com'],
         'google' => ['title' => 'Open Google', 'url' => 'https://www.google.com'],
         'maps' => ['title' => 'Open Google Maps', 'url' => 'https://maps.google.com'],
         'google maps' => ['title' => 'Open Google Maps', 'url' => 'https://maps.google.com'],
         'gmail' => ['title' => 'Open Gmail', 'url' => 'https://mail.google.com'],
+        'mail' => ['title' => 'Open Gmail', 'url' => 'https://mail.google.com'],
         'whatsapp' => ['title' => 'Open WhatsApp', 'url' => 'https://web.whatsapp.com'],
         'instagram' => ['title' => 'Open Instagram', 'url' => 'https://www.instagram.com'],
         'github' => ['title' => 'Open GitHub', 'url' => 'https://github.com'],
@@ -31,6 +36,27 @@ final class AgentAutomationService
         'spotify' => ['title' => 'Open Spotify', 'url' => 'https://open.spotify.com'],
         'chatgpt' => ['title' => 'Open ChatGPT', 'url' => 'https://chatgpt.com'],
         'kaggle' => ['title' => 'Open Kaggle', 'url' => 'https://www.kaggle.com'],
+        'amazon' => ['title' => 'Open Amazon', 'url' => 'https://www.amazon.in'],
+        'flipkart' => ['title' => 'Open Flipkart', 'url' => 'https://www.flipkart.com'],
+        'wikipedia' => ['title' => 'Open Wikipedia', 'url' => 'https://www.wikipedia.org'],
+        'linkedin' => ['title' => 'Open LinkedIn', 'url' => 'https://www.linkedin.com'],
+        'netflix' => ['title' => 'Open Netflix', 'url' => 'https://www.netflix.com'],
+        'twitter' => ['title' => 'Open X', 'url' => 'https://x.com'],
+        'x' => ['title' => 'Open X', 'url' => 'https://x.com'],
+        'facebook' => ['title' => 'Open Facebook', 'url' => 'https://www.facebook.com'],
+        'reddit' => ['title' => 'Open Reddit', 'url' => 'https://www.reddit.com'],
+        'drive' => ['title' => 'Open Google Drive', 'url' => 'https://drive.google.com'],
+        'google drive' => ['title' => 'Open Google Drive', 'url' => 'https://drive.google.com'],
+        'docs' => ['title' => 'Open Google Docs', 'url' => 'https://docs.google.com'],
+        'meet' => ['title' => 'Open Google Meet', 'url' => 'https://meet.google.com'],
+        'telegram' => ['title' => 'Open Telegram', 'url' => 'https://web.telegram.org'],
+        'canva' => ['title' => 'Open Canva', 'url' => 'https://www.canva.com'],
+        'gemini' => ['title' => 'Open Gemini', 'url' => 'https://gemini.google.com'],
+    ];
+
+    /** @var array<int, string> */
+    private const IGNORED_STOPWORDS = [
+        'to', 'the', 'a', 'an', 'for', 'me', 'my', 'it', 'this', 'that', 'on', 'in', 'at', 'by', 'of',
     ];
 
     /**
@@ -112,11 +138,23 @@ final class AgentAutomationService
             ];
         }
 
+        $replyText = (string) $aiResult['reply'];
+        if (preg_match('/\[\[ACTION:\s*(\{.*?\})\s*\]\]/is', $replyText, $tagMatch) === 1) {
+            $replyText = trim(preg_replace('/\[\[ACTION:\s*\{.*?\}\s*\]\]/is', '', $replyText) ?? $replyText);
+            if ($action === null) {
+                $action = $this->buildActionFromModelTag($tagMatch[1]);
+            }
+        }
+
         if ($action === null && $aiResult['remote_action'] !== null) {
             $action = $this->normalizeRemoteAction(
                 $aiResult['remote_action'],
                 $aiResult['requires_approval']
             );
+        }
+
+        if ($action === null) {
+            $action = $this->inferActionFromAssistantReply($replyText);
         }
 
         if ($action !== null) {
@@ -126,7 +164,6 @@ final class AgentAutomationService
             }
         }
 
-        $replyText = $aiResult['reply'];
         return [
             'reply' => $replyText,
             'spoken_reply' => $this->toSpokenText($replyText),
@@ -145,7 +182,7 @@ final class AgentAutomationService
      */
     public function detectAction(string $rawMessage): ?array
     {
-        $message = trim($rawMessage);
+        $message = $this->normalizeVoiceTranscript($rawMessage);
         if ($message === '') {
             return null;
         }
@@ -153,7 +190,7 @@ final class AgentAutomationService
         $lower = strtolower($message);
 
         if ($this->matchesAny($message, [
-            '/^(?:please\s+)?(?:open|go\s+to|navigate\s+to|switch\s+to|show)\s+(?:the\s+)?(chat(?:\s+screen)?|voice(?:\s+(?:mode|orb|assistant))?|home(?:\s+screen)?|welcome(?:\s+screen)?|login(?:\s+page)?|sign\s*in|sign\s*up|register|history|saved\s+(?:tasks|actions))$/i',
+            '/^(?:please\s+)?(?:open|go\s+to|navigate\s+to|switch\s+to|take\s+me\s+to|show)\s+(?:the\s+)?(chat(?:\s+screen)?|voice(?:\s+(?:mode|orb|assistant))?|home(?:\s+screen)?|welcome(?:\s+screen)?|login(?:\s+page)?|sign\s*in|sign\s*up|register|history|saved\s+(?:tasks|actions))$/i',
             '/^(chat|voice|home|login|sign\s*in|sign\s*up|history)\s+(?:open\s+pannu|po|kaatu)$/i',
         ], $m)) {
             $target = strtolower(trim($m[1]));
@@ -288,66 +325,77 @@ final class AgentAutomationService
             '/^(?:play|watch)\s+(.+?)\s+(?:on\s+)?youtube$/i',
             '/^(?:open|search)\s+youtube(?:\s+(?:for|and\s+play|and\s+search))?\s+(.+)$/i',
             '/^youtube\s+la\s+(.+?)(?:\s+(?:podu|play\s+pannu|search\s+pannu))?$/i',
+            '/^(?:play|watch)\s+(.+)$/i',
         ], $m)) {
             $query = trim($m[1]);
-            return [
-                'name' => 'open_youtube',
-                'title' => 'Open YouTube',
-                'subtitle' => "Search: {$query}",
-                'payload' => [
-                    'query' => $query,
-                    'url' => 'https://www.youtube.com/results?search_query=' . rawurlencode($query),
-                ],
-                'requires_approval' => false,
-                'approval_status' => 'approved',
-                'execution_status' => 'queued',
-            ];
+            if ($this->isValidTarget($query)) {
+                return [
+                    'name' => 'open_youtube',
+                    'title' => 'Open YouTube',
+                    'subtitle' => "Search: {$query}",
+                    'payload' => [
+                        'query' => $query,
+                        'url' => 'https://www.youtube.com/results?search_query=' . rawurlencode($query),
+                    ],
+                    'requires_approval' => false,
+                    'approval_status' => 'approved',
+                    'execution_status' => 'queued',
+                ];
+            }
         }
 
         if ($this->matchesAny($message, [
-            '/^(?:navigate|directions?|route|find)\s+(?:to|near\s+me\s+for)?\s*(.+)$/i',
+            '/^(?:navigate|directions?|route)\s+(?:to|for)\s+(.+)$/i',
+            '/^(?:find)\s+(.+?)\s+(?:near\s+me|on\s+maps)$/i',
             '/^(?:open\s+)?(?:google\s+)?maps\s+(?:for|to)\s+(.+)$/i',
             '/^(.+?)\s+(?:ku\s+(?:navigate\s+pannu|vazhi\s+kaatu|route\s+podu)|directions?|route\s+kaatu)$/i',
         ], $m)) {
             $destination = trim($m[1]);
-            return [
-                'name' => 'open_maps',
-                'title' => 'Open Google Maps',
-                'subtitle' => $destination,
-                'payload' => [
-                    'destination' => $destination,
-                    'url' => 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($destination),
-                ],
-                'requires_approval' => false,
-                'approval_status' => 'approved',
-                'execution_status' => 'queued',
-            ];
+            if ($this->isValidTarget($destination)) {
+                return [
+                    'name' => 'open_maps',
+                    'title' => 'Open Google Maps',
+                    'subtitle' => $destination,
+                    'payload' => [
+                        'destination' => $destination,
+                        'url' => 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($destination),
+                    ],
+                    'requires_approval' => false,
+                    'approval_status' => 'approved',
+                    'execution_status' => 'queued',
+                ];
+            }
         }
 
         if ($this->matchesAny($message, [
-            '/^(?:google|search(?:\s+google)?(?:\s+for)?)\s+(.+)$/i',
+            '/^(?:google|search(?:\s+google)?(?:\s+for)?|look\s+up|find)\s+(.+)$/i',
             '/^google\s+la\s+(.+?)(?:\s+(?:thedu|search\s+pannu))?$/i',
         ], $m)) {
             $query = trim($m[1]);
-            return [
-                'name' => 'web_search',
-                'title' => 'Google Search',
-                'subtitle' => $query,
-                'payload' => [
-                    'query' => $query,
-                    'url' => 'https://www.google.com/search?q=' . rawurlencode($query),
-                ],
-                'requires_approval' => false,
-                'approval_status' => 'approved',
-                'execution_status' => 'queued',
-            ];
+            if ($this->isValidTarget($query)) {
+                return [
+                    'name' => 'web_search',
+                    'title' => 'Google Search',
+                    'subtitle' => $query,
+                    'payload' => [
+                        'query' => $query,
+                        'url' => 'https://www.google.com/search?q=' . rawurlencode($query),
+                    ],
+                    'requires_approval' => false,
+                    'approval_status' => 'approved',
+                    'execution_status' => 'queued',
+                ];
+            }
         }
 
         if ($this->matchesAny($message, [
-            '/^(?:please\s+)?open\s+(.+)$/i',
+            '/^(?:please\s+)?(?:open|launch|start|visit|go\s+to)\s+(?:to\s+|the\s+|app\s+)?(.+)$/i',
             '/^(.+?)\s+open\s+pannu$/i',
         ], $m)) {
             $target = strtolower(trim($m[1], " \t\n\r\0\x0B.!?"));
+            $target = preg_replace('/\s+(?:app|website|site|page)$/i', '', $target) ?? $target;
+            $target = trim($target);
+
             if (isset(self::KNOWN_APP_URLS[$target])) {
                 $app = self::KNOWN_APP_URLS[$target];
                 return [
@@ -370,6 +418,21 @@ final class AgentAutomationService
                     'title' => 'Open Website',
                     'subtitle' => $safeUrl,
                     'payload' => ['url' => $safeUrl, 'target' => $target],
+                    'requires_approval' => false,
+                    'approval_status' => 'approved',
+                    'execution_status' => 'queued',
+                ];
+            }
+
+            if ($this->isValidTarget($target)) {
+                return [
+                    'name' => 'web_search',
+                    'title' => 'Open / Search: ' . ucfirst($target),
+                    'subtitle' => $target,
+                    'payload' => [
+                        'query' => $target,
+                        'url' => 'https://www.google.com/search?q=' . rawurlencode($target),
+                    ],
                     'requires_approval' => false,
                     'approval_status' => 'approved',
                     'execution_status' => 'queued',
@@ -398,6 +461,31 @@ final class AgentAutomationService
 
         if ($name === '' || $name === 'none') {
             return null;
+        }
+
+        if (strtoupper($name) === 'NAVIGATE_AND_PREFILL') {
+            $rawRoute = isset($remoteAction['route']) && is_string($remoteAction['route'])
+                ? strtolower(trim($remoteAction['route']))
+                : '';
+            $mappedRoute = match ($rawRoute) {
+                '/chat', 'chat' => '/chat',
+                '/voice', 'voice' => '/voice',
+                '/login', 'login' => '/login',
+                '/signup', 'signup' => '/signup',
+                '/home', 'home', '/welcome', 'welcome' => '/welcome',
+                default => '/welcome',
+            };
+            $label = ltrim($mappedRoute, '/');
+            $pretty = ucfirst($label === '' ? 'Home' : $label);
+            return [
+                'name' => 'navigate_app',
+                'title' => "Open {$pretty}",
+                'subtitle' => "Navigating to {$pretty}",
+                'payload' => ['route' => $mappedRoute, 'target' => $label],
+                'requires_approval' => false,
+                'approval_status' => 'approved',
+                'execution_status' => 'succeeded',
+            ];
         }
 
         return [
@@ -587,7 +675,10 @@ final class AgentAutomationService
     public function buildModelPrompt(string $userMessage, ?array $action, array $recentReminders = []): string
     {
         if ($action === null) {
-            return $userMessage;
+            return "User message: \"{$userMessage}\"\n"
+                . "Reply naturally in 1-2 short spoken sentences matching the user's language (English, Tamil, or Tanglish). "
+                . "If the user is asking to open an app/website, navigate in-app, search, open maps, play video, save/list a reminder, or call/SMS, append at the end: "
+                . '[[ACTION:{"name":"navigate_app|open_url|open_youtube|open_maps|web_search|create_reminder|list_reminders|call_phone|send_sms","target":"value"}]]';
         }
 
         $name = (string) ($action['name'] ?? '');
@@ -943,6 +1034,76 @@ final class AgentAutomationService
         }
 
         return ['ok' => true, 'status' => $status, 'message' => "Webhook executed (HTTP {$status})."];
+    }
+
+    /**
+     * Normalizes noisy speech-to-text transcripts (filler greetings, typos).
+     */
+    private function normalizeVoiceTranscript(string $raw): string
+    {
+        $clean = trim($raw);
+        $clean = preg_replace('/^(?:hey\s+neo|hi\s+neo|ok\s+neo|neo|please|can\s+you|could\s+you|would\s+you|i\s+want\s+(?:you\s+)?to|just)\s+/i', '', $clean) ?? $clean;
+        $clean = str_ireplace(
+            ['chorme', 'crome', 'youtub', 'u tube', 'gogle', 'watsapp', 'whatsup', 'instgram', 'gamil', 'spotfy'],
+            ['chrome', 'chrome', 'youtube', 'youtube', 'google', 'whatsapp', 'whatsapp', 'instagram', 'gmail', 'spotify'],
+            $clean
+        );
+        return trim($clean, " \t\n\r\0\x0B.,!?");
+    }
+
+    private function isValidTarget(string $target): bool
+    {
+        $clean = strtolower(trim($target));
+        if ($clean === '' || strlen($clean) < 2) {
+            return false;
+        }
+        return !in_array($clean, self::IGNORED_STOPWORDS, true);
+    }
+
+    /**
+     * Parses [[ACTION:{"name":"...","target":"..."}]] emitted by Qwen3 into an allowlisted action.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function buildActionFromModelTag(string $jsonString): ?array
+    {
+        try {
+            $data = json_decode($jsonString, true, 16, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+        if (!is_array($data)) {
+            return null;
+        }
+
+        $name = isset($data['name']) && is_string($data['name']) ? strtolower(trim($data['name'])) : '';
+        $target = isset($data['target']) && is_string($data['target']) ? trim($data['target']) : '';
+
+        return match ($name) {
+            'navigate_app' => $this->detectAction("open {$target}"),
+            'open_url' => $this->detectAction("open {$target}"),
+            'open_youtube' => $this->isValidTarget($target) ? $this->detectAction("open youtube {$target}") : null,
+            'open_maps' => $this->isValidTarget($target) ? $this->detectAction("navigate to {$target}") : null,
+            'web_search' => $this->isValidTarget($target) ? $this->detectAction("search {$target}") : null,
+            'create_reminder' => $this->isValidTarget($target) ? $this->detectAction("remind me to {$target}") : null,
+            'list_reminders' => $this->detectAction('show my reminders'),
+            'call_phone' => $this->isValidTarget($target) ? $this->detectAction("call {$target}") : null,
+            'send_sms' => $this->isValidTarget($target) ? $this->detectAction("send sms to {$target}") : null,
+            default => null,
+        };
+    }
+
+    /**
+     * Fallback extractor when the fine-tuned LoRA replies "Opening <App> now." without a tag.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function inferActionFromAssistantReply(string $replyText): ?array
+    {
+        if (preg_match('/\bopening\s+(chrome|youtube|google(?:\s+maps)?|maps|gmail|whatsapp|instagram|github|spotify|chat|login|home)\b/i', $replyText, $m) === 1) {
+            return $this->detectAction('open ' . $m[1]);
+        }
+        return null;
     }
 
     /**

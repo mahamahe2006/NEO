@@ -265,74 +265,111 @@ class ChatNotifier extends Notifier<ChatState> {
       isSending: true,
     );
 
-    final ChatApiResponse reply = await ref.read(chatApiServiceProvider).sendMessage(
-          text,
-          conversationId: resolvedId > 0 ? resolvedId : null,
-          history: history,
-        );
-
-    final AgentActionModel? action = reply.action;
+    ChatApiResponse reply = const ChatApiResponse(
+      success: false,
+      message: 'Failed to connect to the backend service.',
+    );
     AutomationExecutionResult? execResult;
-    if (action != null && !action.requiresApproval) {
-      execResult =
-          await ref.read(automationServiceProvider).executeAction(action);
+
+    try {
+      reply = await ref.read(chatApiServiceProvider).sendMessage(
+            text,
+            conversationId: resolvedId > 0 ? resolvedId : null,
+            history: history,
+          );
+
+      final AgentActionModel? action = reply.action;
+      if (action != null && !action.requiresApproval) {
+        execResult =
+            await ref.read(automationServiceProvider).executeAction(action);
+      }
+
+      final DateTime replyTime = DateTime.now();
+      final ChatMessage assistantMsg = ChatMessage(
+        id: _localMessageCounter++,
+        role: 'assistant',
+        content: reply.message,
+        createdAt: replyTime,
+        isNotice: !reply.success,
+        isTunnelError: reply.isTunnelError,
+        spokenReply: reply.spokenReply,
+        detectedLang: reply.detectedLang,
+        action: action,
+        actionStatus: execResult?.message,
+        actionApproved: execResult?.executed ?? false,
+      );
+
+      final int currentActiveId = state.activeConversationId ?? resolvedId;
+      final List<ChatMessage> completedMessages = <ChatMessage>[
+        ...nextMessages,
+        assistantMsg,
+      ];
+
+      final ChatConversation? serverConvo = reply.conversation;
+      final int finalId = serverConvo?.id ?? resolvedId;
+
+      List<ChatConversation> updatedList = List<ChatConversation>.from(
+        state.conversations,
+      );
+      if (serverConvo != null) {
+        updatedList.removeWhere(
+          (ChatConversation c) => c.id == resolvedId || c.id == serverConvo.id,
+        );
+        updatedList.insert(
+          0,
+          serverConvo.copyWith(messages: completedMessages),
+        );
+      } else {
+        updatedList = _upsertConversation(
+          updatedList,
+          matchId: resolvedId,
+          messages: completedMessages,
+          updatedAt: replyTime,
+        );
+      }
+
+      final bool stillViewingThisThread = currentActiveId == resolvedId;
+      state = state.copyWith(
+        activeConversationId:
+            stillViewingThisThread ? finalId : state.activeConversationId,
+        activeMessages:
+            stillViewingThisThread ? completedMessages : state.activeMessages,
+        conversations: updatedList,
+        isSending: false,
+      );
+
+      return (reply: reply, execution: execResult);
+    } catch (error) {
+      final DateTime replyTime = DateTime.now();
+      final ChatMessage errorMsg = ChatMessage(
+        id: _localMessageCounter++,
+        role: 'assistant',
+        content: 'Request error: $error',
+        createdAt: replyTime,
+        isNotice: true,
+      );
+      final List<ChatMessage> failedMessages = <ChatMessage>[
+        ...nextMessages,
+        errorMsg,
+      ];
+      state = state.copyWith(
+        activeMessages: state.activeConversationId == resolvedId
+            ? failedMessages
+            : state.activeMessages,
+        conversations: _upsertConversation(
+          state.conversations,
+          matchId: resolvedId,
+          messages: failedMessages,
+          updatedAt: replyTime,
+        ),
+        isSending: false,
+      );
+      return null;
+    } finally {
+      if (state.isSending) {
+        state = state.copyWith(isSending: false);
+      }
     }
-
-    final DateTime replyTime = DateTime.now();
-    final ChatMessage assistantMsg = ChatMessage(
-      id: _localMessageCounter++,
-      role: 'assistant',
-      content: reply.message,
-      createdAt: replyTime,
-      isNotice: !reply.success,
-      isTunnelError: reply.isTunnelError,
-      spokenReply: reply.spokenReply,
-      detectedLang: reply.detectedLang,
-      action: action,
-      actionStatus: execResult?.message,
-      actionApproved: execResult?.executed ?? false,
-    );
-
-    final int currentActiveId = state.activeConversationId ?? resolvedId;
-    final List<ChatMessage> completedMessages = <ChatMessage>[
-      ...nextMessages,
-      assistantMsg,
-    ];
-
-    final ChatConversation? serverConvo = reply.conversation;
-    final int finalId = serverConvo?.id ?? resolvedId;
-
-    List<ChatConversation> updatedList = List<ChatConversation>.from(
-      state.conversations,
-    );
-    if (serverConvo != null) {
-      updatedList.removeWhere(
-        (ChatConversation c) => c.id == resolvedId || c.id == serverConvo.id,
-      );
-      updatedList.insert(
-        0,
-        serverConvo.copyWith(messages: completedMessages),
-      );
-    } else {
-      updatedList = _upsertConversation(
-        updatedList,
-        matchId: resolvedId,
-        messages: completedMessages,
-        updatedAt: replyTime,
-      );
-    }
-
-    final bool stillViewingThisThread = currentActiveId == resolvedId;
-    state = state.copyWith(
-      activeConversationId:
-          stillViewingThisThread ? finalId : state.activeConversationId,
-      activeMessages:
-          stillViewingThisThread ? completedMessages : state.activeMessages,
-      conversations: updatedList,
-      isSending: false,
-    );
-
-    return (reply: reply, execution: execResult);
   }
 
   Future<void> approveMessageAction(int messageId) async {
