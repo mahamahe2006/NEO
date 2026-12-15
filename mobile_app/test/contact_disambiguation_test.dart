@@ -294,6 +294,271 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+        'matches emoji contacts cleanly and strips emojis from TTS/display labels',
+        () async {
+      String? dialedData;
+      final NeoActionHandler handler = NeoActionHandler(
+        grantedPermissions(),
+        overrideAndroidPlatform: true,
+        contactsLoader: () async => <Contact>[
+          Contact(
+            id: 'e-1',
+            displayName: 'Ram 💼',
+            phones: <Phone>[Phone('+91 98888 77777')],
+          ),
+          Contact(
+            id: 'e-2',
+            displayName: '🌸',
+            phones: <Phone>[Phone('+91 97777 66666')],
+          ),
+        ],
+        intentLauncher: ({
+          required String action,
+          String? data,
+          String? type,
+          Map<String, dynamic>? arguments,
+        }) async {
+          dialedData = data;
+          return true;
+        },
+      );
+
+      final NeoActionResult ramCall = await handler.executeFromRaw(
+        '{"action": "call", "target": "Ram"}',
+      );
+      expect(ramCall.executed, isTrue);
+      expect(ramCall.needsDisambiguation, isFalse);
+      expect(dialedData, 'tel:+919888877777');
+      expect(ramCall.message, 'Calling Ram (+919888877777)...');
+
+      expect(NeoActionHandler.cleanDisplayName('Maha 🌸'), 'Maha');
+      expect(NeoActionHandler.cleanDisplayName('🌸'), '🌸');
+    });
+
+    test(
+        'deduplicates identical normalized phone numbers across accounts and within one contact',
+        () async {
+      final List<String?> dialedNumbers = <String?>[];
+      final NeoActionHandler sameNumberAcrossAccounts = NeoActionHandler(
+        grantedPermissions(),
+        overrideAndroidPlatform: true,
+        contactsLoader: () async => <Contact>[
+          Contact(
+            id: 's-1',
+            displayName: 'Maha 🌸',
+            phones: <Phone>[Phone('09876543210')],
+          ),
+          Contact(
+            id: 's-2',
+            displayName: 'Maha',
+            phones: <Phone>[Phone('+91 98765-43210')],
+            emails: <Email>[Email('maha@example.com')],
+          ),
+        ],
+        intentLauncher: ({
+          required String action,
+          String? data,
+          String? type,
+          Map<String, dynamic>? arguments,
+        }) async {
+          dialedNumbers.add(data);
+          return true;
+        },
+      );
+
+      final NeoContactLookupResult mergedLookup =
+          await sameNumberAcrossAccounts.searchContacts(
+        'Maha',
+        requireEmailOrPhone: true,
+      );
+      expect(mergedLookup.matches.length, 1);
+      expect(mergedLookup.matches.first.displayName, 'Maha');
+      expect(mergedLookup.matches.first.email, 'maha@example.com');
+      expect(mergedLookup.matches.first.phoneNumber, '+919876543210');
+
+      final NeoActionResult singleCall = await sameNumberAcrossAccounts.executeFromRaw(
+        '{"action": "call", "target": "Maha"}',
+      );
+      expect(singleCall.executed, isTrue);
+      expect(singleCall.needsDisambiguation, isFalse);
+      expect(dialedNumbers.last, 'tel:+919876543210');
+
+      // Single contact storing identical phone numbers in multiple formats.
+      final NeoActionHandler singleContactMultiFormat = NeoActionHandler(
+        grantedPermissions(),
+        overrideAndroidPlatform: true,
+        contactsLoader: () async => <Contact>[
+          Contact(
+            id: 's-3',
+            displayName: 'Amma ❤️',
+            phones: <Phone>[
+              Phone('9876543210'),
+              Phone('09876543210'),
+              Phone('+91 98765-43210'),
+            ],
+          ),
+        ],
+        intentLauncher: ({
+          required String action,
+          String? data,
+          String? type,
+          Map<String, dynamic>? arguments,
+        }) async {
+          dialedNumbers.add(data);
+          return true;
+        },
+      );
+
+      final NeoActionResult ammaCall =
+          await singleContactMultiFormat.executeFromRaw(
+        '{"action": "call", "target": "Amma"}',
+      );
+      expect(ammaCall.executed, isTrue);
+      expect(ammaCall.needsDisambiguation, isFalse);
+      expect(ammaCall.message, 'Calling Amma (+919876543210)...');
+    });
+
+    test(
+        'only disambiguates when 2+ distinct phone numbers or Meet emails exist',
+        () async {
+      final NeoActionHandler handler = NeoActionHandler(
+        grantedPermissions(),
+        overrideAndroidPlatform: true,
+        contactsLoader: () async => <Contact>[
+          Contact(
+            id: 'd-1',
+            displayName: 'Maha 🌸',
+            phones: <Phone>[Phone('09000011111')],
+          ),
+          Contact(
+            id: 'd-2',
+            displayName: 'Maha',
+            phones: <Phone>[Phone('+91 90000-11111')],
+          ),
+          Contact(
+            id: 'd-3',
+            displayName: 'Maha (Clg) 🎓',
+            phones: <Phone>[Phone('+91 90000-22222')],
+          ),
+          Contact(
+            id: 'g-1',
+            displayName: 'Priya',
+            emails: <Email>[Email('priya@example.com')],
+          ),
+          Contact(
+            id: 'g-2',
+            displayName: 'Priya ✨',
+            emails: <Email>[Email('PRIYA@EXAMPLE.COM')],
+          ),
+        ],
+        uriLauncher: (_) async => true,
+      );
+
+      final NeoActionResult callPrompt = await handler.executeFromRaw(
+        '{"action": "call", "target": "Maha"}',
+      );
+      expect(callPrompt.needsDisambiguation, isTrue);
+      expect(callPrompt.contactMatches.length, 2);
+      expect(
+        callPrompt.contactMatches.map((NeoContactCandidate c) => c.displayName),
+        <String>['Maha', 'Maha (Clg)'],
+      );
+      expect(
+        callPrompt.message,
+        "I found 2 contacts matching 'Maha': Maha, Maha (Clg). Which one would you like me to call?",
+      );
+
+      // Same email across synced Google contacts -> collapses to 1 Meet launch.
+      final NeoActionResult meetSingle = await handler.executeFromRaw(
+        '{"action": "gmeet", "recipient": "Priya"}',
+      );
+      expect(meetSingle.executed, isTrue);
+      expect(meetSingle.needsDisambiguation, isFalse);
+    });
+
+    test(
+        'handles Tamil names with emojis, malformed phones, single-contact multi-numbers, and partial/exact merge',
+        () async {
+      final List<String?> dialed = <String?>[];
+      final NeoActionHandler handler = NeoActionHandler(
+        grantedPermissions(),
+        overrideAndroidPlatform: true,
+        contactsLoader: () async => <Contact>[
+          Contact(
+            id: 't-1',
+            displayName: 'அம்மா ❤️',
+            phones: <Phone>[
+              Phone('--'), // ignored invalid short entry
+              Phone('+91 94444 12345'),
+            ],
+          ),
+          Contact(
+            id: 'm-1',
+            displayName: 'My Friend Maha 🌸',
+            phones: <Phone>[Phone('09000033333')],
+          ),
+          Contact(
+            id: 'm-2',
+            displayName: 'Maha',
+            phones: <Phone>[Phone('+91 90000-33333')],
+            emails: <Email>[Email('maha.clean@example.com')],
+          ),
+          Contact(
+            id: 'k-1',
+            displayName: 'Karthik 💼',
+            phones: <Phone>[
+              Phone('+91 91111 00001'),
+              Phone('+91 91111 00002'),
+            ],
+          ),
+        ],
+        intentLauncher: ({
+          required String action,
+          String? data,
+          String? type,
+          Map<String, dynamic>? arguments,
+        }) async {
+          dialed.add(data);
+          return true;
+        },
+      );
+
+      // Tamil combining marks (\p{M}) match cleanly and strip emojis for TTS.
+      final NeoActionResult tamilCall = await handler.executeFromRaw(
+        '{"action": "call", "target": "அம்மா"}',
+      );
+      expect(tamilCall.executed, isTrue);
+      expect(tamilCall.needsDisambiguation, isFalse);
+      expect(dialed.last, 'tel:+919444412345');
+      expect(tamilCall.message, 'Calling அம்மா (+919444412345)...');
+
+      // Partial ("My Friend Maha 🌸") + exact ("Maha") sharing 9000033333 collapse to 1.
+      final NeoActionResult mergedCall = await handler.executeFromRaw(
+        '{"action": "call", "target": "Maha"}',
+      );
+      expect(mergedCall.executed, isTrue);
+      expect(mergedCall.needsDisambiguation, isFalse);
+      expect(mergedCall.message, 'Calling Maha (+919000033333)...');
+
+      // Single contact storing 2 distinct phone numbers prompts disambiguation cleanly.
+      final NeoActionResult karthikPrompt = await handler.executeFromRaw(
+        '{"action": "call", "target": "Karthik"}',
+      );
+      expect(karthikPrompt.needsDisambiguation, isTrue);
+      expect(karthikPrompt.contactMatches.length, 2);
+      expect(
+        karthikPrompt.contactMatches
+            .map((NeoContactCandidate c) => c.phoneNumber)
+            .toList(),
+        <String>['+919111100001', '+919111100002'],
+      );
+      expect(
+        karthikPrompt.contactMatches.first.displayName,
+        'Karthik',
+      );
+    });
   });
 
   testWidgets(

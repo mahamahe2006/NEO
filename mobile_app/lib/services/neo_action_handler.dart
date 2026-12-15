@@ -766,13 +766,42 @@ class NeoActionHandler {
     return null;
   }
 
-  static String _stripNonWordStatic(String raw) => raw
-      .replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), ' ')
+  static final RegExp _emojiStripRegex = RegExp(
+    r'[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]',
+    unicode: true,
+  );
+
+  /// Produces a TTS- and UI-friendly contact label with emojis, variation
+  /// selectors, and ZWJ sequences removed while keeping useful text like `(Clg)`.
+  static String cleanDisplayName(String raw) {
+    final String stripped = raw
+        .replaceAll(_emojiStripRegex, ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return stripped.isNotEmpty ? stripped : raw.trim();
+  }
+
+  /// Normalizes a contact name for fuzzy comparison by removing emojis,
+  /// symbols, variation selectors, ZWJ sequences, and punctuation, collapsing
+  /// whitespace, and lowercasing.
+  static String _normalizeContactName(String raw) => raw
+      .replaceAll(_emojiStripRegex, ' ')
+      .replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}\s]', unicode: true), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim()
       .toLowerCase();
 
-  String _stripNonWord(String raw) => _stripNonWordStatic(raw);
+  static String _stripNonWordStatic(String raw) => _normalizeContactName(raw);
+
+  /// Normalizes a phone number to its trailing 10 digits (e.g. `+91 98765-43210`
+  /// and `09876543210` both normalize to `9876543210`) for deduplication.
+  static String _normalizePhone(String raw) {
+    final String digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.length > 10) {
+      return digits.substring(digits.length - 10);
+    }
+    return digits;
+  }
 
   Future<List<NeoContactCandidate>> _findAllContactsByName(
     String query, {
@@ -781,53 +810,80 @@ class NeoActionHandler {
     try {
       final List<Contact> contacts = await _contactsLoader();
       final String rawLower = query.trim().toLowerCase();
-      final String needle = _stripNonWord(query);
-      if (needle.isEmpty) {
+      final String needle = _normalizeContactName(query);
+      if (needle.isEmpty && rawLower.isEmpty) {
         return const <NeoContactCandidate>[];
       }
 
       final List<String> queryTokens =
           needle.split(' ').where((String s) => s.isNotEmpty).toList();
-      final List<NeoContactCandidate> exactAndPrefix = <NeoContactCandidate>[];
-      final List<NeoContactCandidate> partial = <NeoContactCandidate>[];
-      final Set<String> seenKeys = <String>{};
+      final Map<String, _DedupedCandidate> byKey =
+          <String, _DedupedCandidate>{};
 
       for (final Contact c in contacts) {
-        final NeoContactCandidate? candidate = _toContactCandidate(
-          c,
-          requireEmailOrPhone: requireEmailOrPhone,
-        );
-        if (candidate == null) {
-          continue;
+        final String rawDisplay = c.displayName.trim();
+        final String cleanedDisplay = cleanDisplayName(rawDisplay);
+        final bool hadEmoji =
+            rawDisplay.isNotEmpty && cleanedDisplay != rawDisplay;
+
+        final String normFull = _normalizeContactName(rawDisplay);
+        final String normFirst = _normalizeContactName(c.name.first);
+        final String normLast = _normalizeContactName(c.name.last);
+
+        final bool matches;
+        if (needle.isNotEmpty) {
+          matches = (rawLower.isNotEmpty &&
+                  rawDisplay.toLowerCase().contains(rawLower)) ||
+              normFull.contains(needle) ||
+              normFirst == needle ||
+              normLast == needle ||
+              (queryTokens.length > 1 &&
+                  queryTokens.every((String t) => normFull.contains(t)));
+        } else {
+          matches = rawDisplay.toLowerCase().contains(rawLower);
         }
-
-        final String rawName = c.displayName.trim().toLowerCase();
-        final String normFull = _stripNonWord(c.displayName);
-        final String normFirst = _stripNonWord(c.name.first);
-        final String normLast = _stripNonWord(c.name.last);
-
-        final bool matches = rawName.contains(rawLower) ||
-            normFull.contains(needle) ||
-            normFirst == needle ||
-            normLast == needle ||
-            (queryTokens.length > 1 &&
-                queryTokens.every((String t) => normFull.contains(t)));
         if (!matches) {
           continue;
         }
 
-        final String dedupeKey =
-            '${candidate.displayName.toLowerCase()}|${candidate.primaryDetail}';
-        if (!seenKeys.add(dedupeKey)) {
-          continue;
-        }
+        final bool isExactOrPrefix = needle.isNotEmpty
+            ? (normFull == needle ||
+                normFirst == needle ||
+                normFull.startsWith(needle))
+            : rawDisplay.toLowerCase().startsWith(rawLower);
 
-        if (normFull == needle ||
-            normFirst == needle ||
-            normFull.startsWith(needle)) {
-          exactAndPrefix.add(candidate);
+        final List<_ExtractedCandidate> extracted = _toContactCandidates(
+          c,
+          cleanedDisplayName: cleanedDisplay,
+          requireEmailOrPhone: requireEmailOrPhone,
+        );
+
+        for (final _ExtractedCandidate item in extracted) {
+          final _DedupedCandidate? existing = byKey[item.dedupeKey];
+          if (existing == null) {
+            byKey[item.dedupeKey] = _DedupedCandidate(
+              candidate: item.candidate,
+              hadEmoji: hadEmoji,
+              isExactOrPrefix: isExactOrPrefix,
+            );
+          } else {
+            byKey[item.dedupeKey] = _mergeCandidate(
+              existing,
+              incoming: item.candidate,
+              incomingHadEmoji: hadEmoji,
+              incomingExactOrPrefix: isExactOrPrefix,
+            );
+          }
+        }
+      }
+
+      final List<NeoContactCandidate> exactAndPrefix = <NeoContactCandidate>[];
+      final List<NeoContactCandidate> partial = <NeoContactCandidate>[];
+      for (final _DedupedCandidate entry in byKey.values) {
+        if (entry.isExactOrPrefix) {
+          exactAndPrefix.add(entry.candidate);
         } else {
-          partial.add(candidate);
+          partial.add(entry.candidate);
         }
       }
 
@@ -837,17 +893,86 @@ class NeoActionHandler {
     }
   }
 
-  NeoContactCandidate? _toContactCandidate(
+  _DedupedCandidate _mergeCandidate(
+    _DedupedCandidate existing, {
+    required NeoContactCandidate incoming,
+    required bool incomingHadEmoji,
+    required bool incomingExactOrPrefix,
+  }) {
+    final bool existingHasEmail =
+        existing.candidate.email != null && existing.candidate.email!.isNotEmpty;
+    final bool incomingHasEmail =
+        incoming.email != null && incoming.email!.isNotEmpty;
+
+    // Prefer the entry without stripped emojis; break ties in favor of an entry
+    // that has an email address.
+    final bool preferIncomingName = (existing.hadEmoji && !incomingHadEmoji) ||
+        (existing.hadEmoji == incomingHadEmoji &&
+            !existingHasEmail &&
+            incomingHasEmail);
+
+    final String chosenName = preferIncomingName
+        ? incoming.displayName
+        : existing.candidate.displayName;
+    final String chosenId =
+        preferIncomingName ? incoming.id : existing.candidate.id;
+    final bool chosenHadEmoji =
+        preferIncomingName ? incomingHadEmoji : existing.hadEmoji;
+
+    final String? chosenPhone = _preferBetterPhone(
+      existing.candidate.phoneNumber,
+      incoming.phoneNumber,
+    );
+    final String? chosenEmail = existingHasEmail
+        ? existing.candidate.email
+        : (incomingHasEmail ? incoming.email : null);
+
+    return _DedupedCandidate(
+      candidate: NeoContactCandidate(
+        id: chosenId,
+        displayName: chosenName,
+        phoneNumber: chosenPhone,
+        email: chosenEmail,
+      ),
+      hadEmoji: chosenHadEmoji,
+      isExactOrPrefix: existing.isExactOrPrefix || incomingExactOrPrefix,
+    );
+  }
+
+  String? _preferBetterPhone(String? first, String? second) {
+    if (first == null || first.isEmpty) {
+      return second;
+    }
+    if (second == null || second.isEmpty) {
+      return first;
+    }
+    if (!first.startsWith('+') && second.startsWith('+')) {
+      return second;
+    }
+    return first;
+  }
+
+  List<_ExtractedCandidate> _toContactCandidates(
     Contact contact, {
+    required String cleanedDisplayName,
     required bool requireEmailOrPhone,
   }) {
-    String? cleanPhone;
+    // Deduplicate multiple identical numbers within the same contact.
+    final Map<String, String> distinctPhonesByNorm = <String, String>{};
     for (final Phone phone in contact.phones) {
       final String clean = _extractDialableNumber(phone.number);
-      if (clean.isNotEmpty) {
-        cleanPhone = clean;
-        break;
+      if (clean.isEmpty) {
+        continue;
       }
+      final String normPhone = _normalizePhone(clean);
+      if (normPhone.isEmpty) {
+        continue;
+      }
+      distinctPhonesByNorm[normPhone] = _preferBetterPhone(
+            distinctPhonesByNorm[normPhone],
+            clean,
+          ) ??
+          clean;
     }
 
     String? cleanEmail;
@@ -859,23 +984,57 @@ class NeoActionHandler {
       }
     }
 
-    if (!requireEmailOrPhone && cleanPhone == null) {
-      return null;
+    if (!requireEmailOrPhone && distinctPhonesByNorm.isEmpty) {
+      return const <_ExtractedCandidate>[];
     }
-    if (requireEmailOrPhone && cleanPhone == null && cleanEmail == null) {
-      return null;
+    if (requireEmailOrPhone &&
+        distinctPhonesByNorm.isEmpty &&
+        cleanEmail == null) {
+      return const <_ExtractedCandidate>[];
     }
 
-    final String name = contact.displayName.trim().isNotEmpty
-        ? contact.displayName.trim()
-        : (cleanPhone ?? cleanEmail ?? 'Unknown');
+    final String? firstPhoneValue =
+        distinctPhonesByNorm.isEmpty ? null : distinctPhonesByNorm.values.first;
+    final String resolvedName = cleanedDisplayName.isNotEmpty
+        ? cleanedDisplayName
+        : (firstPhoneValue ?? cleanEmail ?? 'Unknown');
 
-    return NeoContactCandidate(
-      id: contact.id,
-      displayName: name,
-      phoneNumber: cleanPhone,
-      email: cleanEmail,
-    );
+    // For Meetings / Google Meet (`requireEmailOrPhone == true`), keep one entry
+    // per contact, keyed by normalized phone when available or email otherwise.
+    if (requireEmailOrPhone) {
+      final MapEntry<String, String>? firstPhone =
+          distinctPhonesByNorm.isEmpty
+              ? null
+              : distinctPhonesByNorm.entries.first;
+      final String key = firstPhone != null
+          ? 'phone:${firstPhone.key}'
+          : 'email:${cleanEmail!.toLowerCase()}';
+      return <_ExtractedCandidate>[
+        _ExtractedCandidate(
+          dedupeKey: key,
+          candidate: NeoContactCandidate(
+            id: contact.id,
+            displayName: resolvedName,
+            phoneNumber: firstPhone?.value,
+            email: cleanEmail,
+          ),
+        ),
+      ];
+    }
+
+    // For Calls, emit one candidate per distinct normalized phone number so two
+    // identical formatted numbers inside one contact collapse to 1 call target.
+    return distinctPhonesByNorm.entries.map((MapEntry<String, String> entry) {
+      return _ExtractedCandidate(
+        dedupeKey: 'phone:${entry.key}',
+        candidate: NeoContactCandidate(
+          id: contact.id,
+          displayName: resolvedName,
+          phoneNumber: entry.value,
+          email: cleanEmail,
+        ),
+      );
+    }).toList(growable: false);
   }
 
   Future<NeoActionResult> _executeAlarm(Map<String, dynamic> params) async {
@@ -1368,6 +1527,28 @@ class NeoActionHandler {
     }
     return null;
   }
+}
+
+class _ExtractedCandidate {
+  const _ExtractedCandidate({
+    required this.dedupeKey,
+    required this.candidate,
+  });
+
+  final String dedupeKey;
+  final NeoContactCandidate candidate;
+}
+
+class _DedupedCandidate {
+  const _DedupedCandidate({
+    required this.candidate,
+    required this.hadEmoji,
+    required this.isExactOrPrefix,
+  });
+
+  final NeoContactCandidate candidate;
+  final bool hadEmoji;
+  final bool isExactOrPrefix;
 }
 
 final neoActionHandlerProvider = Provider<NeoActionHandler>(
