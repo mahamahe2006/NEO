@@ -95,7 +95,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         outcome.execution!.needsDisambiguation) {
       await ref.read(voiceServiceProvider).playReplyAudio(
             outcome.execution!.message,
-            languageCode: outcome.reply.detectedLang ?? 'en-IN',
+            languageCode:
+                outcome.reply.detectedLang ??
+                ref.read(voiceLocaleProvider).apiLanguageCode,
           );
       if (!mounted) {
         return;
@@ -349,7 +351,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final bool started = await ref
         .read(voiceServiceProvider)
         .startListening(
-          locale: NeoVoiceLocale.english,
+          locale: ref.read(voiceLocaleProvider),
           onTranscript: (String words, bool isFinal) {
             if (!mounted) {
               return;

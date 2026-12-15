@@ -1,6 +1,9 @@
 package com.example.neo_ai
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -263,6 +266,13 @@ class NeoAccessibilityService : AccessibilityService() {
                         if (!ok || captured.isEmpty()) {
                             onComplete(false, "Created Google Meet screen, but could not capture the Meet link.")
                             return@attemptWithRetries
+                        }
+                        try {
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(
+                                ClipData.newPlainText("Google Meet Link", "Join my Google Meet: $captured")
+                            )
+                        } catch (_: Exception) {
                         }
                         mainHandler.postDelayed({
                             runStepAt(steps, index + 1, completedCount + 1, captured, onComplete)

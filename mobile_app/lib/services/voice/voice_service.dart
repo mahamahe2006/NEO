@@ -12,18 +12,37 @@ import '../automation/phone_automation_service.dart';
 
 /// Supported Siri/Alexa speech input locales.
 enum NeoVoiceLocale {
-  auto('Auto', '', ''),
-  english('English', 'en_IN', 'en-IN'),
-  tamil('தமிழ்', 'ta_IN', 'ta-IN');
+  auto('Auto', '', '', 'en-IN'),
+  english('English', 'en_IN', 'en-IN', 'en-IN'),
+  tamil('தமிழ்', 'ta_IN', 'ta-IN', 'ta-IN'),
+  hindi('हिन्दी', 'hi_IN', 'hi-IN', 'hi-IN'),
+  telugu('తెలుగు', 'te_IN', 'te-IN', 'te-IN'),
+  malayalam('മലയാളം', 'ml_IN', 'ml-IN', 'ml-IN');
 
-  const NeoVoiceLocale(this.label, this.androidLocaleId, this.webLocaleId);
+  const NeoVoiceLocale(
+    this.label,
+    this.androidLocaleId,
+    this.webLocaleId,
+    this.apiLanguageCode,
+  );
+
   final String label;
   final String androidLocaleId;
   final String webLocaleId;
+  final String apiLanguageCode;
 
   String? get platformLocaleId {
     final String raw = kIsWeb ? webLocaleId : androidLocaleId;
     return raw.isEmpty ? null : raw;
+  }
+
+  static NeoVoiceLocale fromLanguageCode(String? code) {
+    final String clean = (code ?? '').trim().toLowerCase();
+    if (clean.startsWith('ta')) return NeoVoiceLocale.tamil;
+    if (clean.startsWith('hi')) return NeoVoiceLocale.hindi;
+    if (clean.startsWith('te')) return NeoVoiceLocale.telugu;
+    if (clean.startsWith('ml')) return NeoVoiceLocale.malayalam;
+    return NeoVoiceLocale.auto;
   }
 }
 
@@ -48,6 +67,12 @@ class VoiceService {
   String _lastTranscript = '';
   void Function(String status)? _activeOnStatus;
   void Function(String error)? _activeOnError;
+  List<LocaleName> _deviceLocales = const <LocaleName>[];
+  bool _shortConfirmationMode = false;
+
+  void setShortConfirmationMode(bool enabled) {
+    _shortConfirmationMode = enabled;
+  }
 
   bool get isListening => _speech.isListening;
   bool get isStartingSpeech => _isStartingSpeech;
@@ -83,6 +108,10 @@ class VoiceService {
     if (_isStartingSpeech) {
       return false;
     }
+    if (_isSpeaking) {
+      await stopSpeaking();
+      await Future<void>.delayed(const Duration(milliseconds: 160));
+    }
     _isStartingSpeech = true;
     final int sessionId = ++_speechSessionId;
     _activeOnStatus = onStatus;
@@ -100,6 +129,13 @@ class VoiceService {
           onError: (SpeechRecognitionError err) =>
               _activeOnError?.call(err.errorMsg),
         );
+        if (_speechReady) {
+          try {
+            _deviceLocales = await _speech.locales();
+          } catch (_) {
+            _deviceLocales = const <LocaleName>[];
+          }
+        }
       }
 
       if (sessionId != _speechSessionId) {
@@ -117,7 +153,7 @@ class VoiceService {
 
       if (_speech.isListening) {
         await _speech.cancel();
-        await Future<void>.delayed(const Duration(milliseconds: 120));
+        await Future<void>.delayed(const Duration(milliseconds: 140));
       }
 
       if (sessionId != _speechSessionId) {
@@ -126,21 +162,33 @@ class VoiceService {
 
       _lastTranscript = '';
       _webSilenceTimer?.cancel();
+      final String? resolvedLocaleId = _resolveSupportedLocaleId(locale);
+
+      final bool shortConfirmation = _shortConfirmationMode;
+      _shortConfirmationMode = false;
 
       await _speech.listen(
         onResult: (SpeechRecognitionResult result) {
           if (sessionId != _speechSessionId) {
             return;
           }
-          _lastTranscript = result.recognizedWords;
+          final String incoming = result.recognizedWords.trim();
+          final String effective = incoming.isNotEmpty
+              ? result.recognizedWords
+              : (result.finalResult ? _lastTranscript : '');
+          if (incoming.isNotEmpty) {
+            _lastTranscript = result.recognizedWords;
+          }
           _webSilenceTimer?.cancel();
-          onTranscript(result.recognizedWords, result.finalResult);
+          if (effective.trim().isNotEmpty || !result.finalResult) {
+            onTranscript(effective, result.finalResult);
+          }
 
           // Chrome Web SpeechRecognition reports partial results even after a phrase ends;
           // emit a final transcript automatically after 1.7s of silence.
           if (kIsWeb &&
               !result.finalResult &&
-              result.recognizedWords.trim().isNotEmpty) {
+              _lastTranscript.trim().isNotEmpty) {
             _webSilenceTimer = Timer(const Duration(milliseconds: 1700), () {
               if (sessionId != _speechSessionId) {
                 return;
@@ -154,12 +202,14 @@ class VoiceService {
           }
         },
         listenOptions: SpeechListenOptions(
-          listenMode: ListenMode.confirmation,
+          listenMode: shortConfirmation
+              ? ListenMode.confirmation
+              : ListenMode.dictation,
           partialResults: true,
-          cancelOnError: true,
-          pauseFor: const Duration(seconds: 6),
+          cancelOnError: false,
+          pauseFor: Duration(seconds: shortConfirmation ? 3 : 6),
           listenFor: const Duration(seconds: 60),
-          localeId: locale.platformLocaleId,
+          localeId: resolvedLocaleId,
         ),
       );
       return true;
@@ -174,6 +224,30 @@ class VoiceService {
     } finally {
       _isStartingSpeech = false;
     }
+  }
+
+  String? _resolveSupportedLocaleId(NeoVoiceLocale locale) {
+    final String? desired = locale.platformLocaleId;
+    if (desired == null || _deviceLocales.isEmpty) {
+      return desired;
+    }
+
+    String norm(String id) => id.replaceAll('-', '_').toLowerCase();
+    final String desiredNorm = norm(desired);
+    for (final LocaleName entry in _deviceLocales) {
+      if (norm(entry.localeId) == desiredNorm) {
+        return entry.localeId;
+      }
+    }
+
+    final String langPrefix = desiredNorm.split('_').first;
+    for (final LocaleName entry in _deviceLocales) {
+      final String candidate = norm(entry.localeId);
+      if (candidate == langPrefix || candidate.startsWith('${langPrefix}_')) {
+        return entry.localeId;
+      }
+    }
+    return null;
   }
 
   Future<void> stopListening() async {
@@ -333,6 +407,20 @@ class VoiceService {
     unawaited(stopSpeaking());
   }
 }
+
+class VoiceLocaleNotifier extends Notifier<NeoVoiceLocale> {
+  @override
+  NeoVoiceLocale build() => NeoVoiceLocale.auto;
+
+  void setLocale(NeoVoiceLocale locale) {
+    state = locale;
+  }
+}
+
+final voiceLocaleProvider =
+    NotifierProvider<VoiceLocaleNotifier, NeoVoiceLocale>(
+      VoiceLocaleNotifier.new,
+    );
 
 final voiceServiceProvider = Provider<VoiceService>((Ref ref) {
   final VoiceService service =

@@ -44,7 +44,8 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   late final AnimationController _autoSendController;
 
   VoiceOrbState _voiceState = VoiceOrbState.idle;
-  final NeoVoiceLocale _selectedLocale = NeoVoiceLocale.english;
+  NeoVoiceLocale get _selectedLocale => ref.read(voiceLocaleProvider);
+  String _activeResponseLang = 'en-IN';
   final bool _handsFreeLoop = true;
   bool _userStoppedSession = false;
 
@@ -454,6 +455,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         }
       });
 
+      voice.setShortConfirmationMode(keepPendingApproval);
       final bool started = await voice.startListening(
         locale: _selectedLocale,
         onTranscript: (String words, bool isFinal) {
@@ -551,12 +553,28 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   bool _isApprovalPhrase(String text) {
     final String lower = text
         .toLowerCase()
-        .replaceAll(RegExp(r'[^\w\s]'), ' ')
+        .replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     return RegExp(
-      r'\b(approve|approved|confirm|proceed|yes|ok|okay|pannu|pogu|seri|sari|aama|haan)\b',
+      r'(?:^|\s)(approve|approved|confirm|proceed|yes|ok|okay|pannu|pogu|seri|sari|aama|haan|han|avunu|athe)(?=\s|$)',
     ).hasMatch(lower) ||
+        lower.contains('ஆம்') ||
+        lower.contains('ஆமா') ||
+        lower.contains('சரி') ||
+        lower.contains('பண்ணு') ||
+        lower.contains('ஓகே') ||
+        lower.contains('हाँ') ||
+        lower.contains('हां') ||
+        lower.contains('ठीक है') ||
+        lower.contains('अप्रूव') ||
+        lower.contains('అవును') ||
+        lower.contains('సరే') ||
+        lower.contains('చేయి') ||
+        lower.contains('ഓക്കേ') ||
+        lower.contains('അതെ') ||
+        lower.contains('ശരി') ||
+        lower.contains('ചെയ്യൂ') ||
         lower == 'run' ||
         lower == 'run it' ||
         lower == 'do it' ||
@@ -569,12 +587,25 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   bool _isRejectionPhrase(String text) {
     final String lower = text
         .toLowerCase()
-        .replaceAll(RegExp(r'[^\w\s]'), ' ')
+        .replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     return RegExp(
-      r'\b(cancel|reject|rejected|abort|venda|vendam|venam|illa|pogakudathu|niruthu)\b',
+      r'(?:^|\s)(cancel|reject|rejected|abort|venda|vendam|venam|illa|pogakudathu|niruthu|nahi|nahin|vaddu|voddu|vendaam)(?=\s|$)',
     ).hasMatch(lower) ||
+        lower.contains('வேண்டாம்') ||
+        lower.contains('இல்லை') ||
+        lower.contains('நிறுத்து') ||
+        lower.contains('ரத்து') ||
+        lower.contains('नहीं') ||
+        lower.contains('रद्द') ||
+        lower.contains('कैंसल') ||
+        lower.contains('వద్దు') ||
+        lower.contains('రద్దు') ||
+        lower.contains('క్యాన్సిల్') ||
+        lower.contains('വേണ്ട') ||
+        lower.contains('ഇല്ല') ||
+        lower.contains('ക്യാൻസൽ') ||
         lower == 'no' ||
         lower == 'nope' ||
         lower == 'stop' ||
@@ -685,14 +716,19 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         ? _history.sublist(_history.length - 10)
         : List<Map<String, String>>.from(_history);
 
+    final String requestLang = ChatApiService.resolveRequestLanguage(
+      prompt,
+      preferred: _activeResponseLang == 'en-IN'
+          ? _selectedLocale.apiLanguageCode
+          : _activeResponseLang,
+    );
+
     final ChatApiResponse response = await ref
         .read(chatApiServiceProvider)
         .sendAgentTurn(
           prompt,
           history: recentHistory,
-          language: _selectedLocale == NeoVoiceLocale.tamil
-              ? 'ta-IN'
-              : 'en-IN',
+          language: requestLang,
           source: 'voice',
         );
 
@@ -711,6 +747,28 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       return;
     }
 
+    final String? explicitUserLang = ChatApiService.detectLanguageFromText(
+      prompt,
+    );
+    final String? responseScriptLang = ChatApiService.detectLanguageFromText(
+      response.message,
+    );
+    final String? backendLang =
+        (response.detectedLang != null &&
+            response.detectedLang!.trim().isNotEmpty)
+        ? ChatApiService.normalizeLanguageCode(response.detectedLang)
+        : null;
+    _activeResponseLang =
+        explicitUserLang ??
+        responseScriptLang ??
+        (backendLang != null && backendLang != 'en-IN'
+            ? backendLang
+            : null) ??
+        requestLang;
+    ref
+        .read(voiceLocaleProvider.notifier)
+        .setLocale(NeoVoiceLocale.fromLanguageCode(_activeResponseLang));
+
     _history.add(<String, String>{'role': 'user', 'content': prompt});
     _history.add(<String, String>{'role': 'assistant', 'content': response.message});
 
@@ -719,7 +777,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     final int cycleId = ++_speakingCycleId;
 
     setState(() {
-      _replyText = response.message;
+      _replyText = ChatApiService.cleanDisplayReply(response.message);
       _activeAction = action;
       _voiceState = VoiceOrbState.speaking;
       _statusOverride = 'Speaking... (tap Stop or Interrupt)';
@@ -761,7 +819,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         ref.read(voiceServiceProvider).playReplyAudio(
               speakText,
               audioBase64: response.audioBase64,
-              languageCode: response.detectedLang ?? 'en-IN',
+              languageCode: _activeResponseLang,
             ),
       );
       if (targetRoute == 'open_history') {
@@ -784,7 +842,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     await ref.read(voiceServiceProvider).playReplyAudio(
           speakText,
           audioBase64: response.audioBase64,
-          languageCode: response.detectedLang ?? 'en-IN',
+          languageCode: _activeResponseLang,
         );
 
     if (!mounted || cycleId != _speakingCycleId) {
@@ -878,7 +936,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       });
       await ref.read(voiceServiceProvider).playReplyAudio(
             result.message,
-            languageCode: 'en-IN',
+            languageCode: _activeResponseLang,
           );
       if (mounted && !_userStoppedSession) {
         _autoRelistenTimer = Timer(const Duration(milliseconds: 650), () {
@@ -927,7 +985,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
             result.executed
                 ? 'Approved. ${result.message}'
                 : result.message,
-            languageCode: 'en-IN',
+            languageCode: _activeResponseLang,
           );
     }
   }

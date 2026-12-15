@@ -557,8 +557,10 @@ class AutomationService {
   Future<AutomationExecutionResult> _executeGoogleMeetAndShareWhatsApp(
     AgentActionModel action,
   ) async {
-    final String recipient =
+    final String rawRecipient =
         (action.payload['recipient'] ?? '').toString().trim();
+    final String recipient =
+        rawRecipient.toLowerCase() == 'whatsapp' ? '' : rawRecipient;
     final String prefix =
         (action.payload['message_prefix'] ?? 'Join my Google Meet: ')
             .toString();
@@ -622,21 +624,23 @@ class AutomationService {
         'action': 'OPEN_APP',
         'package_name': 'com.whatsapp',
       },
-      <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Search'},
-      <String, dynamic>{
-        'action': 'INPUT_TEXT',
-        'label': 'Search',
-        'value': recipient,
-      },
-      <String, dynamic>{'action': 'WAIT_MS', 'ms': 900},
-      <String, dynamic>{'action': 'CLICK_TEXT', 'target': recipient},
-      <String, dynamic>{'action': 'WAIT_MS', 'ms': 600},
-      <String, dynamic>{
-        'action': 'INPUT_TEXT',
-        'label': 'Message',
-        'value': '$prefix{captured}',
-      },
-      <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Send'},
+      if (recipient.isNotEmpty) ...<Map<String, dynamic>>[
+        <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Search'},
+        <String, dynamic>{
+          'action': 'INPUT_TEXT',
+          'label': 'Search',
+          'value': recipient,
+        },
+        <String, dynamic>{'action': 'WAIT_MS', 'ms': 900},
+        <String, dynamic>{'action': 'CLICK_TEXT', 'target': recipient},
+        <String, dynamic>{'action': 'WAIT_MS', 'ms': 600},
+        <String, dynamic>{
+          'action': 'INPUT_TEXT',
+          'label': 'Message',
+          'value': '$prefix{captured}',
+        },
+        <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Send'},
+      ],
     ];
 
     final PhoneAutomationResult outcome =
@@ -657,7 +661,9 @@ class AutomationService {
       executed: outcome.success,
       requiresAccessibilitySetup: outcome.needsAccessibility,
       message: outcome.success
-          ? 'Created Google Meet link and sent it to "$recipient" on WhatsApp.'
+          ? (recipient.isNotEmpty
+              ? 'Created Google Meet link and sent it to "$recipient" on WhatsApp.'
+              : 'Created & copied Google Meet link! Pick a WhatsApp group and paste to send.')
           : outcome.message,
     );
   }

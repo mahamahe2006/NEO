@@ -156,10 +156,15 @@ class ChatApiService {
   final DioClient _dioClient;
   CancelToken? _activeCancelToken;
   String? _preferredModel;
+  String _preferredLanguage = 'en-IN';
 
   void setPreferredModel(String? modelId) {
     final String? clean = modelId?.trim();
     _preferredModel = (clean == null || clean.isEmpty) ? null : clean;
+  }
+
+  void setPreferredLanguage(String? languageCode) {
+    _preferredLanguage = normalizeLanguageCode(languageCode);
   }
 
   void cancelActiveTurn() {
@@ -168,30 +173,21 @@ class ChatApiService {
     }
   }
 
-  static String resolveRequestLanguage(
-    String text, {
-    String preferred = 'en-IN',
-  }) {
-    final String cleanPref = preferred.trim().toLowerCase();
-    if (cleanPref == 'ta-in' ||
-        cleanPref == 'ml-in' ||
-        cleanPref == 'te-in' ||
-        cleanPref == 'hi-in' ||
-        cleanPref == 'tanglish') {
-      return preferred;
+  /// Detects an explicit language switch, native script, or clear Romanized phrase
+  /// from [text]. Returns null when [text] contains no strong language cue.
+  static String? detectLanguageFromText(String text) {
+    final String trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      return null;
     }
 
-    if (RegExp(r'[\u0B80-\u0BFF]').hasMatch(text)) return 'ta-IN';
-    if (RegExp(r'[\u0D00-\u0D7F]').hasMatch(text)) return 'ml-IN';
-    if (RegExp(r'[\u0C00-\u0C7F]').hasMatch(text)) return 'te-IN';
-    if (RegExp(r'[\u0900-\u097F]').hasMatch(text)) return 'hi-IN';
-
-    final RegExpMatch? explicit = RegExp(
-      r'\b(?:translate\s+(?:to|into)|reply\s+in|speak\s+in|answer\s+in|in)\s+(tamil|tanglish|malayalam|telugu|hindi)\b',
+    final RegExpMatch? explicitAscii = RegExp(
+      r'\b(?:translate\s+(?:to|into)|switch\s+(?:to|into)|reply\s+in|speak\s+in|talk\s+in|answer\s+in|chat\s+in|respond\s+in|in)\s+(english|tamil|tanglish|malayalam|telugu|hindi)\b',
       caseSensitive: false,
-    ).firstMatch(text);
-    if (explicit != null) {
-      return switch (explicit.group(1)!.toLowerCase()) {
+    ).firstMatch(trimmed);
+    if (explicitAscii != null) {
+      return switch (explicitAscii.group(1)!.toLowerCase()) {
+        'english' => 'en-IN',
         'tamil' => 'ta-IN',
         'malayalam' => 'ml-IN',
         'telugu' => 'te-IN',
@@ -201,7 +197,78 @@ class ChatApiService {
       };
     }
 
-    return 'en-IN';
+    if (RegExp(
+      r'(?:ஆங்கிலம்|இங்கிலீஷ்|इंग्लिश|अंग्रेजी|ఇంగ్లీష్|ഇംഗ്ലീഷ്)',
+    ).hasMatch(trimmed)) {
+      return 'en-IN';
+    }
+    if (RegExp(r'(?:தமிழ்|தமிழில்|तमिल|తమిళం|തമിഴ്)').hasMatch(trimmed)) {
+      return 'ta-IN';
+    }
+    if (RegExp(r'(?:हिन्दी|हिंदी|ஹிந்தி|இந்தி|హిందీ|ഹിന്ദി)').hasMatch(trimmed)) {
+      return 'hi-IN';
+    }
+    if (RegExp(r'(?:తెలుగు|தெலுங்கு|तेलुगु|തെലുങ്ക്)').hasMatch(trimmed)) {
+      return 'te-IN';
+    }
+    if (RegExp(r'(?:മലയാളം|மலையாளம்|मलयालम|మలయాళం)').hasMatch(trimmed)) {
+      return 'ml-IN';
+    }
+
+    if (RegExp(r'[\u0B80-\u0BFF]').hasMatch(trimmed)) return 'ta-IN';
+    if (RegExp(r'[\u0D00-\u0D7F]').hasMatch(trimmed)) return 'ml-IN';
+    if (RegExp(r'[\u0C00-\u0C7F]').hasMatch(trimmed)) return 'te-IN';
+    if (RegExp(r'[\u0900-\u097F]').hasMatch(trimmed)) return 'hi-IN';
+
+    if (RegExp(
+      r'\b(?:tamil\s+la(?:\s+(?:pesu|sollu))?|epdi\s+iruk[a-z]*|eppadi\s+iruk[a-z]*|enna\s+pan[dr][a-z]*|sollunga|nallark[a-z]*)\b',
+      caseSensitive: false,
+    ).hasMatch(trimmed)) {
+      return 'ta-IN';
+    }
+    if (RegExp(
+      r'\b(?:hindi\s+(?:me|mein)(?:\s+(?:bolo|batao))?|kaise\s+ho|kya\s+haal(?:\s+hai)?|bataiye)\b',
+      caseSensitive: false,
+    ).hasMatch(trimmed)) {
+      return 'hi-IN';
+    }
+    if (RegExp(
+      r'\b(?:telugu\s+lo(?:\s+(?:cheppu|matladu))?|ela\s+unnaru|bagunnara)\b',
+      caseSensitive: false,
+    ).hasMatch(trimmed)) {
+      return 'te-IN';
+    }
+    if (RegExp(
+      r'\b(?:malayalamil(?:\s+parayu)?|engane\s+und|sukhamano)\b',
+      caseSensitive: false,
+    ).hasMatch(trimmed)) {
+      return 'ml-IN';
+    }
+
+    return null;
+  }
+
+  static String normalizeLanguageCode(String? code) {
+    return switch ((code ?? '').trim().toLowerCase()) {
+      'ta-in' || 'ta' => 'ta-IN',
+      'ml-in' || 'ml' => 'ml-IN',
+      'te-in' || 'te' => 'te-IN',
+      'hi-in' || 'hi' => 'hi-IN',
+      'tanglish' => 'tanglish',
+      _ => 'en-IN',
+    };
+  }
+
+  static String resolveRequestLanguage(
+    String text, {
+    String preferred = 'en-IN',
+  }) {
+    final String? detected = detectLanguageFromText(text);
+    if (detected != null) {
+      return detected;
+    }
+
+    return normalizeLanguageCode(preferred);
   }
 
   static String cleanDisplayReply(String raw) {
@@ -231,7 +298,15 @@ class ChatApiService {
       '',
     );
     text = text.replaceAll(
+      RegExp(r'<think>[\s\S]*$', caseSensitive: false),
+      '',
+    );
+    text = text.replaceAll(
       RegExp(r'\[\[ACTION:\s*\{.*?\}\s*\]\]', caseSensitive: false, dotAll: true),
+      '',
+    );
+    text = text.replaceAll(
+      RegExp(r'\[\[ACTION:[\s\S]*$', caseSensitive: false),
       '',
     );
     text = text.replaceFirst(
@@ -257,7 +332,7 @@ class ChatApiService {
     final Map<String, dynamic> payload = <String, dynamic>{
       'message': text,
       'history': history,
-      'language': resolveRequestLanguage(text),
+      'language': resolveRequestLanguage(text, preferred: _preferredLanguage),
     };
     if (conversationId != null && conversationId > 0) {
       payload['conversation_id'] = conversationId;

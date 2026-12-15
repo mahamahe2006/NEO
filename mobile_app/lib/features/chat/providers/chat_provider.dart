@@ -4,6 +4,7 @@ import '../../../services/api/chat_api_service.dart';
 import '../../../services/authentication/auth_service.dart';
 import '../../../services/automation/automation_service.dart';
 import '../../../services/neo_action_handler.dart';
+import '../../../services/voice/voice_service.dart';
 import '../models/chat_models.dart';
 
 /// Immutable UI state for NEO AI Chat & Sidebar History.
@@ -176,6 +177,7 @@ class ChatNotifier extends Notifier<ChatState> {
 
   /// Clears active view to an empty NEO AI welcome state without deleting history.
   void startNewChat() {
+    ref.read(voiceLocaleProvider.notifier).setLocale(NeoVoiceLocale.auto);
     state = state.copyWith(
       activeConversationId: null,
       activeMessages: const <ChatMessage>[],
@@ -349,11 +351,52 @@ class ChatNotifier extends Notifier<ChatState> {
     AutomationExecutionResult? execResult;
 
     try {
+      String preferredThreadLang = 'en-IN';
+      for (int i = nextMessages.length - 2; i >= 0; i--) {
+        final ChatMessage prev = nextMessages[i];
+        if (prev.isNotice) continue;
+        final String? detectedFromContent =
+            ChatApiService.detectLanguageFromText(prev.content);
+        if (detectedFromContent != null) {
+          preferredThreadLang = detectedFromContent;
+          break;
+        }
+        if (prev.detectedLang != null && prev.detectedLang!.trim().isNotEmpty) {
+          preferredThreadLang =
+              ChatApiService.normalizeLanguageCode(prev.detectedLang);
+          break;
+        }
+      }
+      final String requestLang = ChatApiService.resolveRequestLanguage(
+        apiPrompt,
+        preferred: preferredThreadLang,
+      );
+      ref.read(chatApiServiceProvider).setPreferredLanguage(requestLang);
+
       reply = await ref.read(chatApiServiceProvider).sendMessage(
             apiPrompt,
             conversationId: resolvedId > 0 ? resolvedId : null,
             history: history,
           );
+
+      final String? explicitUserLang =
+          ChatApiService.detectLanguageFromText(apiPrompt);
+      final String? replyScriptLang =
+          ChatApiService.detectLanguageFromText(reply.message);
+      final String? backendLang =
+          (reply.detectedLang != null && reply.detectedLang!.trim().isNotEmpty)
+          ? ChatApiService.normalizeLanguageCode(reply.detectedLang)
+          : null;
+      final String resolvedReplyLang =
+          explicitUserLang ??
+          replyScriptLang ??
+          (backendLang != null && backendLang != 'en-IN'
+              ? backendLang
+              : null) ??
+          requestLang;
+      ref
+          .read(voiceLocaleProvider.notifier)
+          .setLocale(NeoVoiceLocale.fromLanguageCode(resolvedReplyLang));
 
       final AgentActionModel? action = reply.action;
       if (action != null && !action.requiresApproval) {

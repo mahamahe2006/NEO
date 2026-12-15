@@ -185,7 +185,11 @@ final class AgentAutomationService
         return [
             'reply' => $cleanSpoken,
             'spoken_reply' => $cleanSpoken,
-            'detected_lang' => $effectiveLang === 'en-IN' ? 'en-IN' : $aiResult['detected_lang'],
+            'detected_lang' => $effectiveLang === 'en-IN'
+                ? 'en-IN'
+                : ($aiResult['detected_lang'] !== '' && $aiResult['detected_lang'] !== 'en-IN'
+                    ? $aiResult['detected_lang']
+                    : $effectiveLang),
             'action' => $action,
             'requires_approval' => $action !== null
                 ? !empty($action['requires_approval'])
@@ -255,10 +259,16 @@ final class AgentAutomationService
             }
         }
 
-        // 2. Follow-up to send a previously created Google Meet to WhatsApp (e.g. now: "send it to Mahaa")
-        if (preg_match('/\b(google\s+meet|gmeet|meet)\b/i', $prevLower) === 1 &&
-            preg_match('/\b(?:send|sent|share|whatsapp)\b.*?\bto\s+(.+)$/i', $this->stripEmojis($followUp), $m) === 1) {
-            return $this->detectActionSingle("create google meet and send to {$m[1]} on whatsapp");
+        // 2. Follow-up to send a previously created Google Meet to WhatsApp (e.g. now: "send it to Mahaa" or "CSE group")
+        if (preg_match('/\b(google\s+meet|gmeet|meet)\b/i', $prevLower) === 1) {
+            $cleanFollow = $this->stripEmojis($followUp);
+            if (preg_match('/\b(?:send|sent|share|whatsapp)\b.*?\b(?:to|with)\s+(.+)$/i', $cleanFollow, $m) === 1) {
+                return $this->detectActionSingle("create google meet and send to {$m[1]} on whatsapp");
+            }
+            if (str_word_count($cleanFollow) <= 4 &&
+                preg_match('/\b(approve|cancel|no|yes|stop)\b/i', $cleanFollow) !== 1) {
+                return $this->detectActionSingle("create google meet and send to {$cleanFollow} on whatsapp");
+            }
         }
 
         // 3. Follow-up message or recipient for a previous WhatsApp chat turn
@@ -427,17 +437,19 @@ final class AgentAutomationService
         if ($this->matchesAny($noEmojiMessage, [
             '/\b(?:google\s+meet|gmeet|meet\s+link)\b.*\b(?:whatsapp|send|sent|share)\b.*?\b(?:to|with)\s+(.+)$/i',
             '/\b(?:whatsapp|send|sent|share)\b.*\b(?:google\s+meet|gmeet|meet\s+link)\b.*?\b(?:to|with)\s+(.+)$/i',
+            '/\b(?:google\s+meet|gmeet|meet\s+link)\b.*\b(?:share|send|sent)\b.*\bwhatsapp(?:\s+group)?(?:\s+(.+))?$/i',
+            '/\b(?:share|send|sent)\b.*\bwhatsapp(?:\s+group)?.*\b(?:google\s+meet|gmeet|meet\s+link)\b(?:\s+(?:to|with)\s+(.+))?$/i',
         ], $m)) {
-            $rawRecipient = trim($m[1]);
+            $rawRecipient = trim($m[1] ?? '');
             $recipient = preg_replace('/\b(?:on\s+whatsapp|in\s+whatsapp|whatsapp\s+(?:person|group|chat)|whatsapp|specific\s+person|or\s+group|person|group|chat|please|automatically|automate\s+it|its\s+automate\s+it)\b/i', '', $rawRecipient) ?? $rawRecipient;
             $recipient = trim(preg_replace('/\s+/', ' ', $recipient) ?? $recipient, " \t\n\r\0\x0B.,!?");
-            if ($recipient === '' || strlen($recipient) < 2) {
-                $recipient = 'WhatsApp';
+            if (strlen($recipient) < 2) {
+                $recipient = '';
             }
             return [
                 'name' => 'gmeet_whatsapp_share',
-                'title' => 'Create Google Meet & Send on WhatsApp',
-                'subtitle' => "To {$recipient}",
+                'title' => 'Create Google Meet & Share on WhatsApp',
+                'subtitle' => $recipient !== '' ? "To {$recipient}" : 'Create link & open WhatsApp',
                 'payload' => [
                     'recipient' => $recipient,
                     'target_app' => 'meet_whatsapp',
@@ -1022,6 +1034,10 @@ final class AgentAutomationService
             'list_reminders' => $recentReminders === []
                 ? 'You have no saved reminders right now.'
                 : 'Here are your latest saved reminders.',
+            'set_alarm' => 'Alarm ready for ' . ($action['subtitle'] ?? 'your selected time') . '. Say Approve to set it.',
+            'gmeet' => 'Google Meet is ready. Say Approve to open.',
+            'gmeet_whatsapp_share' => 'Ready to create a Google Meet link and share it on WhatsApp. Say Approve to run.',
+            'open_phone_app' => 'Ready to open ' . ($action['payload']['target_app'] ?? 'app') . '. Say Approve to continue.',
             'call_phone' => 'Ready to call ' . ($action['payload']['recipient'] ?? '') . '. Please tap Approve to dial.',
             'send_sms' => 'Prepared your message to ' . ($action['payload']['recipient'] ?? '') . '. Tap Approve to send.',
             'trigger_webhook' => !empty($action['payload']['webhook_url'])
@@ -1054,7 +1070,9 @@ final class AgentAutomationService
         }
 
         $clean = preg_replace('/<think>[\s\S]*?<\/think>/iu', '', $clean) ?? $clean;
+        $clean = preg_replace('/<think>[\s\S]*$/iu', '', $clean) ?? $clean;
         $clean = preg_replace('/\[\[ACTION:\s*\{.*?\}\s*\]\]/is', '', $clean) ?? $clean;
+        $clean = preg_replace('/\[\[ACTION:[\s\S]*$/i', '', $clean) ?? $clean;
         $clean = preg_replace('/^\s*"?(?:spoken_reply|reply)"?\s*:\s*/iu', '', $clean) ?? $clean;
         $clean = preg_replace('/```[\s\S]*?```/u', ' code snippet omitted. ', $clean) ?? $clean;
         $clean = str_replace(['**', '__', '`', '#', '*'], '', $clean);
@@ -1363,15 +1381,32 @@ final class AgentAutomationService
      */
     private function resolveLanguagePreference(string $message, string $requestedLang): string
     {
-        $cleanReq = strtolower(trim($requestedLang));
-        if (in_array($cleanReq, ['ta-in', 'ml-in', 'te-in', 'hi-in', 'tanglish'], true)) {
-            return match ($cleanReq) {
-                'ta-in' => 'ta-IN',
-                'ml-in' => 'ml-IN',
-                'te-in' => 'te-IN',
-                'hi-in' => 'hi-IN',
-                default => 'tanglish',
+        if (preg_match('/\b(?:translate\s+(?:to|into)|switch\s+(?:to|into)|reply\s+in|speak\s+in|talk\s+in|answer\s+in|chat\s+in|respond\s+in|in)\s+(english|tamil|tanglish|malayalam|telugu|hindi)\b/i', $message, $m) === 1) {
+            return match (strtolower($m[1])) {
+                'english' => 'en-IN',
+                'tamil' => 'ta-IN',
+                'malayalam' => 'ml-IN',
+                'telugu' => 'te-IN',
+                'hindi' => 'hi-IN',
+                'tanglish' => 'tanglish',
+                default => 'en-IN',
             };
+        }
+
+        if (preg_match('/(?:ஆங்கிலம்|இங்கிலீஷ்|इंग्लिश|अंग्रेजी|ఇంగ్లీష్|ഇംഗ്ലീഷ്)/u', $message) === 1) {
+            return 'en-IN';
+        }
+        if (preg_match('/(?:தமிழ்|தமிழில்|तमिल|తమిళం|തമിഴ്)/u', $message) === 1) {
+            return 'ta-IN';
+        }
+        if (preg_match('/(?:हिन्दी|हिंदी|ஹிந்தி|இந்தி|హిందీ|ഹിന്ദി)/u', $message) === 1) {
+            return 'hi-IN';
+        }
+        if (preg_match('/(?:తెలుగు|தெலுங்கு|तेलुगु|തെലുങ്ക്)/u', $message) === 1) {
+            return 'te-IN';
+        }
+        if (preg_match('/(?:മലയാളം|மலையாளம்|मलयालम|మలయాళం)/u', $message) === 1) {
+            return 'ml-IN';
         }
 
         if (preg_match('/[\x{0B80}-\x{0BFF}]/u', $message) === 1) {
@@ -1387,14 +1422,27 @@ final class AgentAutomationService
             return 'hi-IN';
         }
 
-        if (preg_match('/\b(?:translate\s+(?:to|into)|reply\s+in|speak\s+in|answer\s+in|in)\s+(tamil|tanglish|malayalam|telugu|hindi)\b/i', $message, $m) === 1) {
-            return match (strtolower($m[1])) {
-                'tamil' => 'ta-IN',
-                'malayalam' => 'ml-IN',
-                'telugu' => 'te-IN',
-                'hindi' => 'hi-IN',
-                'tanglish' => 'tanglish',
-                default => 'en-IN',
+        if (preg_match('/\b(?:tamil\s+la(?:\s+(?:pesu|sollu))?|epdi\s+iruk[a-z]*|eppadi\s+iruk[a-z]*|enna\s+pan[dr][a-z]*|sollunga|nallark[a-z]*)\b/i', $message) === 1) {
+            return 'ta-IN';
+        }
+        if (preg_match('/\b(?:hindi\s+(?:me|mein)(?:\s+(?:bolo|batao))?|kaise\s+ho|kya\s+haal(?:\s+hai)?|bataiye)\b/i', $message) === 1) {
+            return 'hi-IN';
+        }
+        if (preg_match('/\b(?:telugu\s+lo(?:\s+(?:cheppu|matladu))?|ela\s+unnaru|bagunnara)\b/i', $message) === 1) {
+            return 'te-IN';
+        }
+        if (preg_match('/\b(?:malayalamil(?:\s+parayu)?|engane\s+und|sukhamano)\b/i', $message) === 1) {
+            return 'ml-IN';
+        }
+
+        $cleanReq = strtolower(trim($requestedLang));
+        if (in_array($cleanReq, ['ta-in', 'ml-in', 'te-in', 'hi-in', 'tanglish'], true)) {
+            return match ($cleanReq) {
+                'ta-in' => 'ta-IN',
+                'ml-in' => 'ml-IN',
+                'te-in' => 'te-IN',
+                'hi-in' => 'hi-IN',
+                default => 'tanglish',
             };
         }
 
@@ -1483,14 +1531,23 @@ final class AgentAutomationService
      */
     private function parseWhatsAppIntent(string $message): ?array
     {
-        if (!str_contains(strtolower($message), 'whatsapp')) {
+        $lower = strtolower($message);
+        $hasWhatsApp = str_contains($lower, 'whatsapp')
+            || preg_match('/(?:வாட்ஸ்அப்|व्हाट्सएप|व्हाट्सऐप|వాట్సాప్|വാട്സ്ആപ്പ്)/u', $message) === 1;
+        $isDirectChatName = !$hasWhatsApp &&
+            preg_match('/^(?:please\s+|i\s+want\s+to\s+|let\s+me\s+|can\s+you\s+)?(?:chat|message|msg)(?:\s+(?:with|to))?\s+(?!screen\b|page\b|window\b|tab\b|bot\b|ai\b|neo\b|mode\b)([a-z0-9+.\s_-]{2,40})(?:\s+(?:saying|say|that|:|-)\s*(.*))?$/i', $message, $directMatch) === 1;
+
+        if (!$hasWhatsApp && !$isDirectChatName) {
             return null;
         }
 
         $recipient = '';
         $bodyText = '';
 
-        if (preg_match('/^whatsapp\s+la\s+(.+?)\s+ku\s+(.+?)(?:\s+(?:nu\s+)?(?:sollu|anupu|send\s+pannu|msg\s+pannu))?$/i', $message, $m) === 1) {
+        if ($isDirectChatName) {
+            $recipient = trim($directMatch[1]);
+            $bodyText = trim($directMatch[2] ?? '');
+        } elseif (preg_match('/^whatsapp\s+la\s+(.+?)\s+ku\s+(.+?)(?:\s+(?:nu\s+)?(?:sollu|anupu|send\s+pannu|msg\s+pannu))?$/i', $message, $m) === 1) {
             $recipient = trim($m[1]);
             $bodyText = trim($m[2]);
         } elseif (preg_match('/\bsend\s+(.+?)\s+to\s+([a-z0-9+.\s_-]+?)\s+(?:on|in)\s+whatsapp\b/i', $message, $m) === 1) {
@@ -1549,12 +1606,12 @@ final class AgentAutomationService
      */
     private function parseAlarmIntent(string $message): ?array
     {
-        $isAlarm = preg_match('/\b(alarm|wake\s+me\s+up|eluppu)\b/i', $message) === 1;
+        $isAlarm = preg_match('/(?:\b(?:alarm|alaram|wake\s+me\s+up|eluppu)\b|அலாரம்|எழுப்பு|अलार्म|जगाओ|उठाओ|అలారం|లేపు|അലാറം|ഉണർത്തുക)/iu', $message) === 1;
         if (!$isAlarm) {
             return null;
         }
 
-        if (preg_match('/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?(?=$|[\s.,!?])/i', $message, $tm) !== 1) {
+        if (preg_match('/(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?(?=$|[\s.,!?])/iu', $message, $tm) !== 1) {
             return null;
         }
 
@@ -1579,8 +1636,8 @@ final class AgentAutomationService
         $ampm = $hour >= 12 ? 'PM' : 'AM';
         $formattedTime = sprintf('%02d:%02d %s', $displayHour, $minute, $ampm);
 
-        $label = preg_replace('/\b\d{1,2}(?::\d{2})?\s*(?:a\.?\s*m\.?|p\.?\s*m\.?)?(?=$|[\s.,!?])/i', ' ', $message) ?? $message;
-        $label = preg_replace('/\b(?:i\s+want\s+to|please|automate|to|set|an?|the|for|at|by|on|alarm|wake\s+me\s+up|ku|vai|set\s+pannu|today|tomorrow|morning|evening|night)\b/i', ' ', $label) ?? $label;
+        $label = preg_replace('/(?<!\d)\d{1,2}(?::\d{2})?\s*(?:a\.?\s*m\.?|p\.?\s*m\.?)?(?=$|[\s.,!?])/iu', ' ', $message) ?? $message;
+        $label = preg_replace('/(?:\b(?:i\s+want\s+to|please|automate|to|set|an?|the|for|at|by|on|alarm|alaram|wake\s+me\s+up|ku|vai|set\s+pannu|today|tomorrow|morning|evening|night)\b|அலாரம்|எழுப்பு|अलार्म|जगाओ|उठाओ|అలారం|లేపు|അലാറം|ഉണർത്തുക)/iu', ' ', $label) ?? $label;
         $label = preg_replace('/(?:^|\s)(?:a\.?\s*m\.?|p\.?\s*m\.?)(?=$|[\s.,!?])/i', ' ', $label) ?? $label;
         $label = trim(preg_replace('/\s+/', ' ', $label) ?? '', " \t\n\r\0\x0B.,:-");
         if ($label === '') {
@@ -1606,7 +1663,7 @@ final class AgentAutomationService
     private function isSmallTalkGreeting(string $message): bool
     {
         $clean = strtolower(trim($message, " \t\n\r\0\x0B.,!?"));
-        return preg_match('/^(?:hi+|hello+|hey+|vanakkam|namaste|good\s+(?:morning|afternoon|evening)|how\s+are\s+you)$/i', $clean) === 1;
+        return preg_match('/^(?:hi+|hello+|hey+|vanakkam|namaste|good\s+(?:morning|afternoon|evening)|how\s+are\s+you|வணக்கம்|नमस्ते|నమస్కారం|നമസ്കാരം)$/iu', $clean) === 1;
     }
 
     private function resolveAndroidPackage(string $targetApp): string
@@ -1661,8 +1718,11 @@ final class AgentAutomationService
                 '/\byoutub\b/i',
                 '/\bu\s+tube\b/i',
                 '/\bgogle\b/i',
-                '/\bwatsapp\b/i',
-                '/\bwhatsup\b/i',
+                '/\b(?:watsapp|whatsup|what\s+app|what\'?s\s+app|whats\s+up)\b/i',
+                '/\b(?:google\s+meat|google\s+mith|google\s+mid|g\s+meet)\b/i',
+                '/\b(?:alaram|alram)\b/i',
+                '/\bcalender\b/i',
+                '/\b(?:remineder|remaindar)\b/i',
                 '/\binstgram\b/i',
                 '/\bgamil\b/i',
                 '/\bspotfy\b/i',
@@ -1674,7 +1734,10 @@ final class AgentAutomationService
                 'youtube',
                 'google',
                 'whatsapp',
-                'whatsapp',
+                'google meet',
+                'alarm',
+                'calendar',
+                'reminder',
                 'instagram',
                 'gmail',
                 'spotify',
