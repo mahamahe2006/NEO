@@ -145,7 +145,7 @@ void main() {
 
       // Send first message -> saves conversation into Today history
       await tester.enterText(
-        find.widgetWithText(TextField, 'Message NEO AI...'),
+        find.widgetWithText(TextField, 'Ask NEO AI anything...'),
         'Plan my launch',
       );
       await tester.pumpAndSettle();
@@ -192,7 +192,7 @@ void main() {
 
       // Send second conversation
       await tester.enterText(
-        find.widgetWithText(TextField, 'Message NEO AI...'),
+        find.widgetWithText(TextField, 'Ask NEO AI anything...'),
         'Draft email to team',
       );
       await tester.pumpAndSettle();

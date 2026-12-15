@@ -93,6 +93,7 @@ class ChatApiResponse {
     this.source,
     this.conversation,
     this.isTunnelError = false,
+    this.isCancelled = false,
   });
 
   final bool success;
@@ -103,6 +104,7 @@ class ChatApiResponse {
   final String? source;
   final ChatConversation? conversation;
   final bool isTunnelError;
+  final bool isCancelled;
 }
 
 /// Communicates with the PHP backend chat, conversation history, voice-agent,
@@ -111,6 +113,19 @@ class ChatApiService {
   ChatApiService(this._dioClient);
 
   final DioClient _dioClient;
+  CancelToken? _activeCancelToken;
+  String? _preferredModel;
+
+  void setPreferredModel(String? modelId) {
+    final String? clean = modelId?.trim();
+    _preferredModel = (clean == null || clean.isEmpty) ? null : clean;
+  }
+
+  void cancelActiveTurn() {
+    if (_activeCancelToken != null && !_activeCancelToken!.isCancelled) {
+      _activeCancelToken!.cancel('Cancelled by user');
+    }
+  }
 
   Future<ChatApiResponse> sendMessage(
     String text, {
@@ -300,10 +315,17 @@ class ChatApiService {
     String path,
     Map<String, dynamic> payload,
   ) async {
+    final CancelToken cancelToken = CancelToken();
+    _activeCancelToken = cancelToken;
+    final Map<String, dynamic> requestBody = <String, dynamic>{
+      ...payload,
+      if (_preferredModel != null) 'model': _preferredModel,
+    };
     try {
       final Response<dynamic> response = await _dioClient.client.post<dynamic>(
         path,
-        data: payload,
+        data: requestBody,
+        cancelToken: cancelToken,
         options: Options(receiveTimeout: ApiConfig.chatTimeout),
       );
 
@@ -335,6 +357,13 @@ class ChatApiService {
         message: 'Unexpected response from PHP backend.',
       );
     } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) {
+        return const ChatApiResponse(
+          success: false,
+          isCancelled: true,
+          message: 'Generation stopped.',
+        );
+      }
       final dynamic data = error.response?.data;
       if (data is Map<String, dynamic> && data['error'] is String) {
         final String errMsg = data['error'] as String;
@@ -360,6 +389,10 @@ class ChatApiService {
         success: false,
         message: 'Failed to connect to the backend service.',
       );
+    } finally {
+      if (identical(_activeCancelToken, cancelToken)) {
+        _activeCancelToken = null;
+      }
     }
   }
 }

@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
@@ -22,12 +26,13 @@ import '../models/chat_models.dart';
 import '../providers/chat_provider.dart';
 import '../widgets/chat_input_bar.dart';
 import '../widgets/chat_message_bubble.dart';
+import '../widgets/chat_sheets.dart';
 import '../widgets/chat_sidebar.dart';
 
-/// NEO AI Chat screen featuring a responsive ChatGPT-style conversation drawer
-/// (sliding Drawer on mobile/tablet, collapsible docked rail on laptop),
-/// clean New Chat welcome screen, lightbulb Dark/Light theme switcher,
-/// inline voice mic + TTS reply, automation/navigation cards, and PHP/MySQL history.
+/// NEO AI Chat screen featuring a responsive ChatGPT-style conversation drawer,
+/// clean New Chat welcome view with amber quick-action chips, file & image picking,
+/// Obsidian & Amber multi-line composer with AnimatedSwitcher Mic/Send/Stop,
+/// AI Model Settings sheet, and Copy / Read Aloud / Regenerate reply controls.
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
 
@@ -38,30 +43,44 @@ class ChatScreen extends ConsumerStatefulWidget {
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _inputController = TextEditingController();
+  final FocusNode _inputFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
+  final ImagePicker _imagePicker = ImagePicker();
 
+  final List<ChatAttachment> _pendingAttachments = <ChatAttachment>[];
   bool _desktopSidebarOpen = true;
   bool _isListeningMic = false;
   bool _voiceSubmissionQueued = false;
+  int _attachmentCounter = 1;
 
   @override
   void dispose() {
     _inputController.dispose();
+    _inputFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   Future<void> _handleSend({String? presetText, bool fromVoice = false}) async {
     final String raw = presetText ?? _inputController.text;
-    if (raw.trim().isEmpty) {
+    final List<ChatAttachment> attached = List<ChatAttachment>.from(
+      _pendingAttachments,
+    );
+
+    if (raw.trim().isEmpty && attached.isEmpty) {
       return;
     }
     if (presetText == null) {
       _inputController.clear();
     }
+    if (attached.isNotEmpty) {
+      setState(() => _pendingAttachments.clear());
+    }
     setState(() => _isListeningMic = false);
 
-    final outcome = await ref.read(chatProvider.notifier).sendMessage(raw);
+    final outcome = await ref
+        .read(chatProvider.notifier)
+        .sendTurn(raw, attachments: attached);
     _scrollToBottom();
     if (!mounted || outcome == null) {
       return;
@@ -91,6 +110,193 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         context.go(targetRoute);
       }
     }
+  }
+
+  void _stopGeneration() {
+    ref.read(chatProvider.notifier).stopGeneration();
+  }
+
+  Future<void> _handleComposerAddPressed() async {
+    final ChatState chatState = ref.read(chatProvider);
+    final NeoComposerSheetAction? choice = await showNeoComposerMenuSheet(
+      context,
+      activeModelLabel: chatState.selectedModelLabel,
+    );
+    if (!mounted || choice == null) {
+      return;
+    }
+
+    switch (choice) {
+      case NeoComposerSheetAction.uploadDocument:
+        await _pickDocumentAttachment();
+      case NeoComposerSheetAction.uploadPhotoOrCamera:
+        await _pickImageAttachment();
+      case NeoComposerSheetAction.aiModelSettings:
+        await _openModelSettingsSheet();
+    }
+  }
+
+  Future<void> _pickDocumentAttachment({bool prefillSummarize = false}) async {
+    try {
+      final PlatformFile? picked = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const <String>['pdf', 'txt', 'doc', 'docx'],
+        dialogTitle: 'Select Document (PDF / TXT / DOC)',
+      );
+      if (!mounted || picked == null) {
+        return;
+      }
+
+      final int? sizeBytes = picked.lengthSync() ?? await picked.length();
+      final String ext = (picked.extension ?? '').toLowerCase();
+      String? textExcerpt;
+      if (ext == 'txt') {
+        try {
+          final Uint8List rawBytes = await picked.readAsBytes();
+          final String decoded = utf8
+              .decode(rawBytes, allowMalformed: true)
+              .trim();
+          if (decoded.isNotEmpty) {
+            textExcerpt = decoded.length > 2400
+                ? '${decoded.substring(0, 2400)}...'
+                : decoded;
+          }
+        } catch (_) {
+          textExcerpt = null;
+        }
+      }
+
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _pendingAttachments.add(
+          ChatAttachment(
+            id: 'att-${_attachmentCounter++}',
+            name: picked.name,
+            kind: ChatAttachmentKind.document,
+            extension: ext.isEmpty ? null : ext,
+            sizeBytes: sizeBytes,
+            path: picked.path,
+            textExcerpt: textExcerpt,
+          ),
+        );
+      });
+      if (prefillSummarize && _inputController.text.trim().isEmpty) {
+        _inputController.text = 'Summarize this document (${picked.name})';
+        _inputController.selection = TextSelection.fromPosition(
+          TextPosition(offset: _inputController.text.length),
+        );
+      }
+      _inputFocusNode.requestFocus();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open document picker on this device.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _pickImageAttachment() async {
+    final ImageSource? source = await showNeoImageSourceSheet(context);
+    if (!mounted || source == null) {
+      return;
+    }
+
+    try {
+      final XFile? picked = await _imagePicker.pickImage(
+        source: source,
+        imageQuality: 85,
+      );
+      if (!mounted || picked == null) {
+        return;
+      }
+
+      final Uint8List bytes = await picked.readAsBytes();
+      final String name = picked.name.isNotEmpty
+          ? picked.name
+          : 'photo_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final int dotIdx = name.lastIndexOf('.');
+      final String? ext = dotIdx >= 0
+          ? name.substring(dotIdx + 1).toLowerCase()
+          : null;
+
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _pendingAttachments.add(
+          ChatAttachment(
+            id: 'att-${_attachmentCounter++}',
+            name: name,
+            kind: ChatAttachmentKind.image,
+            extension: ext,
+            sizeBytes: bytes.length,
+            path: picked.path,
+            bytes: bytes,
+          ),
+        );
+      });
+      _inputFocusNode.requestFocus();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not access camera or photo library.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _openModelSettingsSheet() async {
+    final ChatState chatState = ref.read(chatProvider);
+    await showNeoModelSettingsSheet(
+      context,
+      selectedModelId: chatState.selectedModelId,
+      onSelectModel: (String? modelId) {
+        ref.read(chatProvider.notifier).setSelectedModel(modelId);
+        if (!mounted) {
+          return;
+        }
+        final String label = modelId == null
+            ? 'Cleared custom model — using Server Default.'
+            : 'Switched AI model to ${ref.read(chatProvider).selectedModelLabel}.';
+        _showComposerNotice(label);
+      },
+    );
+  }
+
+  void _showComposerNotice(String text) {
+    if (!mounted) {
+      return;
+    }
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(text),
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 88),
+        duration: const Duration(milliseconds: 1800),
+      ),
+    );
+  }
+
+  void _prefillPrompt(String text) {
+    _inputController.text = text;
+    _inputController.selection = TextSelection.fromPosition(
+      TextPosition(offset: text.length),
+    );
+    _inputFocusNode.requestFocus();
+  }
+
+  Future<void> _handleCopyMessage(String content) async {
+    await Clipboard.setData(ClipboardData(text: content));
+    _showComposerNotice('Copied to clipboard');
   }
 
   Future<void> _toggleComposerMic() async {
@@ -240,7 +446,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         child: SizedBox.expand(
           child: Column(
             children: <Widget>[
-              // Full-width Top Bar: Sidebar | Conversation Title | Lightbulb, Voice Orb & New Chat
+              // Top Bar: Sidebar | Conversation Title + Model Indicator | Lightbulb, Voice Orb & New Chat
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   isLaptop ? 24 : 16,
@@ -267,14 +473,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        activeTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            activeTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (chatState.selectedModelId != null)
+                            GestureDetector(
+                              onTap: _openModelSettingsSheet,
+                              child: Text(
+                                chatState.selectedModelLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: accentText,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -333,8 +557,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               userName: authSession.isAuthenticated
                                   ? authSession.user!.firstName
                                   : null,
-                              onQuickPrompt: (String prompt) =>
+                              onPrefillPrompt: _prefillPrompt,
+                              onQuickSend: (String prompt) =>
                                   _handleSend(presetText: prompt),
+                              onSummarizeFile: () => _pickDocumentAttachment(
+                                prefillSummarize: true,
+                              ),
                             )
                           : ListView.builder(
                               key: ValueKey<int?>(
@@ -356,6 +584,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                     chatState.activeMessages[index];
                                 return ChatMessageBubble(
                                   message: msg,
+                                  onCopy: () => unawaited(
+                                    _handleCopyMessage(msg.content),
+                                  ),
                                   onSpeak: () => unawaited(
                                     ref
                                         .read(voiceServiceProvider)
@@ -364,6 +595,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                           languageCode:
                                               msg.detectedLang ?? 'en-IN',
                                         ),
+                                  ),
+                                  onRegenerate: () => unawaited(
+                                    ref
+                                        .read(chatProvider.notifier)
+                                        .regenerateResponse(msg.id),
                                   ),
                                   onFixTunnel: () =>
                                       showUpdateAiTunnelDialog(context, ref),
@@ -391,16 +627,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
               ),
 
-              // Unified Message Input Bar (Text + Inline Mic + Send)
+              // Unified Obsidian & Amber Message Input Bar
               Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 860),
                   child: ChatInputBar(
                     controller: _inputController,
+                    focusNode: _inputFocusNode,
                     isSending: chatState.isSending,
                     isListening: _isListeningMic,
+                    attachments: _pendingAttachments,
+                    onRemoveAttachment: (String id) {
+                      setState(() {
+                        _pendingAttachments.removeWhere(
+                          (ChatAttachment a) => a.id == id,
+                        );
+                      });
+                    },
+                    onAddPressed: _handleComposerAddPressed,
                     onSend: _handleSend,
                     onVoicePressed: _toggleComposerMic,
+                    onStop: _stopGeneration,
                   ),
                 ),
               ),
@@ -473,25 +720,44 @@ class _ThemeLightButton extends StatelessWidget {
 class _NewChatWelcomeView extends StatelessWidget {
   const _NewChatWelcomeView({
     required this.userName,
-    required this.onQuickPrompt,
+    required this.onPrefillPrompt,
+    required this.onQuickSend,
+    required this.onSummarizeFile,
   });
 
   final String? userName;
-  final ValueChanged<String> onQuickPrompt;
-
-  static const List<String> _starterPrompts = <String>[
-    'Summarize my day and top priorities',
-    'Draft a clear follow-up message',
-    'Explain a complex topic simply',
-  ];
+  final ValueChanged<String> onPrefillPrompt;
+  final ValueChanged<String> onQuickSend;
+  final VoidCallback onSummarizeFile;
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Color accentText = NeoColors.accentTextFor(context);
+    final Color chipBorder =
+        (isDark ? NeoColors.accentAmber : colorScheme.primary).withValues(
+          alpha: 0.55,
+        );
 
-    final bool isLaptop = NeoBreakpoints.isLaptop(MediaQuery.sizeOf(context).width);
+    final bool isLaptop = NeoBreakpoints.isLaptop(
+      MediaQuery.sizeOf(context).width,
+    );
+
+    final List<({String label, VoidCallback onTap})> quickChips =
+        <({String label, VoidCallback onTap})>[
+          (label: '📞 Call a contact', onTap: () => onPrefillPrompt('Call ')),
+          (
+            label: '⏰ Set an alarm',
+            onTap: () => onPrefillPrompt('Set an alarm for '),
+          ),
+          (
+            label: '📅 Schedule Meet',
+            onTap: () => onQuickSend('Schedule a Google Meet'),
+          ),
+          (label: '📄 Summarize a file', onTap: onSummarizeFile),
+        ];
 
     return Center(
       child: SingleChildScrollView(
@@ -509,56 +775,57 @@ class _NewChatWelcomeView extends StatelessWidget {
                 animateEntrance: true,
               ),
               const SizedBox(height: 16),
-            Text.rich(
-              TextSpan(
-                text: userName != null ? 'Hi $userName, ' : 'How can ',
-                style: textTheme.headlineMedium,
-                children: <InlineSpan>[
-                  TextSpan(
-                    text: userName != null
-                        ? 'how can NEO help?'
-                        : 'NEO AI help?',
-                    style: textTheme.headlineMedium?.copyWith(
-                      fontStyle: FontStyle.italic,
-                      color: accentText,
+              Text.rich(
+                TextSpan(
+                  text: userName != null ? 'Hi $userName, ' : 'How can ',
+                  style: textTheme.headlineMedium,
+                  children: <InlineSpan>[
+                    TextSpan(
+                      text: userName != null
+                          ? 'how can NEO help?'
+                          : 'NEO AI help?',
+                      style: textTheme.headlineMedium?.copyWith(
+                        fontStyle: FontStyle.italic,
+                        color: accentText,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Start a new conversation by typing or tapping the mic.',
-              textAlign: TextAlign.center,
-              style: textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
+              const SizedBox(height: 8),
+              Text(
+                'Start a new conversation by typing or tapping the mic.',
+                textAlign: TextAlign.center,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
-            const SizedBox(height: 22),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: _starterPrompts.map((String prompt) {
-                return ActionChip(
-                  label: Text(
-                    prompt,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurface,
+              const SizedBox(height: 22),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: quickChips.map((chip) {
+                  return ActionChip(
+                    label: Text(
+                      chip.label,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurface,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
-                  backgroundColor: colorScheme.surfaceContainerLow,
-                  side: BorderSide(
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-                  ),
-                  shape: const StadiumBorder(),
-                  onPressed: () => onQuickPrompt(prompt),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
+                    backgroundColor: isDark
+                        ? NeoColors.darkSurfaceLow
+                        : colorScheme.surfaceContainerLow,
+                    side: BorderSide(color: chipBorder),
+                    shape: const StadiumBorder(),
+                    onPressed: chip.onTap,
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -584,34 +851,39 @@ class _TypingStatusRow extends StatelessWidget {
             featherEdges: true,
           ),
           const SizedBox(width: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: colorScheme.surface,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: colorScheme.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+                ),
               ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: colorScheme.primary,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colorScheme.primary,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'NEO AI is thinking...',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'NEO AI is thinking...',
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

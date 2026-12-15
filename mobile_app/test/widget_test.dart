@@ -229,10 +229,10 @@ void main() {
       );
 
       await tester.enterText(
-        find.widgetWithText(TextField, 'Message NEO AI...'),
+        find.widgetWithText(TextField, 'Ask NEO AI anything...'),
         'Hello NEO',
       );
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
       await tester.tap(find.byTooltip('Send message'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));

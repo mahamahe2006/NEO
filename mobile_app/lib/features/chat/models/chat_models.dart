@@ -1,4 +1,82 @@
+import 'dart:typed_data';
+
 import '../../../services/api/chat_api_service.dart';
+
+/// Supported attachment kinds attached in the Chat composer.
+enum ChatAttachmentKind {
+  document,
+  image,
+}
+
+/// Curated AI model profile options displayed in the AI Model Settings sheet.
+class NeoAiModelOption {
+  const NeoAiModelOption({
+    required this.id,
+    required this.label,
+    required this.description,
+  });
+
+  final String id;
+  final String label;
+  final String description;
+}
+
+const List<NeoAiModelOption> kNeoAiModelOptions = <NeoAiModelOption>[
+  NeoAiModelOption(
+    id: 'qwen2.5-multilingual',
+    label: 'Qwen 2.5 Multilingual',
+    description: 'Balanced Tamil, English & Tanglish assistant + tool calls',
+  ),
+  NeoAiModelOption(
+    id: 'qwen3-reasoning',
+    label: 'Qwen 3 Reasoning',
+    description: 'Deeper multi-step analysis and structured planning',
+  ),
+  NeoAiModelOption(
+    id: 'neo-fast',
+    label: 'NEO Fast',
+    description: 'Low-latency everyday chat and quick device actions',
+  ),
+];
+
+/// File or image attachment queued in the composer or displayed on a chat bubble.
+class ChatAttachment {
+  const ChatAttachment({
+    required this.id,
+    required this.name,
+    required this.kind,
+    this.extension,
+    this.sizeBytes,
+    this.path,
+    this.bytes,
+    this.textExcerpt,
+  });
+
+  final String id;
+  final String name;
+  final ChatAttachmentKind kind;
+  final String? extension;
+  final int? sizeBytes;
+  final String? path;
+  final Uint8List? bytes;
+  final String? textExcerpt;
+
+  bool get isImage => kind == ChatAttachmentKind.image;
+
+  String get formattedSize {
+    final int? raw = sizeBytes;
+    if (raw == null || raw <= 0) {
+      return '';
+    }
+    if (raw < 1024) {
+      return '$raw B';
+    }
+    if (raw < 1024 * 1024) {
+      return '${(raw / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(raw / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+}
 
 /// Navigation sections inside the NEO AI chat sidebar.
 enum ChatNavSection {
@@ -32,6 +110,7 @@ class ChatMessage {
     this.actionStatus,
     this.actionApproved = false,
     this.actionRejected = false,
+    this.attachments = const <ChatAttachment>[],
   });
 
   final int id;
@@ -46,6 +125,7 @@ class ChatMessage {
   final String? actionStatus;
   final bool actionApproved;
   final bool actionRejected;
+  final List<ChatAttachment> attachments;
 
   bool get isUser => role == 'user';
 
@@ -53,6 +133,7 @@ class ChatMessage {
     String? actionStatus,
     bool? actionApproved,
     bool? actionRejected,
+    List<ChatAttachment>? attachments,
   }) {
     return ChatMessage(
       id: id,
@@ -67,6 +148,7 @@ class ChatMessage {
       actionStatus: actionStatus ?? this.actionStatus,
       actionApproved: actionApproved ?? this.actionApproved,
       actionRejected: actionRejected ?? this.actionRejected,
+      attachments: attachments ?? this.attachments,
     );
   }
 

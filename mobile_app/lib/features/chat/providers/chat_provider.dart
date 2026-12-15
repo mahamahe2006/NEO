@@ -13,6 +13,7 @@ class ChatState {
     this.activeMessages = const <ChatMessage>[],
     this.selectedSection = ChatNavSection.newChat,
     this.searchQuery = '',
+    this.selectedModelId,
     this.isLoadingHistory = false,
     this.isLoadingConversation = false,
     this.isSending = false,
@@ -24,10 +25,23 @@ class ChatState {
   final List<ChatMessage> activeMessages;
   final ChatNavSection selectedSection;
   final String searchQuery;
+  final String? selectedModelId;
   final bool isLoadingHistory;
   final bool isLoadingConversation;
   final bool isSending;
   final String? historyError;
+
+  String get selectedModelLabel {
+    if (selectedModelId == null || selectedModelId!.trim().isEmpty) {
+      return 'Default (Auto)';
+    }
+    for (final NeoAiModelOption opt in kNeoAiModelOptions) {
+      if (opt.id == selectedModelId) {
+        return opt.label;
+      }
+    }
+    return selectedModelId!;
+  }
 
   ChatConversation? get activeConversation {
     if (activeConversationId == null) {
@@ -57,6 +71,7 @@ class ChatState {
     List<ChatMessage>? activeMessages,
     ChatNavSection? selectedSection,
     String? searchQuery,
+    Object? selectedModelId = _sentinel,
     bool? isLoadingHistory,
     bool? isLoadingConversation,
     bool? isSending,
@@ -70,6 +85,9 @@ class ChatState {
       activeMessages: activeMessages ?? this.activeMessages,
       selectedSection: selectedSection ?? this.selectedSection,
       searchQuery: searchQuery ?? this.searchQuery,
+      selectedModelId: identical(selectedModelId, _sentinel)
+          ? this.selectedModelId
+          : selectedModelId as String?,
       isLoadingHistory: isLoadingHistory ?? this.isLoadingHistory,
       isLoadingConversation:
           isLoadingConversation ?? this.isLoadingConversation,
@@ -161,6 +179,26 @@ class ChatNotifier extends Notifier<ChatState> {
     state = state.copyWith(searchQuery: query);
   }
 
+  /// Switches or clears (`null`) the active AI model preference without storing offline models.
+  void setSelectedModel(String? modelId) {
+    final String? normalized =
+        (modelId == null || modelId.trim().isEmpty) ? null : modelId.trim();
+    ref.read(chatApiServiceProvider).setPreferredModel(normalized);
+    state = state.copyWith(selectedModelId: normalized);
+  }
+
+  /// Clears any manually chosen AI model back to server default.
+  void clearSelectedModel() => setSelectedModel(null);
+
+  /// Cancels an active outgoing generation request cleanly.
+  void stopGeneration() {
+    if (!state.isSending) {
+      return;
+    }
+    ref.read(chatApiServiceProvider).cancelActiveTurn();
+    state = state.copyWith(isSending: false);
+  }
+
   /// Reopens an existing conversation and loads its full persisted message list.
   Future<void> selectConversation(ChatConversation conversation) async {
     state = state.copyWith(
@@ -197,15 +235,27 @@ class ChatNotifier extends Notifier<ChatState> {
     }
   }
 
-  /// Sends a user message, executes safe automations, saves/creates the conversation,
-  /// and returns the API response + optional navigation/automation outcome.
+  /// Sends a text message (optionally delegating to [sendTurn]).
   Future<({ChatApiResponse reply, AutomationExecutionResult? execution})?> sendMessage(
     String rawText,
-  ) async {
+  ) =>
+      sendTurn(rawText);
+
+  /// Sends a user message with optional attached documents/images, saves/creates the conversation,
+  /// runs allowlisted automations, and returns the API response + optional automation outcome.
+  Future<({ChatApiResponse reply, AutomationExecutionResult? execution})?> sendTurn(
+    String rawText, {
+    List<ChatAttachment> attachments = const <ChatAttachment>[],
+  }) async {
     final String text = rawText.trim();
-    if (text.isEmpty || state.isSending) {
+    if ((text.isEmpty && attachments.isEmpty) || state.isSending) {
       return null;
     }
+
+    final String visibleText = text.isNotEmpty
+        ? text
+        : 'Analyze attached ${attachments.first.isImage ? 'image' : 'file'}: ${attachments.first.name}';
+    final String apiPrompt = _composeApiPrompt(visibleText, attachments);
 
     final DateTime now = DateTime.now();
     final List<Map<String, String>> history = state.activeMessages
@@ -224,8 +274,9 @@ class ChatNotifier extends Notifier<ChatState> {
     final ChatMessage userMsg = ChatMessage(
       id: _localMessageCounter++,
       role: 'user',
-      content: text,
+      content: visibleText,
       createdAt: now,
+      attachments: attachments,
     );
 
     final int? targetIdBeforeSend = state.activeConversationId;
@@ -243,7 +294,7 @@ class ChatNotifier extends Notifier<ChatState> {
         0,
         ChatConversation(
           id: resolvedId,
-          title: deriveConversationTitle(text),
+          title: deriveConversationTitle(visibleText),
           createdAt: now,
           updatedAt: now,
           messages: nextMessages,
@@ -273,7 +324,7 @@ class ChatNotifier extends Notifier<ChatState> {
 
     try {
       reply = await ref.read(chatApiServiceProvider).sendMessage(
-            text,
+            apiPrompt,
             conversationId: resolvedId > 0 ? resolvedId : null,
             history: history,
           );
@@ -370,6 +421,53 @@ class ChatNotifier extends Notifier<ChatState> {
         state = state.copyWith(isSending: false);
       }
     }
+  }
+
+  /// Regenerates a reply by finding the closest preceding user prompt before [assistantMessageId].
+  Future<({ChatApiResponse reply, AutomationExecutionResult? execution})?>
+      regenerateResponse(int assistantMessageId) async {
+    if (state.isSending) {
+      return null;
+    }
+    final int idx = state.activeMessages
+        .indexWhere((ChatMessage m) => m.id == assistantMessageId);
+    if (idx <= 0) {
+      return null;
+    }
+    ChatMessage? precedingUser;
+    for (int i = idx - 1; i >= 0; i--) {
+      if (state.activeMessages[i].isUser) {
+        precedingUser = state.activeMessages[i];
+        break;
+      }
+    }
+    if (precedingUser == null) {
+      return null;
+    }
+    return sendTurn(
+      precedingUser.content,
+      attachments: precedingUser.attachments,
+    );
+  }
+
+  String _composeApiPrompt(
+    String visibleText,
+    List<ChatAttachment> attachments,
+  ) {
+    if (attachments.isEmpty) {
+      return visibleText;
+    }
+    final StringBuffer buffer = StringBuffer(visibleText);
+    for (final ChatAttachment file in attachments) {
+      final String sizePart =
+          file.formattedSize.isEmpty ? '' : ', ${file.formattedSize}';
+      buffer.write('\n\n[Attached ${file.kind.name}: ${file.name}$sizePart]');
+      final String? excerpt = file.textExcerpt?.trim();
+      if (excerpt != null && excerpt.isNotEmpty) {
+        buffer.write('\nContent excerpt:\n$excerpt');
+      }
+    }
+    return buffer.toString();
   }
 
   Future<void> approveMessageAction(int messageId) async {
