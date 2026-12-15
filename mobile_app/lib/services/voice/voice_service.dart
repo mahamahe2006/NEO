@@ -8,6 +8,8 @@ import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../automation/phone_automation_service.dart';
+
 /// Supported Siri/Alexa speech input locales.
 enum NeoVoiceLocale {
   auto('Auto', '', ''),
@@ -27,9 +29,11 @@ enum NeoVoiceLocale {
 
 /// Cross-platform Speech-to-Text + Text-to-Speech coordinator for Android & Chrome Web.
 class VoiceService {
-  VoiceService() {
+  VoiceService(this._phoneAutomation) {
     _configureTts();
   }
+
+  final PhoneAutomationService _phoneAutomation;
 
   final SpeechToText _speech = SpeechToText();
   final FlutterTts _tts = FlutterTts();
@@ -118,8 +122,8 @@ class VoiceService {
           listenMode: ListenMode.confirmation,
           partialResults: true,
           cancelOnError: true,
-          pauseFor: const Duration(seconds: 3),
-          listenFor: const Duration(seconds: 30),
+          pauseFor: const Duration(seconds: 5),
+          listenFor: const Duration(seconds: 35),
           localeId: locale.platformLocaleId,
         ),
       );
@@ -151,6 +155,20 @@ class VoiceService {
         await _speech.cancel();
       }
     } catch (_) {}
+  }
+
+  Future<void> playReplyAudio(
+    String text, {
+    String? audioBase64,
+    String languageCode = 'en-IN',
+  }) async {
+    if (audioBase64 != null && audioBase64.trim().isNotEmpty) {
+      final bool played = await _phoneAutomation.playAudioBase64(audioBase64);
+      if (played) {
+        return;
+      }
+    }
+    await speak(text, languageCode: languageCode);
   }
 
   Future<void> speak(
@@ -187,14 +205,24 @@ class VoiceService {
   }
 
   String _resolveTtsLanguage(String text, String requestedLang) {
-    final bool hasTamilScript = RegExp(r'[\u0B80-\u0BFF]').hasMatch(text);
-    if (hasTamilScript || requestedLang.toLowerCase().startsWith('ta')) {
+    if (RegExp(r'[\u0B80-\u0BFF]').hasMatch(text)) {
       return 'ta-IN';
     }
-    if (requestedLang.toLowerCase().startsWith('en')) {
-      return 'en-IN';
+    if (RegExp(r'[\u0D00-\u0D7F]').hasMatch(text)) {
+      return 'ml-IN';
     }
-    return 'en-US';
+    if (RegExp(r'[\u0C00-\u0C7F]').hasMatch(text)) {
+      return 'te-IN';
+    }
+    if (RegExp(r'[\u0900-\u097F]').hasMatch(text)) {
+      return 'hi-IN';
+    }
+    final String lower = requestedLang.toLowerCase();
+    if (lower.startsWith('ta')) return 'ta-IN';
+    if (lower.startsWith('ml')) return 'ml-IN';
+    if (lower.startsWith('te')) return 'te-IN';
+    if (lower.startsWith('hi')) return 'hi-IN';
+    return 'en-IN';
   }
 
   void dispose() {
@@ -205,7 +233,8 @@ class VoiceService {
 }
 
 final voiceServiceProvider = Provider<VoiceService>((Ref ref) {
-  final VoiceService service = VoiceService();
+  final VoiceService service =
+      VoiceService(ref.watch(phoneAutomationServiceProvider));
   ref.onDispose(service.dispose);
   return service;
 });

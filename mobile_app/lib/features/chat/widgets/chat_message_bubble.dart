@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/neo_colors.dart';
+import '../../../services/api/chat_api_service.dart';
 import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../models/chat_models.dart';
@@ -19,6 +20,7 @@ class ChatMessageBubble extends StatelessWidget {
     this.onApproveAction,
     this.onRejectAction,
     this.onOpenActionAgain,
+    this.onOpenAccessibilitySettings,
   });
 
   final ChatMessage message;
@@ -29,6 +31,7 @@ class ChatMessageBubble extends StatelessWidget {
   final VoidCallback? onApproveAction;
   final VoidCallback? onRejectAction;
   final VoidCallback? onOpenActionAgain;
+  final VoidCallback? onOpenAccessibilitySettings;
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +39,11 @@ class ChatMessageBubble extends StatelessWidget {
     final TextTheme textTheme = Theme.of(context).textTheme;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Color accentText = NeoColors.accentTextFor(context);
+    final String displayText = message.isUser || message.isNotice
+        ? message.content
+        : ChatApiService.cleanDisplayReply(
+            message.spokenReply ?? message.content,
+          );
 
     return TweenAnimationBuilder<double>(
       key: ValueKey<int>(message.id),
@@ -133,7 +141,7 @@ class ChatMessageBubble extends StatelessWidget {
                             ),
                           ),
                           child: SelectableText(
-                            message.content,
+                            displayText,
                             style: textTheme.bodyMedium?.copyWith(
                               color: message.isNotice
                                   ? colorScheme.error
@@ -192,9 +200,12 @@ class ChatMessageBubble extends StatelessWidget {
                         isApproved: message.actionApproved,
                         isRejected: message.actionRejected,
                         isRunning: false,
+                        needsAccessibilitySetup: message.needsAccessibility,
                         onApprove: onApproveAction,
                         onReject: onRejectAction,
                         onOpenAgain: onOpenActionAgain,
+                        onOpenAccessibilitySettings:
+                            onOpenAccessibilitySettings,
                       ),
                     ),
                 ],

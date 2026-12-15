@@ -13,10 +13,13 @@ import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../../services/api/chat_api_service.dart';
 import '../../../services/api/permission_service.dart';
 import '../../../services/authentication/auth_service.dart';
 import '../../../services/automation/automation_service.dart';
+import '../../../services/automation/phone_automation_service.dart';
 import '../../../services/voice/voice_service.dart';
+import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_motion.dart';
@@ -86,17 +89,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
 
-    if (fromVoice && outcome.reply.success) {
-      await ref
-          .read(voiceServiceProvider)
-          .speak(
-            (outcome.reply.spokenReply ?? outcome.reply.message).trim(),
-            languageCode: outcome.reply.detectedLang ?? 'en-IN',
-          );
-      if (!mounted) {
-        return;
-      }
-    }
+    // Manual Speak Only: do not auto-play TTS/audio when new replies arrive.
 
     final String? targetRoute = outcome.execution?.navigateRoute;
     if (targetRoute != null) {
@@ -343,7 +336,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final bool started = await ref
         .read(voiceServiceProvider)
         .startListening(
-          locale: NeoVoiceLocale.auto,
+          locale: NeoVoiceLocale.english,
           onTranscript: (String words, bool isFinal) {
             if (!mounted) {
               return;
@@ -386,6 +379,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (!started && mounted) {
       setState(() => _isListeningMic = false);
     }
+  }
+
+  Future<void> _approveChatAction(int messageId) async {
+    final AutomationExecutionResult? exec =
+        await ref.read(chatProvider.notifier).approveMessageAction(messageId);
+    if (!mounted || exec == null || !exec.requiresAccessibilitySetup) {
+      return;
+    }
+    await showEnableAccessibilityDialog(
+      context,
+      ref.read(phoneAutomationServiceProvider),
+    );
   }
 
   void _scrollToBottom() {
@@ -587,15 +592,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                   onCopy: () => unawaited(
                                     _handleCopyMessage(msg.content),
                                   ),
-                                  onSpeak: () => unawaited(
-                                    ref
-                                        .read(voiceServiceProvider)
-                                        .speak(
-                                          msg.spokenReply ?? msg.content,
-                                          languageCode:
-                                              msg.detectedLang ?? 'en-IN',
-                                        ),
-                                  ),
+                                  onSpeak: () {
+                                    final String spokenText =
+                                        ChatApiService.cleanDisplayReply(
+                                      msg.spokenReply ?? msg.content,
+                                    );
+                                    unawaited(
+                                      ref
+                                          .read(voiceServiceProvider)
+                                          .playReplyAudio(
+                                            spokenText,
+                                            audioBase64: msg.audioBase64,
+                                            languageCode:
+                                                msg.detectedLang ?? 'en-IN',
+                                          ),
+                                    );
+                                  },
                                   onRegenerate: () => unawaited(
                                     ref
                                         .read(chatProvider.notifier)
@@ -603,12 +615,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                   ),
                                   onFixTunnel: () =>
                                       showUpdateAiTunnelDialog(context, ref),
-                                  onApproveAction: () => ref
-                                      .read(chatProvider.notifier)
-                                      .approveMessageAction(msg.id),
+                                  onApproveAction: () =>
+                                      unawaited(_approveChatAction(msg.id)),
                                   onRejectAction: () => ref
                                       .read(chatProvider.notifier)
                                       .rejectMessageAction(msg.id),
+                                  onOpenAccessibilitySettings: () => unawaited(
+                                    ref
+                                        .read(phoneAutomationServiceProvider)
+                                        .openAccessibilitySettings(),
+                                  ),
                                   onOpenActionAgain: msg.action == null
                                       ? null
                                       : () => unawaited(

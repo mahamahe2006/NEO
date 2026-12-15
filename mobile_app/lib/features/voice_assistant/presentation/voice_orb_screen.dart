@@ -12,6 +12,7 @@ import '../../../core/theme/neo_colors.dart';
 import '../../../services/api/chat_api_service.dart';
 import '../../../services/api/permission_service.dart';
 import '../../../services/automation/automation_service.dart';
+import '../../../services/automation/phone_automation_service.dart';
 import '../../../services/voice/voice_service.dart';
 import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
@@ -34,7 +35,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
   final List<Map<String, String>> _history = <Map<String, String>>[];
 
   VoiceOrbState _voiceState = VoiceOrbState.idle;
-  final NeoVoiceLocale _selectedLocale = NeoVoiceLocale.auto;
+  final NeoVoiceLocale _selectedLocale = NeoVoiceLocale.english;
   final bool _handsFreeLoop = true;
   bool _userStoppedSession = false;
 
@@ -49,6 +50,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
   bool _actionApproved = false;
   bool _actionRejected = false;
   bool _actionRunning = false;
+  bool _needsAccessibilitySetup = false;
 
   bool _turnInFlight = false;
   bool _submittedCurrentSpeech = false;
@@ -82,8 +84,13 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
     }
 
     if (_voiceState == VoiceOrbState.speaking) {
-      _userStoppedSession = true;
       await ref.read(voiceServiceProvider).stopSpeaking();
+      if (_isPendingApproval) {
+        _userStoppedSession = false;
+        await _beginListening();
+        return;
+      }
+      _userStoppedSession = true;
       if (mounted) {
         setState(() {
           _voiceState = VoiceOrbState.idle;
@@ -119,17 +126,22 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
     }
 
     _submittedCurrentSpeech = false;
+    final bool keepPendingApproval = _isPendingApproval;
     setState(() {
       _voiceState = VoiceOrbState.listening;
       _transcript = '';
-      _replyText = '';
       _errorText = null;
       _isTunnelError = false;
-      _statusOverride = 'Listening... Speak now';
-      _activeAction = null;
-      _actionStatusText = null;
-      _actionApproved = false;
-      _actionRejected = false;
+      _statusOverride = keepPendingApproval
+          ? 'Listening for "Approve" or "Cancel"...'
+          : 'Listening... Speak now';
+      if (!keepPendingApproval) {
+        _replyText = '';
+        _activeAction = null;
+        _actionStatusText = null;
+        _actionApproved = false;
+        _actionRejected = false;
+      }
     });
 
     final bool started = await ref.read(voiceServiceProvider).startListening(
@@ -139,7 +151,11 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
           return;
         }
         setState(() => _transcript = words);
-        if (isFinal && words.trim().isNotEmpty && !_submittedCurrentSpeech) {
+        if (!_submittedCurrentSpeech &&
+            words.trim().isNotEmpty &&
+            (isFinal ||
+                (_isPendingApproval &&
+                    (_isApprovalPhrase(words) || _isRejectionPhrase(words))))) {
           unawaited(_submitVoiceTurn(words, allowContinueLoop: true));
         }
       },
@@ -164,12 +180,21 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
         if (!mounted || _submittedCurrentSpeech) {
           return;
         }
+        final String lower = message.toLowerCase();
+        if (lower.contains('speech_timeout') || lower.contains('no_match')) {
+          setState(() {
+            _voiceState = VoiceOrbState.idle;
+            _errorText = null;
+            _statusOverride = lower.contains('speech_timeout')
+                ? "Didn't hear speech — tap orb and speak."
+                : "Didn't catch that — tap orb and try again.";
+          });
+          return;
+        }
         setState(() {
           _voiceState = VoiceOrbState.idle;
           _statusOverride = 'Tap orb to talk';
-          _errorText = message == 'error_no_match'
-              ? 'Did not catch that clearly. Please speak again or type below.'
-              : 'Voice input unavailable ($message). You can type commands below.';
+          _errorText = 'Voice input unavailable ($message). You can type commands below.';
         });
       },
     );
@@ -180,6 +205,48 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
         _statusOverride = 'Tap orb to talk';
       });
     }
+  }
+
+  bool get _isPendingApproval =>
+      _activeAction != null &&
+      _activeAction!.requiresApproval &&
+      !_actionApproved &&
+      !_actionRejected &&
+      !_actionRunning;
+
+  bool _isApprovalPhrase(String text) {
+    final String lower = text
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^\w\s]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return RegExp(
+      r'\b(approve|approved|confirm|proceed|yes|ok|okay|pannu|pogu|seri|sari|aama|haan)\b',
+    ).hasMatch(lower) ||
+        lower == 'run' ||
+        lower == 'run it' ||
+        lower == 'do it' ||
+        lower == 'send' ||
+        lower == 'send it' ||
+        lower == 'go' ||
+        lower == 'go ahead';
+  }
+
+  bool _isRejectionPhrase(String text) {
+    final String lower = text
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^\w\s]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return RegExp(
+      r'\b(cancel|reject|rejected|abort|venda|vendam|venam|illa|pogakudathu|niruthu)\b',
+    ).hasMatch(lower) ||
+        lower == 'no' ||
+        lower == 'nope' ||
+        lower == 'stop' ||
+        lower == 'dont' ||
+        lower == 'do not' ||
+        lower == 'poga vendam';
   }
 
   bool _isStopPhrase(String text) {
@@ -200,6 +267,42 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
     final String prompt = rawInput.trim();
     if (prompt.isEmpty || _turnInFlight) {
       return;
+    }
+
+    if (_isPendingApproval) {
+      if (_isApprovalPhrase(prompt)) {
+        _submittedCurrentSpeech = true;
+        await ref.read(voiceServiceProvider).stopListening();
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _transcript = prompt;
+          _voiceState = VoiceOrbState.processing;
+          _statusOverride = 'Approved — running action...';
+        });
+        await _approveActiveAction();
+        return;
+      }
+
+      if (_isRejectionPhrase(prompt)) {
+        _submittedCurrentSpeech = true;
+        await ref.read(voiceServiceProvider).stopListening();
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _transcript = prompt;
+          _voiceState = VoiceOrbState.idle;
+          _statusOverride = 'Cancelled — did not run.';
+        });
+        await _rejectActiveAction();
+        await ref.read(voiceServiceProvider).playReplyAudio(
+              'Cancelled. Action will not run.',
+              languageCode: 'en-IN',
+            );
+        return;
+      }
     }
 
     if (_isStopPhrase(prompt)) {
@@ -249,9 +352,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
           history: recentHistory,
           language: _selectedLocale == NeoVoiceLocale.tamil
               ? 'ta-IN'
-              : _selectedLocale == NeoVoiceLocale.english
-                  ? 'en-IN'
-                  : 'auto',
+              : 'en-IN',
           source: 'voice',
         );
 
@@ -294,14 +395,20 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       }
     }
 
-    final String speakText =
-        (response.spokenReply ?? response.message).trim();
+    final bool needsVoiceApproval = action != null && action.requiresApproval;
+    final String baseSpeakText = ChatApiService.cleanDisplayReply(
+      response.spokenReply ?? response.message,
+    );
+    final String speakText = needsVoiceApproval
+        ? '$baseSpeakText Say Approve to run, or Cancel to stop.'
+        : baseSpeakText;
 
     if (execResult?.navigateRoute != null) {
       final String targetRoute = execResult!.navigateRoute!;
       unawaited(
-        ref.read(voiceServiceProvider).speak(
+        ref.read(voiceServiceProvider).playReplyAudio(
               speakText,
+              audioBase64: response.audioBase64,
               languageCode: response.detectedLang ?? 'en-IN',
             ),
       );
@@ -322,12 +429,31 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       }
     }
 
-    await ref.read(voiceServiceProvider).speak(
+    await ref.read(voiceServiceProvider).playReplyAudio(
           speakText,
+          audioBase64: response.audioBase64,
           languageCode: response.detectedLang ?? 'en-IN',
         );
 
     if (!mounted) {
+      return;
+    }
+
+    if (needsVoiceApproval) {
+      setState(() {
+        _voiceState = VoiceOrbState.completed;
+        _statusOverride = 'Waiting for approval — say "Approve" or "Cancel"';
+      });
+      if (!_userStoppedSession) {
+        _autoRelistenTimer = Timer(const Duration(milliseconds: 650), () {
+          if (mounted &&
+              _isPendingApproval &&
+              !_userStoppedSession &&
+              !_turnInFlight) {
+            unawaited(_beginListening());
+          }
+        });
+      }
       return;
     }
 
@@ -375,7 +501,40 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       _actionRunning = false;
       _actionApproved = result.executed;
       _actionStatusText = result.message;
+      _needsAccessibilitySetup = result.requiresAccessibilitySetup;
+      _voiceState = VoiceOrbState.idle;
+      _statusOverride =
+          result.executed ? 'Approved & executed.' : result.message;
     });
+    if (result.requiresAccessibilitySetup && mounted) {
+      await showEnableAccessibilityDialog(
+        context,
+        ref.read(phoneAutomationServiceProvider),
+      );
+      return;
+    }
+    if (result.navigateRoute != null && mounted) {
+      final String targetRoute = result.navigateRoute!;
+      if (targetRoute == 'open_history') {
+        await _openSavedActionsSheet();
+        return;
+      }
+      if (targetRoute != AppRoutes.voiceOrb) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        if (mounted) {
+          context.go(targetRoute);
+        }
+        return;
+      }
+    }
+    if (mounted && result.message.trim().isNotEmpty) {
+      await ref.read(voiceServiceProvider).playReplyAudio(
+            result.executed
+                ? 'Approved. ${result.message}'
+                : result.message,
+            languageCode: 'en-IN',
+          );
+    }
   }
 
   Future<void> _rejectActiveAction() async {
@@ -629,8 +788,14 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
                           isApproved: _actionApproved,
                           isRejected: _actionRejected,
                           isRunning: _actionRunning,
+                          needsAccessibilitySetup: _needsAccessibilitySetup,
                           onApprove: _approveActiveAction,
                           onReject: _rejectActiveAction,
+                          onOpenAccessibilitySettings: () => unawaited(
+                            ref
+                                .read(phoneAutomationServiceProvider)
+                                .openAccessibilitySettings(),
+                          ),
                           onOpenAgain: () => unawaited(
                             ref.read(automationServiceProvider).executeAction(
                                   _activeAction!,

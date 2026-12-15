@@ -409,10 +409,87 @@ class NeoActionHandler {
     );
   }
 
+  /// Resolves a phone contact's display name and dialable number using device Contacts.
+  Future<({bool granted, bool permanentlyDenied, String? displayName, String? phoneNumber, String? errorMessage})>
+      lookupContactNumber(String query) async {
+    final String cleanQuery = query.trim();
+    if (cleanQuery.isEmpty) {
+      return (
+        granted: true,
+        permanentlyDenied: false,
+        displayName: null,
+        phoneNumber: null,
+        errorMessage: 'Empty contact name.',
+      );
+    }
+
+    final String directDigits = _extractDialableNumber(cleanQuery);
+    if (directDigits.isNotEmpty &&
+        !RegExp(r'[A-Za-z\u0B80-\u0BFF]').hasMatch(cleanQuery)) {
+      return (
+        granted: true,
+        permanentlyDenied: false,
+        displayName: cleanQuery,
+        phoneNumber: directDigits,
+        errorMessage: null,
+      );
+    }
+
+    if (!_isAndroid) {
+      return (
+        granted: false,
+        permanentlyDenied: false,
+        displayName: null,
+        phoneNumber: null,
+        errorMessage: 'Contacts lookup runs on Android devices.',
+      );
+    }
+
+    final NeoPermissionCheckResult contactsCheck =
+        await _permissionManager.ensurePermission(
+      Permission.contacts,
+      featureLabel: 'Contacts',
+    );
+    if (!contactsCheck.granted) {
+      return (
+        granted: false,
+        permanentlyDenied: contactsCheck.permanentlyDenied,
+        displayName: null,
+        phoneNumber: null,
+        errorMessage: contactsCheck.message,
+      );
+    }
+
+    final _MatchedContact? match = await _findContactByName(cleanQuery);
+    if (match == null) {
+      return (
+        granted: true,
+        permanentlyDenied: false,
+        displayName: null,
+        phoneNumber: null,
+        errorMessage: 'No contact matching "$cleanQuery" was found on this phone.',
+      );
+    }
+
+    return (
+      granted: true,
+      permanentlyDenied: false,
+      displayName: match.displayName,
+      phoneNumber: match.phoneNumber,
+      errorMessage: null,
+    );
+  }
+
+  String _stripNonWord(String raw) => raw
+      .replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim()
+      .toLowerCase();
+
   Future<_MatchedContact?> _findContactByName(String query) async {
     try {
       final List<Contact> contacts = await _contactsLoader();
-      final String needle = query.trim().toLowerCase();
+      final String needle = _stripNonWord(query);
       if (needle.isEmpty) {
         return null;
       }
@@ -424,9 +501,9 @@ class NeoActionHandler {
         if (c.phones.isEmpty) {
           continue;
         }
-        final String full = c.displayName.trim().toLowerCase();
-        final String first = c.name.first.trim().toLowerCase();
-        final String last = c.name.last.trim().toLowerCase();
+        final String full = _stripNonWord(c.displayName);
+        final String first = _stripNonWord(c.name.first);
+        final String last = _stripNonWord(c.name.last);
 
         if (full == needle || first == needle || last == needle) {
           return _toMatchedContact(c);

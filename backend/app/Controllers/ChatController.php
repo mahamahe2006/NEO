@@ -133,6 +133,7 @@ final class ChatController
                 'detected_lang' => $turn['detected_lang'],
                 'action' => $turn['action'],
                 'requires_approval' => $turn['requires_approval'],
+                'audio_base64' => $turn['audio_base64'] ?? null,
             ];
             if ($persistedConversation !== null) {
                 $payload['conversation'] = $persistedConversation;

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">Allows NEO AI to open approved apps like Calendar or Google Keep and populate fields only when you tap Approve &amp; Run.</string>
+</resources>

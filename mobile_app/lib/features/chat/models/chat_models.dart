@@ -106,11 +106,13 @@ class ChatMessage {
     this.isTunnelError = false,
     this.spokenReply,
     this.detectedLang,
+    this.audioBase64,
     this.action,
     this.actionStatus,
     this.actionApproved = false,
     this.actionRejected = false,
     this.attachments = const <ChatAttachment>[],
+    this.needsAccessibility = false,
   });
 
   final int id;
@@ -121,11 +123,13 @@ class ChatMessage {
   final bool isTunnelError;
   final String? spokenReply;
   final String? detectedLang;
+  final String? audioBase64;
   final AgentActionModel? action;
   final String? actionStatus;
   final bool actionApproved;
   final bool actionRejected;
   final List<ChatAttachment> attachments;
+  final bool needsAccessibility;
 
   bool get isUser => role == 'user';
 
@@ -134,6 +138,7 @@ class ChatMessage {
     bool? actionApproved,
     bool? actionRejected,
     List<ChatAttachment>? attachments,
+    bool? needsAccessibility,
   }) {
     return ChatMessage(
       id: id,
@@ -144,11 +149,13 @@ class ChatMessage {
       isTunnelError: isTunnelError,
       spokenReply: spokenReply,
       detectedLang: detectedLang,
+      audioBase64: audioBase64,
       action: action,
       actionStatus: actionStatus ?? this.actionStatus,
       actionApproved: actionApproved ?? this.actionApproved,
       actionRejected: actionRejected ?? this.actionRejected,
       attachments: attachments ?? this.attachments,
+      needsAccessibility: needsAccessibility ?? this.needsAccessibility,
     );
   }
 

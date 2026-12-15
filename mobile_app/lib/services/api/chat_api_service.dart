@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -70,6 +72,43 @@ class AgentActionModel {
     return url is String && url.trim().isNotEmpty ? url.trim() : null;
   }
 
+  String get targetApp => (payload['target_app'] ?? '').toString().trim();
+
+  String? get packageName {
+    final dynamic raw = payload['package_name'];
+    return raw is String && raw.trim().isNotEmpty ? raw.trim() : null;
+  }
+
+  Map<String, String> get automationFields {
+    final dynamic raw = payload['fields'];
+    if (raw is! Map) {
+      return const <String, String>{};
+    }
+    final Map<String, String> clean = <String, String>{};
+    raw.forEach((dynamic k, dynamic v) {
+      final String val = (v ?? '').toString().trim();
+      if (val.isNotEmpty) {
+        clean[k.toString()] = val;
+      }
+    });
+    return clean;
+  }
+
+  List<Map<String, dynamic>> get automationSteps {
+    final dynamic raw = payload['steps'];
+    if (raw is! List) {
+      return const <Map<String, dynamic>>[];
+    }
+    return raw
+        .whereType<Map<dynamic, dynamic>>()
+        .map(
+          (Map<dynamic, dynamic> step) => step.map(
+            (dynamic k, dynamic v) => MapEntry<String, dynamic>(k.toString(), v),
+          ),
+        )
+        .toList();
+  }
+
   List<AgentActionModel> get listedItems {
     final dynamic items = payload['items'];
     if (items is! List) {
@@ -89,6 +128,7 @@ class ChatApiResponse {
     required this.message,
     this.spokenReply,
     this.detectedLang,
+    this.audioBase64,
     this.action,
     this.source,
     this.conversation,
@@ -100,6 +140,7 @@ class ChatApiResponse {
   final String message;
   final String? spokenReply;
   final String? detectedLang;
+  final String? audioBase64;
   final AgentActionModel? action;
   final String? source;
   final ChatConversation? conversation;
@@ -127,6 +168,87 @@ class ChatApiService {
     }
   }
 
+  static String resolveRequestLanguage(
+    String text, {
+    String preferred = 'en-IN',
+  }) {
+    final String cleanPref = preferred.trim().toLowerCase();
+    if (cleanPref == 'ta-in' ||
+        cleanPref == 'ml-in' ||
+        cleanPref == 'te-in' ||
+        cleanPref == 'hi-in' ||
+        cleanPref == 'tanglish') {
+      return preferred;
+    }
+
+    if (RegExp(r'[\u0B80-\u0BFF]').hasMatch(text)) return 'ta-IN';
+    if (RegExp(r'[\u0D00-\u0D7F]').hasMatch(text)) return 'ml-IN';
+    if (RegExp(r'[\u0C00-\u0C7F]').hasMatch(text)) return 'te-IN';
+    if (RegExp(r'[\u0900-\u097F]').hasMatch(text)) return 'hi-IN';
+
+    final RegExpMatch? explicit = RegExp(
+      r'\b(?:translate\s+(?:to|into)|reply\s+in|speak\s+in|answer\s+in|in)\s+(tamil|tanglish|malayalam|telugu|hindi)\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (explicit != null) {
+      return switch (explicit.group(1)!.toLowerCase()) {
+        'tamil' => 'ta-IN',
+        'malayalam' => 'ml-IN',
+        'telugu' => 'te-IN',
+        'hindi' => 'hi-IN',
+        'tanglish' => 'tanglish',
+        _ => 'en-IN',
+      };
+    }
+
+    return 'en-IN';
+  }
+
+  static String cleanDisplayReply(String raw) {
+    String text = raw.trim();
+    if (text.startsWith('{') && text.endsWith('}')) {
+      try {
+        final dynamic decoded = jsonDecode(text);
+        if (decoded is Map<String, dynamic>) {
+          for (final String key in const <String>[
+            'spoken_reply',
+            'reply',
+            'message',
+            'text',
+          ]) {
+            final dynamic val = decoded[key];
+            if (val is String && val.trim().isNotEmpty) {
+              text = val.trim();
+              break;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    text = text.replaceAll(
+      RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false),
+      '',
+    );
+    text = text.replaceAll(
+      RegExp(r'\[\[ACTION:\s*\{.*?\}\s*\]\]', caseSensitive: false, dotAll: true),
+      '',
+    );
+    text = text.replaceFirst(
+      RegExp(r'^\s*"?(?:spoken_reply|reply)"?\s*:\s*', caseSensitive: false),
+      '',
+    );
+    text = text.replaceFirst(
+      RegExp(r'\s+(?:en-IN|en-US|ta-IN|ml-IN|te-IN|hi-IN)\s*$'),
+      '',
+    );
+    text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text.startsWith('"') && text.endsWith('"') && text.length >= 2) {
+      text = text.substring(1, text.length - 1).trim();
+    }
+    return text;
+  }
+
   Future<ChatApiResponse> sendMessage(
     String text, {
     int? conversationId,
@@ -135,7 +257,7 @@ class ChatApiService {
     final Map<String, dynamic> payload = <String, dynamic>{
       'message': text,
       'history': history,
-      'language': 'auto',
+      'language': resolveRequestLanguage(text),
     };
     if (conversationId != null && conversationId > 0) {
       payload['conversation_id'] = conversationId;
@@ -146,7 +268,7 @@ class ChatApiService {
   Future<ChatApiResponse> sendAgentTurn(
     String text, {
     List<Map<String, String>> history = const <Map<String, String>>[],
-    String language = 'auto',
+    String language = 'en-IN',
     String source = 'voice',
   }) {
     return _postTurn(
@@ -154,7 +276,7 @@ class ChatApiService {
       <String, dynamic>{
         'message': text,
         'history': history,
-        'language': language,
+        'language': resolveRequestLanguage(text, preferred: language),
         'source': source,
       },
     );
@@ -330,26 +452,30 @@ class ChatApiService {
       );
 
       final dynamic body = response.data;
-      if (response.statusCode == 200 &&
-          body is Map<String, dynamic> &&
-          body['reply'] is String) {
-        final dynamic rawAction = body['action'];
-        final dynamic rawConvo = body['conversation'];
-        return ChatApiResponse(
-          success: true,
-          message: body['reply'] as String,
-          spokenReply: body['spoken_reply'] is String
-              ? body['spoken_reply'] as String
-              : body['reply'] as String,
-          detectedLang: body['detected_lang'] as String?,
-          action: rawAction is Map<String, dynamic>
-              ? AgentActionModel.fromJson(rawAction)
-              : null,
-          source: body['source'] as String?,
-          conversation: rawConvo is Map<String, dynamic>
-              ? ChatConversation.fromJson(rawConvo)
-              : null,
-        );
+      if (response.statusCode == 200 && body is Map<String, dynamic>) {
+        final String rawSpoken = body['spoken_reply'] is String &&
+                (body['spoken_reply'] as String).trim().isNotEmpty
+            ? body['spoken_reply'] as String
+            : (body['reply'] is String ? body['reply'] as String : '');
+        final String cleanMessage = cleanDisplayReply(rawSpoken);
+        if (cleanMessage.isNotEmpty) {
+          final dynamic rawAction = body['action'] ?? body['ui_action'];
+          final dynamic rawConvo = body['conversation'];
+          return ChatApiResponse(
+            success: true,
+            message: cleanMessage,
+            spokenReply: cleanMessage,
+            detectedLang: body['detected_lang'] as String? ?? 'en-IN',
+            audioBase64: body['audio_base64'] as String?,
+            action: rawAction is Map<String, dynamic>
+                ? AgentActionModel.fromJson(rawAction)
+                : null,
+            source: body['source'] as String?,
+            conversation: rawConvo is Map<String, dynamic>
+                ? ChatConversation.fromJson(rawConvo)
+                : null,
+          );
+        }
       }
 
       return const ChatApiResponse(

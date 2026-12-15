@@ -5,10 +5,32 @@ class ApiConfig {
   ApiConfig._();
 
   static const String _envOverride = String.fromEnvironment('NEO_API_BASE_URL');
+  static String? _runtimeBaseUrl;
+
+  /// Development Android candidates tried automatically when no compile-time
+  /// `NEO_API_BASE_URL` override is provided:
+  /// - `127.0.0.1:5000` (physical phone via `adb reverse tcp:5000 tcp:5000`)
+  /// - `10.16.238.219:5000` (physical phone over laptop Wi-Fi LAN)
+  /// - `10.0.2.2:5000` (Android Emulator host alias)
+  static const List<String> androidCandidates = <String>[
+    'http://127.0.0.1:5000',
+    'http://10.16.238.219:5000',
+    'http://10.0.2.2:5000',
+  ];
+
+  static bool get hasEnvOverride => _envOverride.isNotEmpty;
+
+  static void setRuntimeBaseUrl(String? url) {
+    final String clean = (url ?? '').trim();
+    _runtimeBaseUrl = clean.isEmpty ? null : clean.replaceAll(RegExp(r'/+$'), '');
+  }
 
   static String get baseUrl {
     if (_envOverride.isNotEmpty) {
       return _envOverride;
+    }
+    if (_runtimeBaseUrl != null && _runtimeBaseUrl!.isNotEmpty) {
+      return _runtimeBaseUrl!;
     }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return 'http://10.0.2.2:5000';
@@ -29,6 +51,7 @@ class ApiConfig {
   static const String mePath = '/api/auth/me';
   static const String forgotPasswordPath = '/api/auth/forgot-password';
 
+  static const Duration connectTimeout = Duration(seconds: 8);
   static const Duration requestTimeout = Duration(seconds: 20);
   static const Duration chatTimeout = Duration(seconds: 65);
 }
