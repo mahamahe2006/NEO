@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../services/api/chat_api_service.dart';
 import '../../../services/authentication/auth_service.dart';
 import '../../../services/automation/automation_service.dart';
+import '../../../services/neo_action_handler.dart';
 import '../models/chat_models.dart';
 
 /// Immutable UI state for NEO AI Chat & Sidebar History.
@@ -14,6 +15,8 @@ class ChatState {
     this.selectedSection = ChatNavSection.newChat,
     this.searchQuery = '',
     this.selectedModelId,
+    this.pendingDisambiguation,
+    this.pendingDisambiguationMessageId,
     this.isLoadingHistory = false,
     this.isLoadingConversation = false,
     this.isSending = false,
@@ -26,6 +29,8 @@ class ChatState {
   final ChatNavSection selectedSection;
   final String searchQuery;
   final String? selectedModelId;
+  final PendingContactSelection? pendingDisambiguation;
+  final int? pendingDisambiguationMessageId;
   final bool isLoadingHistory;
   final bool isLoadingConversation;
   final bool isSending;
@@ -72,6 +77,8 @@ class ChatState {
     ChatNavSection? selectedSection,
     String? searchQuery,
     Object? selectedModelId = _sentinel,
+    Object? pendingDisambiguation = _sentinel,
+    Object? pendingDisambiguationMessageId = _sentinel,
     bool? isLoadingHistory,
     bool? isLoadingConversation,
     bool? isSending,
@@ -88,6 +95,13 @@ class ChatState {
       selectedModelId: identical(selectedModelId, _sentinel)
           ? this.selectedModelId
           : selectedModelId as String?,
+      pendingDisambiguation: identical(pendingDisambiguation, _sentinel)
+          ? this.pendingDisambiguation
+          : pendingDisambiguation as PendingContactSelection?,
+      pendingDisambiguationMessageId:
+          identical(pendingDisambiguationMessageId, _sentinel)
+              ? this.pendingDisambiguationMessageId
+              : pendingDisambiguationMessageId as int?,
       isLoadingHistory: isLoadingHistory ?? this.isLoadingHistory,
       isLoadingConversation:
           isLoadingConversation ?? this.isLoadingConversation,
@@ -166,6 +180,8 @@ class ChatNotifier extends Notifier<ChatState> {
       activeConversationId: null,
       activeMessages: const <ChatMessage>[],
       selectedSection: ChatNavSection.newChat,
+      pendingDisambiguation: null,
+      pendingDisambiguationMessageId: null,
     );
   }
 
@@ -206,6 +222,8 @@ class ChatNotifier extends Notifier<ChatState> {
       activeMessages: conversation.messages,
       selectedSection: ChatNavSection.history,
       isLoadingConversation: conversation.id > 0,
+      pendingDisambiguation: null,
+      pendingDisambiguationMessageId: null,
     );
 
     if (conversation.id <= 0) {
@@ -255,6 +273,14 @@ class ChatNotifier extends Notifier<ChatState> {
     final String visibleText = text.isNotEmpty
         ? text
         : 'Analyze attached ${attachments.first.isImage ? 'image' : 'file'}: ${attachments.first.name}';
+
+    // Intercept conversational contact follow-up replies ("Maha clg", "the second one",
+    // "2", "Cancel") before sending to the general AI prompt.
+    final PendingContactSelection? pending = state.pendingDisambiguation;
+    if (pending != null && attachments.isEmpty) {
+      return _handlePendingContactFollowUp(visibleText, pending);
+    }
+
     final String apiPrompt = _composeApiPrompt(visibleText, attachments);
 
     final DateTime now = DateTime.now();
@@ -336,20 +362,27 @@ class ChatNotifier extends Notifier<ChatState> {
       }
 
       final DateTime replyTime = DateTime.now();
+      final bool hasDisambiguation =
+          execResult != null &&
+          execResult.needsDisambiguation &&
+          execResult.pendingContactSelection != null;
+      final int assistantMsgId = _localMessageCounter++;
       final ChatMessage assistantMsg = ChatMessage(
-        id: _localMessageCounter++,
+        id: assistantMsgId,
         role: 'assistant',
-        content: reply.message,
+        content: hasDisambiguation ? execResult.message : reply.message,
         createdAt: replyTime,
         isNotice: !reply.success,
         isTunnelError: reply.isTunnelError,
-        spokenReply: reply.spokenReply,
+        spokenReply: hasDisambiguation ? execResult.message : reply.spokenReply,
         detectedLang: reply.detectedLang,
         audioBase64: reply.audioBase64,
         action: action,
         actionStatus: execResult?.message,
         actionApproved: execResult?.executed ?? false,
         needsAccessibility: execResult?.requiresAccessibilitySetup ?? false,
+        contactDisambiguation:
+            hasDisambiguation ? execResult.pendingContactSelection : null,
       );
 
       final int currentActiveId = state.activeConversationId ?? resolvedId;
@@ -389,6 +422,11 @@ class ChatNotifier extends Notifier<ChatState> {
             stillViewingThisThread ? completedMessages : state.activeMessages,
         conversations: updatedList,
         isSending: false,
+        pendingDisambiguation: stillViewingThisThread && hasDisambiguation
+            ? execResult.pendingContactSelection
+            : null,
+        pendingDisambiguationMessageId:
+            stillViewingThisThread && hasDisambiguation ? assistantMsgId : null,
       );
 
       return (reply: reply, execution: execResult);
@@ -472,6 +510,191 @@ class ChatNotifier extends Notifier<ChatState> {
     return buffer.toString();
   }
 
+  Future<({ChatApiResponse reply, AutomationExecutionResult? execution})?>
+      _handlePendingContactFollowUp(
+    String userText,
+    PendingContactSelection pending,
+  ) async {
+    final DateTime now = DateTime.now();
+    final int? disambigMsgId = state.pendingDisambiguationMessageId;
+    final ContactFollowUpResolution decision =
+        NeoActionHandler.resolveContactSelectionInput(
+      userText,
+      pending.matches,
+    );
+
+    final ChatMessage userMsg = ChatMessage(
+      id: _localMessageCounter++,
+      role: 'user',
+      content: userText,
+      createdAt: now,
+    );
+
+    if (decision.isCancel) {
+      final List<ChatMessage> updated = state.activeMessages.map((ChatMessage m) {
+        return m.id == disambigMsgId
+            ? m.copyWith(disambiguationCancelled: true)
+            : m;
+      }).toList()
+        ..add(userMsg)
+        ..add(
+          ChatMessage(
+            id: _localMessageCounter++,
+            role: 'assistant',
+            content: 'Cancelled. No action was run.',
+            createdAt: DateTime.now(),
+          ),
+        );
+      state = state.copyWith(
+        activeMessages: updated,
+        pendingDisambiguation: null,
+        pendingDisambiguationMessageId: null,
+      );
+      return (
+        reply: const ChatApiResponse(
+          success: true,
+          message: 'Cancelled. No action was run.',
+        ),
+        execution: const AutomationExecutionResult(
+          executed: false,
+          message: 'Cancelled. No action was run.',
+        ),
+      );
+    }
+
+    if (decision.selected == null) {
+      final String listLabel = pending.matches
+          .asMap()
+          .entries
+          .map((MapEntry<int, NeoContactCandidate> e) =>
+              '${e.key + 1}. ${e.value.displayName}')
+          .join(', ');
+      final String clarification =
+          'Please pick one of the matching contacts ($listLabel), say/type the number, or tap Cancel.';
+      final List<ChatMessage> updated = <ChatMessage>[
+        ...state.activeMessages,
+        userMsg,
+        ChatMessage(
+          id: _localMessageCounter++,
+          role: 'assistant',
+          content: clarification,
+          createdAt: DateTime.now(),
+        ),
+      ];
+      state = state.copyWith(activeMessages: updated);
+      return (
+        reply: ChatApiResponse(success: true, message: clarification),
+        execution: AutomationExecutionResult(
+          executed: false,
+          needsDisambiguation: true,
+          pendingContactSelection: pending,
+          message: clarification,
+        ),
+      );
+    }
+
+    final NeoContactCandidate chosen = decision.selected!;
+    final AutomationExecutionResult exec = await ref
+        .read(automationServiceProvider)
+        .executeSelectedContactAction(pending, chosen);
+
+    final List<ChatMessage> updated = state.activeMessages.map((ChatMessage m) {
+      return m.id == disambigMsgId
+          ? m.copyWith(
+              selectedContactName: chosen.displayName,
+              actionApproved: exec.executed,
+              actionStatus: exec.message,
+            )
+          : m;
+    }).toList()
+      ..add(userMsg)
+      ..add(
+        ChatMessage(
+          id: _localMessageCounter++,
+          role: 'assistant',
+          content: exec.message,
+          createdAt: DateTime.now(),
+        ),
+      );
+
+    state = state.copyWith(
+      activeMessages: updated,
+      pendingDisambiguation: null,
+      pendingDisambiguationMessageId: null,
+    );
+    return (
+      reply: ChatApiResponse(success: true, message: exec.message),
+      execution: exec,
+    );
+  }
+
+  /// Resolves pending contact disambiguation via card tap.
+  Future<AutomationExecutionResult?> selectDisambiguatedContact(
+    int messageId,
+    NeoContactCandidate candidate,
+  ) async {
+    final ChatMessage? target = state.activeMessages
+        .cast<ChatMessage?>()
+        .firstWhere((ChatMessage? m) => m?.id == messageId, orElse: () => null);
+    final PendingContactSelection? pending =
+        target?.contactDisambiguation ?? state.pendingDisambiguation;
+    if (pending == null) {
+      return null;
+    }
+
+    final AutomationExecutionResult exec = await ref
+        .read(automationServiceProvider)
+        .executeSelectedContactAction(pending, candidate);
+
+    final List<ChatMessage> updated = state.activeMessages.map((ChatMessage m) {
+      if (m.id == messageId) {
+        return m.copyWith(
+          selectedContactName: candidate.displayName,
+          actionApproved: exec.executed,
+          actionStatus: exec.message,
+        );
+      }
+      return m;
+    }).toList()
+      ..add(
+        ChatMessage(
+          id: _localMessageCounter++,
+          role: 'assistant',
+          content: exec.message,
+          createdAt: DateTime.now(),
+        ),
+      );
+
+    state = state.copyWith(
+      activeMessages: updated,
+      pendingDisambiguation: null,
+      pendingDisambiguationMessageId: null,
+    );
+    return exec;
+  }
+
+  /// Cancels an active contact disambiguation card cleanly.
+  void cancelDisambiguatedContact(int messageId) {
+    final List<ChatMessage> updated = state.activeMessages.map((ChatMessage m) {
+      return m.id == messageId
+          ? m.copyWith(disambiguationCancelled: true)
+          : m;
+    }).toList()
+      ..add(
+        ChatMessage(
+          id: _localMessageCounter++,
+          role: 'assistant',
+          content: 'Cancelled. No action was run.',
+          createdAt: DateTime.now(),
+        ),
+      );
+    state = state.copyWith(
+      activeMessages: updated,
+      pendingDisambiguation: null,
+      pendingDisambiguationMessageId: null,
+    );
+  }
+
   Future<AutomationExecutionResult?> approveMessageAction(int messageId) async {
     final ChatMessage? target = state.activeMessages
         .cast<ChatMessage?>()
@@ -483,6 +706,27 @@ class ChatNotifier extends Notifier<ChatState> {
     final AutomationExecutionResult exec = await ref
         .read(automationServiceProvider)
         .executeAction(action, userApproved: true);
+
+    if (exec.needsDisambiguation && exec.pendingContactSelection != null) {
+      final int promptMsgId = _localMessageCounter++;
+      final List<ChatMessage> updated = <ChatMessage>[
+        ...state.activeMessages,
+        ChatMessage(
+          id: promptMsgId,
+          role: 'assistant',
+          content: exec.message,
+          createdAt: DateTime.now(),
+          contactDisambiguation: exec.pendingContactSelection,
+        ),
+      ];
+      state = state.copyWith(
+        activeMessages: updated,
+        pendingDisambiguation: exec.pendingContactSelection,
+        pendingDisambiguationMessageId: promptMsgId,
+      );
+      return exec;
+    }
+
     _updateMessageById(
       messageId,
       target.copyWith(

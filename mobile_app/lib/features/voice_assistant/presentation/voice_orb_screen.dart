@@ -13,11 +13,13 @@ import '../../../services/api/chat_api_service.dart';
 import '../../../services/api/permission_service.dart';
 import '../../../services/automation/automation_service.dart';
 import '../../../services/automation/phone_automation_service.dart';
+import '../../../services/neo_action_handler.dart';
 import '../../../services/voice/voice_service.dart';
 import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../../../shared/widgets/neo_tunnel_dialog.dart';
+import '../../chat/widgets/contact_disambiguation_card.dart';
 import '../widgets/voice_orb_stage.dart';
 import '../widgets/voice_waveform.dart';
 
@@ -51,6 +53,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
   bool _actionRejected = false;
   bool _actionRunning = false;
   bool _needsAccessibilitySetup = false;
+  PendingContactSelection? _pendingContactSelection;
 
   bool _turnInFlight = false;
   bool _submittedCurrentSpeech = false;
@@ -85,7 +88,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
 
     if (_voiceState == VoiceOrbState.speaking) {
       await ref.read(voiceServiceProvider).stopSpeaking();
-      if (_isPendingApproval) {
+      if (_isPendingApproval || _pendingContactSelection != null) {
         _userStoppedSession = false;
         await _beginListening();
         return;
@@ -269,6 +272,11 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       return;
     }
 
+    if (_pendingContactSelection != null) {
+      await _handleVoiceDisambiguationReply(prompt);
+      return;
+    }
+
     if (_isPendingApproval) {
       if (_isApprovalPhrase(prompt)) {
         _submittedCurrentSpeech = true;
@@ -339,6 +347,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       _actionStatusText = null;
       _actionApproved = false;
       _actionRejected = false;
+      _pendingContactSelection = null;
     });
 
     final List<Map<String, String>> recentHistory = _history.length > 10
@@ -391,13 +400,24 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
         setState(() {
           _actionStatusText = execResult!.message;
           _actionApproved = execResult.executed;
+          if (execResult.needsDisambiguation &&
+              execResult.pendingContactSelection != null) {
+            _pendingContactSelection = execResult.pendingContactSelection;
+            _replyText = execResult.message;
+          }
         });
       }
     }
 
-    final bool needsVoiceApproval = action != null && action.requiresApproval;
+    final bool needsContactPick = _pendingContactSelection != null;
+    final bool needsVoiceApproval =
+        !needsContactPick && action != null && action.requiresApproval;
     final String baseSpeakText = ChatApiService.cleanDisplayReply(
-      response.spokenReply ?? response.message,
+      needsContactPick
+          ? _pendingContactSelection == null
+              ? (response.spokenReply ?? response.message)
+              : execResult!.message
+          : (response.spokenReply ?? response.message),
     );
     final String speakText = needsVoiceApproval
         ? '$baseSpeakText Say Approve to run, or Cancel to stop.'
@@ -436,6 +456,24 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
         );
 
     if (!mounted) {
+      return;
+    }
+
+    if (needsContactPick) {
+      setState(() {
+        _voiceState = VoiceOrbState.completed;
+        _statusOverride = 'Say a contact name/number or tap a card';
+      });
+      if (!_userStoppedSession) {
+        _autoRelistenTimer = Timer(const Duration(milliseconds: 650), () {
+          if (mounted &&
+              _pendingContactSelection != null &&
+              !_userStoppedSession &&
+              !_turnInFlight) {
+            unawaited(_beginListening());
+          }
+        });
+      }
       return;
     }
 
@@ -497,6 +535,31 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
     if (!mounted) {
       return;
     }
+    if (result.needsDisambiguation && result.pendingContactSelection != null) {
+      setState(() {
+        _actionRunning = false;
+        _pendingContactSelection = result.pendingContactSelection;
+        _replyText = result.message;
+        _actionStatusText = result.message;
+        _voiceState = VoiceOrbState.completed;
+        _statusOverride = 'Say a contact name/number or tap a card';
+      });
+      await ref.read(voiceServiceProvider).playReplyAudio(
+            result.message,
+            languageCode: 'en-IN',
+          );
+      if (mounted && !_userStoppedSession) {
+        _autoRelistenTimer = Timer(const Duration(milliseconds: 650), () {
+          if (mounted &&
+              _pendingContactSelection != null &&
+              !_userStoppedSession &&
+              !_turnInFlight) {
+            unawaited(_beginListening());
+          }
+        });
+      }
+      return;
+    }
     setState(() {
       _actionRunning = false;
       _actionApproved = result.executed;
@@ -552,6 +615,115 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       _actionRejected = true;
       _actionStatusText = 'Action cancelled.';
     });
+  }
+
+  Future<void> _handleVoiceDisambiguationReply(String prompt) async {
+    final PendingContactSelection? pending = _pendingContactSelection;
+    if (pending == null) {
+      return;
+    }
+    _submittedCurrentSpeech = true;
+    await ref.read(voiceServiceProvider).stopListening();
+    if (!mounted) {
+      return;
+    }
+
+    final ContactFollowUpResolution decision =
+        NeoActionHandler.resolveContactSelectionInput(prompt, pending.matches);
+    if (decision.isCancel) {
+      await _cancelVoiceContactSelection(spokenFeedback: true);
+      return;
+    }
+    if (decision.selected == null) {
+      final String clarify =
+          'Please say one of the contact names (${pending.matches.map((NeoContactCandidate c) => c.displayName).join(', ')}) or say Cancel.';
+      setState(() {
+        _transcript = prompt;
+        _replyText = clarify;
+        _voiceState = VoiceOrbState.speaking;
+        _statusOverride = 'Which contact would you like?';
+      });
+      await ref.read(voiceServiceProvider).playReplyAudio(
+            clarify,
+            languageCode: 'en-IN',
+          );
+      if (mounted) {
+        setState(() {
+          _voiceState = VoiceOrbState.completed;
+          _statusOverride = 'Say a contact name/number or tap a card';
+        });
+        if (!_userStoppedSession) {
+          _autoRelistenTimer = Timer(const Duration(milliseconds: 650), () {
+            if (mounted &&
+                _pendingContactSelection != null &&
+                !_userStoppedSession &&
+                !_turnInFlight) {
+              unawaited(_beginListening());
+            }
+          });
+        }
+      }
+      return;
+    }
+
+    setState(() {
+      _transcript = prompt;
+      _voiceState = VoiceOrbState.processing;
+      _statusOverride = 'Selected ${decision.selected!.displayName}...';
+    });
+    await _selectVoiceContactCandidate(decision.selected!);
+  }
+
+  Future<void> _selectVoiceContactCandidate(
+    NeoContactCandidate candidate,
+  ) async {
+    final PendingContactSelection? pending = _pendingContactSelection;
+    if (pending == null) {
+      return;
+    }
+    final AutomationExecutionResult outcome = await ref
+        .read(automationServiceProvider)
+        .executeSelectedContactAction(pending, candidate);
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _pendingContactSelection = null;
+      _replyText = outcome.message;
+      _actionApproved = outcome.executed;
+      _actionStatusText = outcome.message;
+      _voiceState = VoiceOrbState.speaking;
+      _statusOverride = outcome.executed ? 'Running...' : outcome.message;
+    });
+
+    await ref.read(voiceServiceProvider).playReplyAudio(
+          outcome.message,
+          languageCode: 'en-IN',
+        );
+    if (mounted) {
+      setState(() {
+        _voiceState = VoiceOrbState.idle;
+        _statusOverride = outcome.executed ? 'Done' : outcome.message;
+      });
+    }
+  }
+
+  Future<void> _cancelVoiceContactSelection({bool spokenFeedback = true}) async {
+    setState(() {
+      _pendingContactSelection = null;
+      _actionRejected = true;
+      _actionStatusText = 'Cancelled. No action was run.';
+      _replyText = 'Cancelled. No action was run.';
+      _voiceState = VoiceOrbState.idle;
+      _statusOverride = 'Cancelled.';
+    });
+    if (spokenFeedback) {
+      await ref.read(voiceServiceProvider).playReplyAudio(
+            'Cancelled. Action will not run.',
+            languageCode: 'en-IN',
+          );
+    }
   }
 
   Future<void> _openSavedActionsSheet() async {
@@ -726,6 +898,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
           final Widget? transcriptPanel = (_transcript.isNotEmpty ||
                   _replyText.isNotEmpty ||
                   _errorText != null ||
+                  _pendingContactSelection != null ||
                   _activeAction != null)
               ? Container(
                   width: double.infinity,
@@ -781,7 +954,17 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
                           ),
                         ],
                       ],
-                      if (_activeAction != null)
+                      if (_pendingContactSelection != null)
+                        ContactDisambiguationCard(
+                          selection: _pendingContactSelection!,
+                          onSelectContact: (NeoContactCandidate c) =>
+                              unawaited(_selectVoiceContactCandidate(c)),
+                          onCancel: () => unawaited(
+                            _cancelVoiceContactSelection(spokenFeedback: false),
+                          ),
+                        ),
+                      if (_activeAction != null &&
+                          _pendingContactSelection == null)
                         NeoActionCard(
                           action: _activeAction!,
                           statusMessage: _actionStatusText,

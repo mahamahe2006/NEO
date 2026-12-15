@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/neo_colors.dart';
 import '../../../services/api/chat_api_service.dart';
+import '../../../services/neo_action_handler.dart';
 import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../models/chat_models.dart';
+import 'contact_disambiguation_card.dart';
 
 /// Animated NEO AI user or assistant chat message bubble supporting Dark Obsidian
 /// and Wabi Light themes, file/image attachments, Copy / Read Aloud / Regenerate actions,
@@ -21,6 +23,8 @@ class ChatMessageBubble extends StatelessWidget {
     this.onRejectAction,
     this.onOpenActionAgain,
     this.onOpenAccessibilitySettings,
+    this.onSelectContact,
+    this.onCancelContactSelection,
   });
 
   final ChatMessage message;
@@ -32,6 +36,8 @@ class ChatMessageBubble extends StatelessWidget {
   final VoidCallback? onRejectAction;
   final VoidCallback? onOpenActionAgain;
   final VoidCallback? onOpenAccessibilitySettings;
+  final ValueChanged<NeoContactCandidate>? onSelectContact;
+  final VoidCallback? onCancelContactSelection;
 
   @override
   Widget build(BuildContext context) {
@@ -191,7 +197,19 @@ class ChatMessageBubble extends StatelessWidget {
                         label: const Text('Fix AI Tunnel URL'),
                       ),
                     ),
-                  if (message.action != null)
+                  if (message.contactDisambiguation != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 42),
+                      child: ContactDisambiguationCard(
+                        selection: message.contactDisambiguation!,
+                        selectedContactName: message.selectedContactName,
+                        isCancelled: message.disambiguationCancelled,
+                        onSelectContact: onSelectContact,
+                        onCancel: onCancelContactSelection,
+                      ),
+                    ),
+                  if (message.action != null &&
+                      message.contactDisambiguation == null)
                     Padding(
                       padding: const EdgeInsets.only(left: 42),
                       child: NeoActionCard(

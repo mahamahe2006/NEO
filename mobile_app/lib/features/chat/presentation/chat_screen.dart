@@ -18,6 +18,7 @@ import '../../../services/api/permission_service.dart';
 import '../../../services/authentication/auth_service.dart';
 import '../../../services/automation/automation_service.dart';
 import '../../../services/automation/phone_automation_service.dart';
+import '../../../services/neo_action_handler.dart';
 import '../../../services/voice/voice_service.dart';
 import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
@@ -87,6 +88,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _scrollToBottom();
     if (!mounted || outcome == null) {
       return;
+    }
+
+    if (fromVoice &&
+        outcome.execution != null &&
+        outcome.execution!.needsDisambiguation) {
+      await ref.read(voiceServiceProvider).playReplyAudio(
+            outcome.execution!.message,
+            languageCode: outcome.reply.detectedLang ?? 'en-IN',
+          );
+      if (!mounted) {
+        return;
+      }
     }
 
     // Manual Speak Only: do not auto-play TTS/audio when new replies arrive.
@@ -635,6 +648,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                                 userApproved: true,
                                               ),
                                         ),
+                                  onSelectContact:
+                                      (NeoContactCandidate candidate) =>
+                                          unawaited(
+                                            ref
+                                                .read(chatProvider.notifier)
+                                                .selectDisambiguatedContact(
+                                                  msg.id,
+                                                  candidate,
+                                                ),
+                                          ),
+                                  onCancelContactSelection: () => ref
+                                      .read(chatProvider.notifier)
+                                      .cancelDisambiguatedContact(msg.id),
                                 );
                               },
                             ),

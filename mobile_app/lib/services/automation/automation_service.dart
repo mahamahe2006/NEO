@@ -13,6 +13,8 @@ class AutomationExecutionResult {
     required this.message,
     this.requiresManualLaunch = false,
     this.requiresAccessibilitySetup = false,
+    this.needsDisambiguation = false,
+    this.pendingContactSelection,
     this.navigateRoute,
   });
 
@@ -20,6 +22,8 @@ class AutomationExecutionResult {
   final String message;
   final bool requiresManualLaunch;
   final bool requiresAccessibilitySetup;
+  final bool needsDisambiguation;
+  final PendingContactSelection? pendingContactSelection;
   final String? navigateRoute;
 }
 
@@ -111,6 +115,18 @@ class AutomationService {
       case 'calendar_event':
       case 'schedule_meeting':
         final NeoActionResult deviceResult = await _executeDeviceMap(action);
+        if (deviceResult.needsDisambiguation &&
+            deviceResult.pendingSelection != null) {
+          return AutomationExecutionResult(
+            executed: false,
+            needsDisambiguation: true,
+            pendingContactSelection: deviceResult.pendingSelection!.copyWith(
+              sourceActionId: action.id,
+              sourceActionName: action.name,
+            ),
+            message: deviceResult.message,
+          );
+        }
         if (action.id != null) {
           await _chatApiService.updateActionStatus(
             action.id!,
@@ -243,6 +259,47 @@ class AutomationService {
   /// Directly executes a raw structured JSON device action from any AI model.
   Future<NeoActionResult> executeRawModelAction(String rawJson) =>
       _actionHandler.executeFromRaw(rawJson);
+
+  /// Executes a pending call, meeting, Google Meet, or Meet+WhatsApp action
+  /// after the user selects a specific [selected] contact candidate.
+  Future<AutomationExecutionResult> executeSelectedContactAction(
+    PendingContactSelection pending,
+    NeoContactCandidate selected,
+  ) async {
+    if (pending.sourceActionName == 'gmeet_whatsapp_share') {
+      final Map<String, dynamic> updatedPayload =
+          Map<String, dynamic>.from(pending.originalPayload)
+            ..['recipient'] = selected.displayName
+            ..['phone'] = selected.phoneNumber ?? ''
+            ..['_skip_contact_disambiguation'] = true;
+      final AgentActionModel resolvedAction = AgentActionModel(
+        id: pending.sourceActionId,
+        name: 'gmeet_whatsapp_share',
+        title: 'Share Meet on WhatsApp',
+        subtitle: selected.displayName,
+        payload: updatedPayload,
+        requiresApproval: false,
+        approvalStatus: 'approved',
+        executionStatus: 'running',
+      );
+      return _executeGoogleMeetAndShareWhatsApp(resolvedAction);
+    }
+
+    final NeoActionResult outcome =
+        await _actionHandler.executeWithSelectedContact(pending, selected);
+    if (pending.sourceActionId != null) {
+      await _chatApiService.updateActionStatus(
+        pending.sourceActionId!,
+        approvalStatus: 'approved',
+        executionStatus: outcome.executed ? 'succeeded' : 'failed',
+      );
+    }
+    return AutomationExecutionResult(
+      executed: outcome.executed,
+      requiresManualLaunch: outcome.requiresManualLaunch,
+      message: outcome.message,
+    );
+  }
 
   Future<AutomationExecutionResult> _executeAlarmAction(
     AgentActionModel action,
@@ -383,6 +440,37 @@ class AutomationService {
   ) async {
     final bool hasExplicitUrl = action.payload['has_explicit_url'] == true;
     final bool createNew = action.payload['create_new'] == true;
+    final String recipient =
+        (action.payload['recipient'] ?? action.payload['attendee'] ?? '')
+            .toString()
+            .trim();
+
+    if (recipient.isNotEmpty &&
+        action.payload['_skip_contact_disambiguation'] != true) {
+      final NeoContactLookupResult lookup = await _actionHandler.searchContacts(
+        recipient,
+        requireEmailOrPhone: true,
+      );
+      if (lookup.permissionGranted && lookup.matches.length > 1) {
+        final String listLabel = lookup.matches
+            .map((NeoContactCandidate c) => c.displayName)
+            .join(', ');
+        return AutomationExecutionResult(
+          executed: false,
+          needsDisambiguation: true,
+          pendingContactSelection: PendingContactSelection(
+            actionType: NeoDeviceActionType.gmeet,
+            queryName: recipient,
+            matches: lookup.matches,
+            originalPayload: action.payload,
+            sourceActionName: action.name,
+            sourceActionId: action.id,
+          ),
+          message:
+              'I found ${lookup.matches.length} contacts matching \'$recipient\': $listLabel. Which one would you like me to meet with?',
+        );
+      }
+    }
 
     if (_phoneAutomationService.isSupportedPlatform) {
       if (hasExplicitUrl && action.actionUrl != null) {
@@ -474,6 +562,32 @@ class AutomationService {
     final String prefix =
         (action.payload['message_prefix'] ?? 'Join my Google Meet: ')
             .toString();
+
+    if (recipient.isNotEmpty &&
+        action.payload['_skip_contact_disambiguation'] != true) {
+      final NeoContactLookupResult lookup = await _actionHandler.searchContacts(
+        recipient,
+      );
+      if (lookup.permissionGranted && lookup.matches.length > 1) {
+        final String listLabel = lookup.matches
+            .map((NeoContactCandidate c) => c.displayName)
+            .join(', ');
+        return AutomationExecutionResult(
+          executed: false,
+          needsDisambiguation: true,
+          pendingContactSelection: PendingContactSelection(
+            actionType: NeoDeviceActionType.gmeet,
+            queryName: recipient,
+            matches: lookup.matches,
+            originalPayload: action.payload,
+            sourceActionName: 'gmeet_whatsapp_share',
+            sourceActionId: action.id,
+          ),
+          message:
+              'I found ${lookup.matches.length} contacts matching \'$recipient\': $listLabel. Which one would you like me to invite on Google Meet?',
+        );
+      }
+    }
 
     if (!_phoneAutomationService.isSupportedPlatform) {
       return const AutomationExecutionResult(

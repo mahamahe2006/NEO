@@ -18,6 +18,84 @@ enum NeoDeviceActionType {
   gmeet,
 }
 
+/// Contact option surfaced when multiple contacts match a user's command.
+class NeoContactCandidate {
+  const NeoContactCandidate({
+    required this.id,
+    required this.displayName,
+    this.phoneNumber,
+    this.email,
+  });
+
+  final String id;
+  final String displayName;
+  final String? phoneNumber;
+  final String? email;
+
+  String get primaryDetail => (phoneNumber != null && phoneNumber!.isNotEmpty)
+      ? phoneNumber!
+      : (email ?? '');
+}
+
+/// Multi-match search outcome from device Contacts.
+class NeoContactLookupResult {
+  const NeoContactLookupResult({
+    required this.permissionGranted,
+    required this.permanentlyDenied,
+    this.matches = const <NeoContactCandidate>[],
+    this.errorMessage,
+  });
+
+  final bool permissionGranted;
+  final bool permanentlyDenied;
+  final List<NeoContactCandidate> matches;
+  final String? errorMessage;
+}
+
+/// Pending action waiting for the user to pick one matching contact or cancel.
+class PendingContactSelection {
+  const PendingContactSelection({
+    required this.actionType,
+    required this.queryName,
+    required this.matches,
+    this.originalPayload = const <String, dynamic>{},
+    this.sourceActionName,
+    this.sourceActionId,
+  });
+
+  final NeoDeviceActionType actionType;
+  final String queryName;
+  final List<NeoContactCandidate> matches;
+  final Map<String, dynamic> originalPayload;
+  final String? sourceActionName;
+  final int? sourceActionId;
+
+  PendingContactSelection copyWith({
+    int? sourceActionId,
+    String? sourceActionName,
+  }) {
+    return PendingContactSelection(
+      actionType: actionType,
+      queryName: queryName,
+      matches: matches,
+      originalPayload: originalPayload,
+      sourceActionName: sourceActionName ?? this.sourceActionName,
+      sourceActionId: sourceActionId ?? this.sourceActionId,
+    );
+  }
+}
+
+/// Outcome of parsing a user's voice or text reply against pending contacts.
+class ContactFollowUpResolution {
+  const ContactFollowUpResolution({
+    this.selected,
+    this.isCancel = false,
+  });
+
+  final NeoContactCandidate? selected;
+  final bool isCancel;
+}
+
 /// Callback signature for launching an Android Intent cleanly (injectable for tests).
 typedef AndroidIntentLauncher = Future<bool> Function({
   required String action,
@@ -42,6 +120,9 @@ class NeoActionResult {
     this.permissionDenied = false,
     this.requiresAppSettings = false,
     this.requiresManualLaunch = false,
+    this.needsDisambiguation = false,
+    this.contactMatches = const <NeoContactCandidate>[],
+    this.pendingSelection,
     this.resolvedTarget,
   });
 
@@ -52,6 +133,9 @@ class NeoActionResult {
   final bool permissionDenied;
   final bool requiresAppSettings;
   final bool requiresManualLaunch;
+  final bool needsDisambiguation;
+  final List<NeoContactCandidate> contactMatches;
+  final PendingContactSelection? pendingSelection;
   final String? resolvedTarget;
 }
 
@@ -309,44 +393,66 @@ class NeoActionHandler {
         digits.isEmpty || RegExp(r'[A-Za-z\u0B80-\u0BFF]').hasMatch(rawTarget);
 
     if (digits.isEmpty || (rawPhone.isEmpty && looksLikeName)) {
-      if (!_isAndroid) {
-        return NeoActionResult(
-          executed: false,
-          actionType: NeoDeviceActionType.call,
-          requiresManualLaunch: true,
-          message:
-              'Contact lookup and calling run on your Android device (target: $rawTarget).',
-        );
-      }
-
-      final NeoPermissionCheckResult contactsCheck =
-          await _permissionManager.ensurePermission(
-        Permission.contacts,
-        featureLabel: 'Contacts',
-      );
-      if (!contactsCheck.granted) {
+      final NeoContactLookupResult lookup = await searchContacts(rawTarget);
+      if (!lookup.permissionGranted) {
         return NeoActionResult(
           executed: false,
           actionType: NeoDeviceActionType.call,
           permissionDenied: true,
-          requiresAppSettings: contactsCheck.permanentlyDenied,
-          message: contactsCheck.permanentlyDenied
-              ? 'Contacts permission is permanently denied. Enable Contacts in Android Settings -> Apps -> NEO AI, or say the phone number directly.'
-              : 'Contacts permission was denied, so I could not look up "$rawTarget". Allow Contacts access or say the phone number.',
+          requiresAppSettings: lookup.permanentlyDenied,
+          message: lookup.errorMessage ??
+              'Contacts permission is required to call "$rawTarget".',
         );
       }
-
-      final _MatchedContact? match = await _findContactByName(rawTarget);
-      if (match == null) {
+      if (lookup.matches.isEmpty) {
         return NeoActionResult(
           executed: false,
           actionType: NeoDeviceActionType.call,
           message:
-              'No phone contact matching "$rawTarget" with a phone number was found on this device.',
+              'I searched your contacts, but could not find anyone named "$rawTarget".',
         );
       }
-      displayTarget = match.displayName;
-      digits = match.phoneNumber;
+      if (lookup.matches.length > 1) {
+        final String listLabel = lookup.matches
+            .map((NeoContactCandidate c) => c.displayName)
+            .join(', ');
+        return NeoActionResult(
+          executed: false,
+          actionType: NeoDeviceActionType.call,
+          needsDisambiguation: true,
+          contactMatches: lookup.matches,
+          pendingSelection: PendingContactSelection(
+            actionType: NeoDeviceActionType.call,
+            queryName: rawTarget,
+            matches: lookup.matches,
+            originalPayload: params,
+            sourceActionName: 'call_phone',
+          ),
+          message:
+              'I found ${lookup.matches.length} contacts matching \'$rawTarget\': $listLabel. Which one would you like me to call?',
+        );
+      }
+      final NeoContactCandidate unique = lookup.matches.first;
+      displayTarget = unique.displayName;
+      digits = unique.phoneNumber ?? '';
+    }
+
+    return _placeCallToNumber(
+      displayTarget: displayTarget,
+      digits: digits,
+    );
+  }
+
+  Future<NeoActionResult> _placeCallToNumber({
+    required String displayTarget,
+    required String digits,
+  }) async {
+    if (digits.isEmpty) {
+      return NeoActionResult(
+        executed: false,
+        actionType: NeoDeviceActionType.call,
+        message: 'No phone number found for $displayTarget.',
+      );
     }
 
     if (!_isAndroid) {
@@ -409,6 +515,54 @@ class NeoActionHandler {
     );
   }
 
+  /// Searches all matching contacts on-device (`0`, `1`, or `2+` candidates) without
+  /// stopping at `.firstOrNull` so duplicate contacts (e.g. "Maha" & "Maha (Clg)") prompt cleanly.
+  Future<NeoContactLookupResult> searchContacts(
+    String query, {
+    bool requireEmailOrPhone = false,
+  }) async {
+    final String cleanQuery = query.trim();
+    if (cleanQuery.isEmpty) {
+      return const NeoContactLookupResult(
+        permissionGranted: true,
+        permanentlyDenied: false,
+      );
+    }
+
+    if (!_isAndroid) {
+      return const NeoContactLookupResult(
+        permissionGranted: false,
+        permanentlyDenied: false,
+        errorMessage: 'Contacts lookup runs on Android devices.',
+      );
+    }
+
+    final NeoPermissionCheckResult contactsCheck =
+        await _permissionManager.ensurePermission(
+      Permission.contacts,
+      featureLabel: 'Contacts',
+    );
+    if (!contactsCheck.granted) {
+      return NeoContactLookupResult(
+        permissionGranted: false,
+        permanentlyDenied: contactsCheck.permanentlyDenied,
+        errorMessage: contactsCheck.permanentlyDenied
+            ? 'Contacts permission is permanently denied. Enable Contacts in Android Settings -> Apps -> NEO AI, or say the phone number directly.'
+            : 'Contacts permission was denied, so I could not look up "$cleanQuery". Allow Contacts access or say the phone number.',
+      );
+    }
+
+    final List<NeoContactCandidate> matches = await _findAllContactsByName(
+      cleanQuery,
+      requireEmailOrPhone: requireEmailOrPhone,
+    );
+    return NeoContactLookupResult(
+      permissionGranted: true,
+      permanentlyDenied: false,
+      matches: matches,
+    );
+  }
+
   /// Resolves a phone contact's display name and dialable number using device Contacts.
   Future<({bool granted, bool permanentlyDenied, String? displayName, String? phoneNumber, String? errorMessage})>
       lookupContactNumber(String query) async {
@@ -435,107 +589,293 @@ class NeoActionHandler {
       );
     }
 
-    if (!_isAndroid) {
+    final NeoContactLookupResult lookup = await searchContacts(cleanQuery);
+    if (!lookup.permissionGranted) {
       return (
         granted: false,
-        permanentlyDenied: false,
+        permanentlyDenied: lookup.permanentlyDenied,
         displayName: null,
         phoneNumber: null,
-        errorMessage: 'Contacts lookup runs on Android devices.',
+        errorMessage: lookup.errorMessage,
       );
     }
-
-    final NeoPermissionCheckResult contactsCheck =
-        await _permissionManager.ensurePermission(
-      Permission.contacts,
-      featureLabel: 'Contacts',
-    );
-    if (!contactsCheck.granted) {
-      return (
-        granted: false,
-        permanentlyDenied: contactsCheck.permanentlyDenied,
-        displayName: null,
-        phoneNumber: null,
-        errorMessage: contactsCheck.message,
-      );
-    }
-
-    final _MatchedContact? match = await _findContactByName(cleanQuery);
-    if (match == null) {
+    if (lookup.matches.isEmpty) {
       return (
         granted: true,
         permanentlyDenied: false,
         displayName: null,
         phoneNumber: null,
-        errorMessage: 'No contact matching "$cleanQuery" was found on this phone.',
+        errorMessage:
+            'I searched your contacts, but could not find anyone named "$cleanQuery".',
       );
     }
 
+    final NeoContactCandidate primary = lookup.matches.first;
     return (
       granted: true,
       permanentlyDenied: false,
-      displayName: match.displayName,
-      phoneNumber: match.phoneNumber,
+      displayName: primary.displayName,
+      phoneNumber: primary.phoneNumber,
       errorMessage: null,
     );
   }
 
-  String _stripNonWord(String raw) => raw
+  /// Executes a previously paused [PendingContactSelection] using the user's chosen [selected] contact.
+  Future<NeoActionResult> executeWithSelectedContact(
+    PendingContactSelection pending,
+    NeoContactCandidate selected,
+  ) async {
+    final Map<String, dynamic> resolvedParams =
+        Map<String, dynamic>.from(pending.originalPayload);
+    resolvedParams['recipient'] = selected.displayName;
+    if (selected.phoneNumber != null && selected.phoneNumber!.isNotEmpty) {
+      resolvedParams['phone'] = selected.phoneNumber;
+    }
+    if (selected.email != null && selected.email!.isNotEmpty) {
+      resolvedParams['attendee_email'] = selected.email;
+    }
+    resolvedParams['_resolved_contact_name'] = selected.displayName;
+
+    switch (pending.actionType) {
+      case NeoDeviceActionType.call:
+        return _placeCallToNumber(
+          displayTarget: selected.displayName,
+          digits: selected.phoneNumber ?? '',
+        );
+      case NeoDeviceActionType.meeting:
+      case NeoDeviceActionType.reminder:
+        return _executeCalendarEntry(
+          resolvedParams,
+          isMeeting: pending.actionType == NeoDeviceActionType.meeting,
+          skipContactLookup: true,
+        );
+      case NeoDeviceActionType.gmeet:
+        return _executeGoogleMeet(
+          resolvedParams,
+          skipContactLookup: true,
+        );
+      case NeoDeviceActionType.alarm:
+        return _executeAlarm(resolvedParams);
+    }
+  }
+
+  /// Resolves a conversational follow-up reply (e.g. `"Maha clg"`, `"2"`, `"the second one"`, `"Cancel"`)
+  /// against [matches] so voice and text replies choose the exact intended contact cleanly.
+  static ContactFollowUpResolution resolveContactSelectionInput(
+    String rawInput,
+    List<NeoContactCandidate> matches,
+  ) {
+    final String trimmed = rawInput.trim();
+    if (trimmed.isEmpty || matches.isEmpty) {
+      return const ContactFollowUpResolution();
+    }
+
+    final String lowerNorm = _stripNonWordStatic(trimmed);
+    if (RegExp(
+      r'^(cancel|stop|no|nope|abort|never\s*mind|dont|do\s+not|vendam|venam|illa)$',
+    ).hasMatch(lowerNorm)) {
+      return const ContactFollowUpResolution(isCancel: true);
+    }
+
+    // Ordinal & numeric resolution ("1", "first", "the second one", "2nd", "last")
+    final int? idx = _extractSelectionIndex(lowerNorm, matches.length);
+    if (idx != null && idx >= 0 && idx < matches.length) {
+      return ContactFollowUpResolution(selected: matches[idx]);
+    }
+
+    // Name / tag matching ("Maha (Clg)", "maha clg", "clg")
+    final List<String> queryTokens =
+        lowerNorm.split(' ').where((String t) => t.isNotEmpty).toList();
+    if (queryTokens.isEmpty) {
+      return const ContactFollowUpResolution();
+    }
+
+    NeoContactCandidate? exactMatch;
+    final List<NeoContactCandidate> tokenMatches = <NeoContactCandidate>[];
+    final String rawLower = trimmed.toLowerCase();
+
+    for (final NeoContactCandidate candidate in matches) {
+      final String candNorm = _stripNonWordStatic(candidate.displayName);
+      final String candLower = candidate.displayName.trim().toLowerCase();
+      if (candLower == rawLower || candNorm == lowerNorm) {
+        exactMatch = candidate;
+        break;
+      }
+      final bool containsAllTokens = queryTokens.every(
+        (String token) => candNorm.contains(token),
+      );
+      if (containsAllTokens || candLower.contains(rawLower)) {
+        tokenMatches.add(candidate);
+      }
+    }
+
+    if (exactMatch != null) {
+      return ContactFollowUpResolution(selected: exactMatch);
+    }
+    if (tokenMatches.length == 1) {
+      return ContactFollowUpResolution(selected: tokenMatches.first);
+    }
+    return const ContactFollowUpResolution();
+  }
+
+  static int? _extractSelectionIndex(String lowerNorm, int totalCount) {
+    if (lowerNorm == 'last' || lowerNorm == 'last one') {
+      return totalCount - 1;
+    }
+    final RegExp digitRegex = RegExp(r'\b(\d+)\b');
+    final RegExpMatch? digitMatch = digitRegex.firstMatch(lowerNorm);
+    if (digitMatch != null) {
+      final int? n = int.tryParse(digitMatch.group(1) ?? '');
+      if (n != null && n >= 1 && n <= totalCount) {
+        return n - 1;
+      }
+    }
+    // Check explicit ordinals before cardinal words so phrases like
+    // "the second one" match "second" instead of the trailing pronoun "one".
+    const Map<String, int> ordinals = <String, int>{
+      'first': 0,
+      '1st': 0,
+      'second': 1,
+      '2nd': 1,
+      'third': 2,
+      '3rd': 2,
+      'fourth': 3,
+      '4th': 3,
+      'fifth': 4,
+      '5th': 4,
+    };
+    for (final MapEntry<String, int> entry in ordinals.entries) {
+      if (RegExp('\\b${entry.key}\\b').hasMatch(lowerNorm) &&
+          entry.value < totalCount) {
+        return entry.value;
+      }
+    }
+    const Map<String, int> cardinals = <String, int>{
+      'one': 0,
+      'two': 1,
+      'three': 2,
+      'four': 3,
+      'five': 4,
+    };
+    for (final MapEntry<String, int> entry in cardinals.entries) {
+      if (RegExp('\\b${entry.key}\\b').hasMatch(lowerNorm) &&
+          entry.value < totalCount) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  static String _stripNonWordStatic(String raw) => raw
       .replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim()
       .toLowerCase();
 
-  Future<_MatchedContact?> _findContactByName(String query) async {
+  String _stripNonWord(String raw) => _stripNonWordStatic(raw);
+
+  Future<List<NeoContactCandidate>> _findAllContactsByName(
+    String query, {
+    required bool requireEmailOrPhone,
+  }) async {
     try {
       final List<Contact> contacts = await _contactsLoader();
+      final String rawLower = query.trim().toLowerCase();
       final String needle = _stripNonWord(query);
       if (needle.isEmpty) {
-        return null;
+        return const <NeoContactCandidate>[];
       }
 
-      Contact? startsWithCandidate;
-      Contact? containsCandidate;
+      final List<String> queryTokens =
+          needle.split(' ').where((String s) => s.isNotEmpty).toList();
+      final List<NeoContactCandidate> exactAndPrefix = <NeoContactCandidate>[];
+      final List<NeoContactCandidate> partial = <NeoContactCandidate>[];
+      final Set<String> seenKeys = <String>{};
 
       for (final Contact c in contacts) {
-        if (c.phones.isEmpty) {
+        final NeoContactCandidate? candidate = _toContactCandidate(
+          c,
+          requireEmailOrPhone: requireEmailOrPhone,
+        );
+        if (candidate == null) {
           continue;
         }
-        final String full = _stripNonWord(c.displayName);
-        final String first = _stripNonWord(c.name.first);
-        final String last = _stripNonWord(c.name.last);
 
-        if (full == needle || first == needle || last == needle) {
-          return _toMatchedContact(c);
+        final String rawName = c.displayName.trim().toLowerCase();
+        final String normFull = _stripNonWord(c.displayName);
+        final String normFirst = _stripNonWord(c.name.first);
+        final String normLast = _stripNonWord(c.name.last);
+
+        final bool matches = rawName.contains(rawLower) ||
+            normFull.contains(needle) ||
+            normFirst == needle ||
+            normLast == needle ||
+            (queryTokens.length > 1 &&
+                queryTokens.every((String t) => normFull.contains(t)));
+        if (!matches) {
+          continue;
         }
-        if (startsWithCandidate == null &&
-            (full.startsWith(needle) || first.startsWith(needle))) {
-          startsWithCandidate = c;
-        } else if (containsCandidate == null && full.contains(needle)) {
-          containsCandidate = c;
+
+        final String dedupeKey =
+            '${candidate.displayName.toLowerCase()}|${candidate.primaryDetail}';
+        if (!seenKeys.add(dedupeKey)) {
+          continue;
+        }
+
+        if (normFull == needle ||
+            normFirst == needle ||
+            normFull.startsWith(needle)) {
+          exactAndPrefix.add(candidate);
+        } else {
+          partial.add(candidate);
         }
       }
 
-      final Contact? fallback = startsWithCandidate ?? containsCandidate;
-      return fallback == null ? null : _toMatchedContact(fallback);
+      return <NeoContactCandidate>[...exactAndPrefix, ...partial];
     } catch (_) {
-      return null;
+      return const <NeoContactCandidate>[];
     }
   }
 
-  _MatchedContact? _toMatchedContact(Contact contact) {
+  NeoContactCandidate? _toContactCandidate(
+    Contact contact, {
+    required bool requireEmailOrPhone,
+  }) {
+    String? cleanPhone;
     for (final Phone phone in contact.phones) {
       final String clean = _extractDialableNumber(phone.number);
       if (clean.isNotEmpty) {
-        return _MatchedContact(
-          displayName: contact.displayName.trim().isNotEmpty
-              ? contact.displayName.trim()
-              : clean,
-          phoneNumber: clean,
-        );
+        cleanPhone = clean;
+        break;
       }
     }
-    return null;
+
+    String? cleanEmail;
+    for (final Email email in contact.emails) {
+      final String trimmed = email.address.trim();
+      if (trimmed.contains('@')) {
+        cleanEmail = trimmed;
+        break;
+      }
+    }
+
+    if (!requireEmailOrPhone && cleanPhone == null) {
+      return null;
+    }
+    if (requireEmailOrPhone && cleanPhone == null && cleanEmail == null) {
+      return null;
+    }
+
+    final String name = contact.displayName.trim().isNotEmpty
+        ? contact.displayName.trim()
+        : (cleanPhone ?? cleanEmail ?? 'Unknown');
+
+    return NeoContactCandidate(
+      id: contact.id,
+      displayName: name,
+      phoneNumber: cleanPhone,
+      email: cleanEmail,
+    );
   }
 
   Future<NeoActionResult> _executeAlarm(Map<String, dynamic> params) async {
@@ -601,9 +941,75 @@ class NeoActionHandler {
   Future<NeoActionResult> _executeCalendarEntry(
     Map<String, dynamic> params, {
     required bool isMeeting,
+    bool skipContactLookup = false,
   }) async {
     final NeoDeviceActionType actionType =
         isMeeting ? NeoDeviceActionType.meeting : NeoDeviceActionType.reminder;
+
+    String? resolvedPerson = _firstNonEmptyString(params, <String>[
+      '_resolved_contact_name',
+      'recipient',
+      'attendee',
+      'with',
+      'contact',
+      'contact_name',
+      'person',
+    ]);
+    String? attendeeEmail = _firstNonEmptyString(params, <String>[
+      'attendee_email',
+      'email',
+    ]);
+
+    if (isMeeting &&
+        !skipContactLookup &&
+        resolvedPerson != null &&
+        _extractDialableNumber(resolvedPerson).isEmpty) {
+      final NeoContactLookupResult lookup = await searchContacts(
+        resolvedPerson,
+        requireEmailOrPhone: true,
+      );
+      if (!lookup.permissionGranted) {
+        return NeoActionResult(
+          executed: false,
+          actionType: NeoDeviceActionType.meeting,
+          permissionDenied: true,
+          requiresAppSettings: lookup.permanentlyDenied,
+          message: lookup.errorMessage ??
+              'Contacts permission is required to schedule with "$resolvedPerson".',
+        );
+      }
+      if (lookup.matches.isEmpty) {
+        return NeoActionResult(
+          executed: false,
+          actionType: NeoDeviceActionType.meeting,
+          message:
+              'I searched your contacts, but could not find anyone named "$resolvedPerson".',
+        );
+      }
+      if (lookup.matches.length > 1) {
+        final String listLabel = lookup.matches
+            .map((NeoContactCandidate c) => c.displayName)
+            .join(', ');
+        return NeoActionResult(
+          executed: false,
+          actionType: NeoDeviceActionType.meeting,
+          needsDisambiguation: true,
+          contactMatches: lookup.matches,
+          pendingSelection: PendingContactSelection(
+            actionType: NeoDeviceActionType.meeting,
+            queryName: resolvedPerson,
+            matches: lookup.matches,
+            originalPayload: params,
+            sourceActionName: 'meeting',
+          ),
+          message:
+              'I found ${lookup.matches.length} contacts matching \'$resolvedPerson\': $listLabel. Which one would you like me to schedule this meeting with?',
+        );
+      }
+      final NeoContactCandidate unique = lookup.matches.first;
+      resolvedPerson = unique.displayName;
+      attendeeEmail ??= unique.email;
+    }
 
     final String title = _firstNonEmptyString(params, <String>[
           'title',
@@ -613,8 +1019,12 @@ class NeoActionHandler {
           'label',
           'target',
         ]) ??
-        (isMeeting ? 'NEO AI Meeting' : 'NEO AI Reminder');
-    final String description = _firstNonEmptyString(params, <String>[
+        (isMeeting
+            ? (resolvedPerson != null
+                ? 'Meeting with $resolvedPerson'
+                : 'NEO AI Meeting')
+            : 'NEO AI Reminder');
+    final String baseDescription = _firstNonEmptyString(params, <String>[
           'description',
           'notes',
           'note',
@@ -622,6 +1032,10 @@ class NeoActionHandler {
           'subtitle',
         ]) ??
         'Created by NEO AI';
+    final String description = resolvedPerson != null &&
+            !baseDescription.contains(resolvedPerson)
+        ? '$baseDescription (With: $resolvedPerson${attendeeEmail != null ? ' • $attendeeEmail' : ''})'
+        : baseDescription;
     final String location = _firstNonEmptyString(params, <String>[
           'location',
           'url',
@@ -671,6 +1085,8 @@ class NeoActionHandler {
         'endTime': range.end.millisecondsSinceEpoch,
         'allDay': false,
         if (location.isNotEmpty) 'eventLocation': location,
+        if (attendeeEmail != null && attendeeEmail.isNotEmpty)
+          'android.intent.extra.EMAIL': attendeeEmail,
       },
     );
 
@@ -692,7 +1108,69 @@ class NeoActionHandler {
     );
   }
 
-  Future<NeoActionResult> _executeGoogleMeet(Map<String, dynamic> params) async {
+  Future<NeoActionResult> _executeGoogleMeet(
+    Map<String, dynamic> params, {
+    bool skipContactLookup = false,
+  }) async {
+    String? resolvedPerson = _firstNonEmptyString(params, <String>[
+      '_resolved_contact_name',
+      'recipient',
+      'attendee',
+      'with',
+      'contact',
+      'contact_name',
+      'person',
+    ]);
+
+    if (!skipContactLookup &&
+        resolvedPerson != null &&
+        _extractDialableNumber(resolvedPerson).isEmpty &&
+        !resolvedPerson.contains('meet.google.com')) {
+      final NeoContactLookupResult lookup = await searchContacts(
+        resolvedPerson,
+        requireEmailOrPhone: true,
+      );
+      if (!lookup.permissionGranted) {
+        return NeoActionResult(
+          executed: false,
+          actionType: NeoDeviceActionType.gmeet,
+          permissionDenied: true,
+          requiresAppSettings: lookup.permanentlyDenied,
+          message: lookup.errorMessage ??
+              'Contacts permission is required to start a Meet with "$resolvedPerson".',
+        );
+      }
+      if (lookup.matches.isEmpty) {
+        return NeoActionResult(
+          executed: false,
+          actionType: NeoDeviceActionType.gmeet,
+          message:
+              'I searched your contacts, but could not find anyone named "$resolvedPerson".',
+        );
+      }
+      if (lookup.matches.length > 1) {
+        final String listLabel = lookup.matches
+            .map((NeoContactCandidate c) => c.displayName)
+            .join(', ');
+        return NeoActionResult(
+          executed: false,
+          actionType: NeoDeviceActionType.gmeet,
+          needsDisambiguation: true,
+          contactMatches: lookup.matches,
+          pendingSelection: PendingContactSelection(
+            actionType: NeoDeviceActionType.gmeet,
+            queryName: resolvedPerson,
+            matches: lookup.matches,
+            originalPayload: params,
+            sourceActionName: 'gmeet',
+          ),
+          message:
+              'I found ${lookup.matches.length} contacts matching \'$resolvedPerson\': $listLabel. Which one would you like me to meet with?',
+        );
+      }
+      resolvedPerson = lookup.matches.first.displayName;
+    }
+
     final String rawUrl = _firstNonEmptyString(params, <String>[
           'url',
           'meet_url',
@@ -726,7 +1204,9 @@ class NeoActionHandler {
         executed: true,
         actionType: NeoDeviceActionType.gmeet,
         resolvedTarget: uri.toString(),
-        message: 'Launching Google Meet (${uri.toString()})...',
+        message: resolvedPerson != null
+            ? 'Launching Google Meet for $resolvedPerson (${uri.toString()})...'
+            : 'Launching Google Meet (${uri.toString()})...',
       );
     }
 
@@ -888,16 +1368,6 @@ class NeoActionHandler {
     }
     return null;
   }
-}
-
-class _MatchedContact {
-  const _MatchedContact({
-    required this.displayName,
-    required this.phoneNumber,
-  });
-
-  final String displayName;
-  final String phoneNumber;
 }
 
 final neoActionHandlerProvider = Provider<NeoActionHandler>(

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../../../services/api/chat_api_service.dart';
+import '../../../services/neo_action_handler.dart';
 
 /// Supported attachment kinds attached in the Chat composer.
 enum ChatAttachmentKind {
@@ -113,6 +114,9 @@ class ChatMessage {
     this.actionRejected = false,
     this.attachments = const <ChatAttachment>[],
     this.needsAccessibility = false,
+    this.contactDisambiguation,
+    this.selectedContactName,
+    this.disambiguationCancelled = false,
   });
 
   final int id;
@@ -130,6 +134,9 @@ class ChatMessage {
   final bool actionRejected;
   final List<ChatAttachment> attachments;
   final bool needsAccessibility;
+  final PendingContactSelection? contactDisambiguation;
+  final String? selectedContactName;
+  final bool disambiguationCancelled;
 
   bool get isUser => role == 'user';
 
@@ -139,6 +146,9 @@ class ChatMessage {
     bool? actionRejected,
     List<ChatAttachment>? attachments,
     bool? needsAccessibility,
+    PendingContactSelection? contactDisambiguation,
+    String? selectedContactName,
+    bool? disambiguationCancelled,
   }) {
     return ChatMessage(
       id: id,
@@ -156,6 +166,11 @@ class ChatMessage {
       actionRejected: actionRejected ?? this.actionRejected,
       attachments: attachments ?? this.attachments,
       needsAccessibility: needsAccessibility ?? this.needsAccessibility,
+      contactDisambiguation:
+          contactDisambiguation ?? this.contactDisambiguation,
+      selectedContactName: selectedContactName ?? this.selectedContactName,
+      disambiguationCancelled:
+          disambiguationCancelled ?? this.disambiguationCancelled,
     );
   }
 
