@@ -2,6 +2,7 @@ package com.example.neo_ai
 
 import android.content.Intent
 import android.media.MediaPlayer
+import android.provider.CalendarContract
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.Base64
@@ -35,6 +36,26 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "openApp" -> {
+                        val pkg = call.argument<String>("packageName")?.trim().orEmpty()
+                        val appName = call.argument<String>("appName")?.trim().orEmpty()
+                        val launched = launchInstalledApp(pkg, appName)
+                        result.success(launched)
+                    }
+
+                    "getInstalledApps" -> {
+                        result.success(listInstalledLauncherApps())
+                    }
+
+                    "openCalendarEvent" -> {
+                        val title = call.argument<String>("title")?.trim().orEmpty()
+                        val description = call.argument<String>("description")?.trim().orEmpty()
+                        val beginTime = call.argument<Number>("beginTime")?.toLong()
+                        val endTime = call.argument<Number>("endTime")?.toLong()
+                        val opened = launchCalendarInsert(title, description, beginTime, endTime)
+                        result.success(opened)
+                    }
+
                     "runAutomation" -> {
                         val service = NeoAccessibilityService.instance
                         if (service == null) {
@@ -49,10 +70,12 @@ class MainActivity : FlutterActivity() {
                         }
 
                         val packageName = call.argument<String>("packageName")?.trim().orEmpty()
+                        val appName = call.argument<String>("appName")?.trim().orEmpty()
                         val rawSteps = call.argument<List<*>>("steps") ?: emptyList<Any?>()
                         val steps = mutableListOf<Map<String, Any?>>()
 
-                        if (packageName.isNotEmpty()) {
+                        val effectiveTarget = if (packageName.isNotEmpty()) packageName else appName
+                        if (effectiveTarget.isNotEmpty()) {
                             val hasOpenStep = rawSteps.any { item ->
                                 item is Map<*, *> &&
                                     (item["action"] ?: item["type"])?.toString()?.equals("OPEN_APP", ignoreCase = true) == true
@@ -61,7 +84,7 @@ class MainActivity : FlutterActivity() {
                                 steps.add(
                                     mapOf(
                                         "action" to "OPEN_APP",
-                                        "package_name" to packageName
+                                        "package_name" to effectiveTarget
                                     )
                                 )
                             }
@@ -102,6 +125,93 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun resolveLaunchPackage(pkgOrEmpty: String, appName: String): String? {
+        if (pkgOrEmpty.isNotEmpty() && packageManager.getLaunchIntentForPackage(pkgOrEmpty) != null) {
+            return pkgOrEmpty
+        }
+        val query = (if (appName.isNotEmpty()) appName else pkgOrEmpty).trim().lowercase()
+        if (query.isEmpty()) return null
+
+        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val activities = packageManager.queryIntentActivities(mainIntent, 0)
+        var startsWithPkg: String? = null
+        var containsPkg: String? = null
+        for (info in activities) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            val label = info.loadLabel(packageManager)?.toString()?.trim()?.lowercase().orEmpty()
+            if (label == query || pkg.lowercase() == query) {
+                return pkg
+            }
+            if (startsWithPkg == null && label.startsWith(query)) {
+                startsWithPkg = pkg
+            } else if (containsPkg == null && (label.contains(query) || pkg.lowercase().contains(query))) {
+                containsPkg = pkg
+            }
+        }
+        return startsWithPkg ?: containsPkg
+    }
+
+    private fun launchInstalledApp(packageName: String, appName: String): Map<String, Any?> {
+        val resolvedPkg = resolveLaunchPackage(packageName, appName)
+            ?: return mapOf(
+                "success" to false,
+                "message" to "App '${if (appName.isNotEmpty()) appName else packageName}' is not installed on this phone."
+            )
+        return try {
+            val launchIntent = packageManager.getLaunchIntentForPackage(resolvedPkg)
+                ?: return mapOf("success" to false, "message" to "Cannot launch $resolvedPkg.")
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            startActivity(launchIntent)
+            val appLabel = try {
+                val appInfo = packageManager.getApplicationInfo(resolvedPkg, 0)
+                packageManager.getApplicationLabel(appInfo).toString()
+            } catch (_: Exception) {
+                resolvedPkg
+            }
+            mapOf("success" to true, "packageName" to resolvedPkg, "message" to "Opened $appLabel.")
+        } catch (e: Exception) {
+            mapOf("success" to false, "message" to (e.message ?: "Failed to open app."))
+        }
+    }
+
+    private fun listInstalledLauncherApps(): List<Map<String, String>> {
+        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val activities = packageManager.queryIntentActivities(mainIntent, 0)
+        val seen = HashSet<String>()
+        val results = mutableListOf<Map<String, String>>()
+        for (info in activities) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            if (!seen.add(pkg)) continue
+            val label = info.loadLabel(packageManager)?.toString()?.trim().orEmpty()
+            if (label.isNotEmpty()) {
+                results.add(mapOf("label" to label, "packageName" to pkg))
+            }
+        }
+        return results.sortedBy { it["label"]?.lowercase() }
+    }
+
+    private fun launchCalendarInsert(
+        title: String,
+        description: String,
+        beginTime: Long?,
+        endTime: Long?
+    ): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_INSERT).apply {
+                data = CalendarContract.Events.CONTENT_URI
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (title.isNotEmpty()) putExtra(CalendarContract.Events.TITLE, title)
+                if (description.isNotEmpty()) putExtra(CalendarContract.Events.DESCRIPTION, description)
+                if (beginTime != null) putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, beginTime)
+                if (endTime != null) putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endTime)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun isNeoAccessibilityEnabled(): Boolean {

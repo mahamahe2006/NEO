@@ -97,7 +97,14 @@
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="whatsapp"/>
+        </intent>
         <package android:name="com.google.android.calendar" />
         <package android:name="com.google.android.keep" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.google.android.apps.tachyon" />
+        <package android:name="com.google.android.contacts" />
     </queries>
 </manifest>

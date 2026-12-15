@@ -122,8 +122,8 @@ class VoiceService {
           listenMode: ListenMode.confirmation,
           partialResults: true,
           cancelOnError: true,
-          pauseFor: const Duration(seconds: 3),
-          listenFor: const Duration(seconds: 30),
+          pauseFor: const Duration(seconds: 5),
+          listenFor: const Duration(seconds: 35),
           localeId: locale.platformLocaleId,
         ),
       );

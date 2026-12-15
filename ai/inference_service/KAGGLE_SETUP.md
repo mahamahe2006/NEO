@@ -331,6 +331,12 @@ if not NEO_API_KEY:
         "or set os.environ['NEO_API_KEY'] before starting the public tunnel."
     )
 
+if "tokenizer" not in globals() or "model" not in globals() or tokenizer is None or model is None:
+    raise RuntimeError(
+        "Qwen3 model/tokenizer is not loaded in memory yet. "
+        "Run the model-loading cells (Cells 1-6) before starting FastAPI."
+    )
+
 api = FastAPI(title="NEO AI Kaggle Inference Service")
 
 class HistoryTurn(BaseModel):
@@ -494,3 +500,4 @@ print("Paste this into E:\\NEO\\backend\\.env as AI_SERVICE_URL=" + public_url)
 | `OSError` downloading `Qwen/Qwen3-1.7B` | Kaggle Internet disabled | Enable **Internet: On** in Kaggle Notebook Settings |
 | `CUDA out of memory` | Existing tensors or large context | Restart session, keep `torch.float16` and `max_new_tokens <= 512` |
 | Replies contain `<think>...</think>` | `enable_thinking=False` omitted | Ensure `enable_thinking=False` is passed to `apply_chat_template` |
+| `HTTP 500: name 'tokenizer' is not defined` | FastAPI cell ran before model-loading cells | Run **Run All** / run the model + tokenizer loading cells first (and keep `tokenizer`/`model` global) |

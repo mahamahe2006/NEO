@@ -10,11 +10,11 @@ class ApiConfig {
   /// Development Android candidates tried automatically when no compile-time
   /// `NEO_API_BASE_URL` override is provided:
   /// - `127.0.0.1:5000` (physical phone via `adb reverse tcp:5000 tcp:5000`)
-  /// - `10.143.160.219:5000` (physical phone over laptop Wi-Fi LAN)
+  /// - `10.16.238.219:5000` (physical phone over laptop Wi-Fi LAN)
   /// - `10.0.2.2:5000` (Android Emulator host alias)
   static const List<String> androidCandidates = <String>[
     'http://127.0.0.1:5000',
-    'http://10.143.160.219:5000',
+    'http://10.16.238.219:5000',
     'http://10.0.2.2:5000',
   ];
 

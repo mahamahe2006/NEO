@@ -51,11 +51,12 @@ class NeoAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    fun openTargetApp(packageName: String): Boolean {
-        val cleanPkg = packageName.trim()
-        if (cleanPkg.isEmpty()) return false
+    fun openTargetApp(packageOrName: String): Boolean {
+        val clean = packageOrName.trim()
+        if (clean.isEmpty()) return false
+        val resolvedPkg = resolveLaunchPackage(clean) ?: return false
         return try {
-            val launchIntent = packageManager.getLaunchIntentForPackage(cleanPkg) ?: return false
+            val launchIntent = packageManager.getLaunchIntentForPackage(resolvedPkg) ?: return false
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             startActivity(launchIntent)
             true
@@ -64,18 +65,76 @@ class NeoAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun resolveLaunchPackage(query: String): String? {
+        if (packageManager.getLaunchIntentForPackage(query) != null) {
+            return query
+        }
+        val needle = query.lowercase()
+        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val activities = packageManager.queryIntentActivities(mainIntent, 0)
+        var startsWithPkg: String? = null
+        var containsPkg: String? = null
+        for (info in activities) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            val label = info.loadLabel(packageManager)?.toString()?.trim()?.lowercase().orEmpty()
+            if (label == needle || pkg.lowercase() == needle) {
+                return pkg
+            }
+            if (startsWithPkg == null && label.startsWith(needle)) {
+                startsWithPkg = pkg
+            } else if (containsPkg == null && (label.contains(needle) || pkg.lowercase().contains(needle))) {
+                containsPkg = pkg
+            }
+        }
+        return startsWithPkg ?: containsPkg
+    }
+
+    private fun isEditableInput(node: AccessibilityNodeInfo): Boolean {
+        val className = node.className?.toString().orEmpty()
+        return node.isEditable || className.contains("EditText", ignoreCase = true)
+    }
+
+    private fun stripEmojisAndNormalize(text: String): String {
+        val sb = StringBuilder()
+        for (ch in text) {
+            if (ch.isLetterOrDigit() || ch.isWhitespace() || ch == '.' || ch == '-' || ch == '_' || ch == '+') {
+                sb.append(ch)
+            }
+        }
+        return sb.toString().replace(Regex("\\s+"), " ").trim()
+    }
+
     fun clickNodeByText(targetText: String): Boolean {
         val needle = targetText.trim()
-        if (needle.isEmpty()) return false
+        val cleanNeedle = stripEmojisAndNormalize(needle)
+        if (needle.isEmpty() && cleanNeedle.isEmpty()) return false
         val root = activeRootNode() ?: return false
 
-        val matched = findFirstNode(root) { node ->
+        fun matchesNode(node: AccessibilityNodeInfo, exactOnly: Boolean): Boolean {
             val text = node.text?.toString()?.trim().orEmpty()
             val desc = node.contentDescription?.toString()?.trim().orEmpty()
-            text.equals(needle, ignoreCase = true) ||
-                desc.equals(needle, ignoreCase = true) ||
-                text.contains(needle, ignoreCase = true) ||
-                desc.contains(needle, ignoreCase = true)
+            val normText = stripEmojisAndNormalize(text)
+            val normDesc = stripEmojisAndNormalize(desc)
+            if (exactOnly) {
+                return text.equals(needle, ignoreCase = true) ||
+                    desc.equals(needle, ignoreCase = true) ||
+                    (cleanNeedle.isNotEmpty() &&
+                        (normText.equals(cleanNeedle, ignoreCase = true) ||
+                            normDesc.equals(cleanNeedle, ignoreCase = true)))
+            }
+            return text.contains(needle, ignoreCase = true) ||
+                desc.contains(needle, ignoreCase = true) ||
+                (cleanNeedle.isNotEmpty() &&
+                    (normText.contains(cleanNeedle, ignoreCase = true) ||
+                        normDesc.contains(cleanNeedle, ignoreCase = true)))
+        }
+
+        val matched = findFirstNode(root) { node ->
+            !isEditableInput(node) && matchesNode(node, exactOnly = true)
+        } ?: findFirstNode(root) { node ->
+            !isEditableInput(node) && matchesNode(node, exactOnly = false)
+        } ?: findFirstNode(root) { node ->
+            matchesNode(node, exactOnly = true) || matchesNode(node, exactOnly = false)
         } ?: return false
 
         var clickable: AccessibilityNodeInfo? = matched
@@ -110,14 +169,27 @@ class NeoAccessibilityService : AccessibilityService() {
                 needle.split(" ").any { token ->
                     token.length >= 3 && combined.contains(token, ignoreCase = true)
                 }
-            }
-        } ?: return false
+            } ?: editableNodes.firstOrNull { it.isFocused } ?: editableNodes.first()
+        }
 
         targetNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
         }
         return targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    private fun captureMeetLinkFromScreen(): String? {
+        val root = activeRootNode() ?: return null
+        val meetRegex = Regex("(?:https?://)?meet\\.google\\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}", RegexOption.IGNORE_CASE)
+        val matchedNode = findFirstNode(root) { node ->
+            val text = node.text?.toString().orEmpty()
+            val desc = node.contentDescription?.toString().orEmpty()
+            meetRegex.containsMatchIn(text) || meetRegex.containsMatchIn(desc)
+        } ?: return null
+        val raw = (matchedNode.text?.toString().orEmpty() + " " + matchedNode.contentDescription?.toString().orEmpty())
+        val found = meetRegex.find(raw)?.value ?: return null
+        return if (found.startsWith("http", ignoreCase = true)) found else "https://$found"
     }
 
     fun executeSteps(
@@ -128,20 +200,23 @@ class NeoAccessibilityService : AccessibilityService() {
             onComplete(false, "No automation steps were provided.")
             return
         }
-        runStepAt(steps, index = 0, completedCount = 0, onComplete = onComplete)
+        runStepAt(steps, index = 0, completedCount = 0, capturedValue = "", onComplete = onComplete)
     }
 
     private fun runStepAt(
         steps: List<Map<String, Any?>>,
         index: Int,
         completedCount: Int,
+        capturedValue: String,
         onComplete: (Boolean, String) -> Unit
     ) {
         if (index >= steps.size) {
-            onComplete(
-                completedCount > 0,
+            val detail = if (capturedValue.isNotEmpty()) {
+                "Executed $completedCount of ${steps.size} steps ($capturedValue)."
+            } else {
                 "Executed $completedCount of ${steps.size} automation steps."
-            )
+            }
+            onComplete(completedCount > 0, detail)
             return
         }
 
@@ -159,44 +234,83 @@ class NeoAccessibilityService : AccessibilityService() {
                     return
                 }
                 mainHandler.postDelayed({
-                    runStepAt(steps, index + 1, completedCount + 1, onComplete)
+                    runStepAt(steps, index + 1, completedCount + 1, capturedValue, onComplete)
                 }, 1100L)
+            }
+
+            "WAIT_MS" -> {
+                val ms = (step["ms"] as? Number)?.toLong() ?: 800L
+                mainHandler.postDelayed({
+                    runStepAt(steps, index + 1, completedCount + 1, capturedValue, onComplete)
+                }, ms.coerceIn(100L, 5000L))
+            }
+
+            "CAPTURE_MEET_LINK" -> {
+                var captured = ""
+                attemptWithRetries(
+                    maxAttempts = 6,
+                    delayMs = 500L,
+                    operation = {
+                        val link = captureMeetLinkFromScreen()
+                        if (link != null) {
+                            captured = link
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                    onFinished = { ok ->
+                        if (!ok || captured.isEmpty()) {
+                            onComplete(false, "Created Google Meet screen, but could not capture the Meet link.")
+                            return@attemptWithRetries
+                        }
+                        mainHandler.postDelayed({
+                            runStepAt(steps, index + 1, completedCount + 1, captured, onComplete)
+                        }, 450L)
+                    }
+                )
             }
 
             "CLICK_TEXT" -> {
                 val target = (step["target"] ?: step["text"] ?: "").toString().trim()
+                val optional = step["optional"] == true
                 attemptWithRetries(
-                    maxAttempts = 4,
+                    maxAttempts = if (optional) 2 else 5,
                     delayMs = 450L,
                     operation = { clickNodeByText(target) },
                     onFinished = { ok ->
                         val nextCount = if (ok) completedCount + 1 else completedCount
                         mainHandler.postDelayed({
-                            runStepAt(steps, index + 1, nextCount, onComplete)
-                        }, 550L)
+                            runStepAt(steps, index + 1, nextCount, capturedValue, onComplete)
+                        }, 750L)
                     }
                 )
             }
 
             "INPUT_TEXT" -> {
-                val label = (step["label"] ?: step["hint"] ?: "").toString().trim()
-                val value = (step["value"] ?: step["text"] ?: "").toString()
+                val label = (step["label"] ?: step["hint"] ?: step["target"] ?: "").toString().trim()
+                val rawValue = (step["value"] ?: step["text"] ?: "").toString()
+                val resolvedValue = if (capturedValue.isNotEmpty()) {
+                    rawValue.replace("{captured}", capturedValue)
+                } else {
+                    rawValue
+                }
                 attemptWithRetries(
-                    maxAttempts = 4,
+                    maxAttempts = 5,
                     delayMs = 450L,
-                    operation = { setTextByHintOrLabel(label, value) },
+                    operation = { setTextByHintOrLabel(label, resolvedValue) },
                     onFinished = { ok ->
                         val nextCount = if (ok) completedCount + 1 else completedCount
                         mainHandler.postDelayed({
-                            runStepAt(steps, index + 1, nextCount, onComplete)
-                        }, 450L)
+                            runStepAt(steps, index + 1, nextCount, capturedValue, onComplete)
+                        }, 500L)
                     }
                 )
             }
 
             else -> {
                 mainHandler.postDelayed({
-                    runStepAt(steps, index + 1, completedCount, onComplete)
+                    runStepAt(steps, index + 1, completedCount, capturedValue, onComplete)
                 }, 250L)
             }
         }

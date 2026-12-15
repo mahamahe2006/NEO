@@ -94,15 +94,22 @@ class AutomationService {
           message: 'Reminder saved: ${action.subtitle}',
         );
 
-      case 'call':
-      case 'call_phone':
+      case 'gmeet':
+      case 'google_meet':
+        return _executeGoogleMeet(action);
+
+      case 'gmeet_whatsapp_share':
+        return _executeGoogleMeetAndShareWhatsApp(action);
+
       case 'alarm':
       case 'set_alarm':
+        return _executeAlarmAction(action);
+
+      case 'call':
+      case 'call_phone':
       case 'meeting':
       case 'calendar_event':
       case 'schedule_meeting':
-      case 'gmeet':
-      case 'google_meet':
         final NeoActionResult deviceResult = await _executeDeviceMap(action);
         if (action.id != null) {
           await _chatApiService.updateActionStatus(
@@ -141,11 +148,21 @@ class AutomationService {
           message: res.message,
         );
 
+      case 'open_phone_app':
+        return _executeOpenPhoneApp(action);
+
+      case 'send_sms':
+        if ((action.payload['channel'] ?? '').toString().toLowerCase() ==
+            'whatsapp') {
+          return _executeWhatsAppChat(action);
+        }
+        continue urlBranch;
+
+      urlBranch:
       case 'open_youtube':
       case 'open_maps':
       case 'web_search':
       case 'open_url':
-      case 'send_sms':
         final String? rawUrl = action.actionUrl;
         if (rawUrl == null || rawUrl.isEmpty) {
           return const AutomationExecutionResult(
@@ -227,6 +244,498 @@ class AutomationService {
   Future<NeoActionResult> executeRawModelAction(String rawJson) =>
       _actionHandler.executeFromRaw(rawJson);
 
+  Future<AutomationExecutionResult> _executeAlarmAction(
+    AgentActionModel action,
+  ) async {
+    final NeoActionResult deviceResult = await _executeDeviceMap(action);
+    if (deviceResult.executed &&
+        _phoneAutomationService.isSupportedPlatform &&
+        await _phoneAutomationService.isAccessibilityEnabled()) {
+      // ColorOS Clock ignores SKIP_UI=true, so launch it with SKIP_UI=false,
+      // confirm Save/Done if present, and return to NEO AI automatically.
+      await _phoneAutomationService.runAutomation(
+        packageName: '',
+        steps: const <Map<String, dynamic>>[
+          <String, dynamic>{'action': 'WAIT_MS', 'ms': 900},
+          <String, dynamic>{
+            'action': 'CLICK_TEXT',
+            'target': 'Save',
+            'optional': true,
+          },
+          <String, dynamic>{
+            'action': 'CLICK_TEXT',
+            'target': 'Done',
+            'optional': true,
+          },
+          <String, dynamic>{'action': 'WAIT_MS', 'ms': 600},
+          <String, dynamic>{
+            'action': 'OPEN_APP',
+            'package_name': 'com.example.neo_ai',
+          },
+        ],
+      );
+    }
+
+    if (action.id != null) {
+      await _chatApiService.updateActionStatus(
+        action.id!,
+        approvalStatus: 'approved',
+        executionStatus: deviceResult.executed ? 'succeeded' : 'failed',
+      );
+    }
+
+    return AutomationExecutionResult(
+      executed: deviceResult.executed,
+      requiresManualLaunch: deviceResult.requiresManualLaunch,
+      message: deviceResult.message,
+    );
+  }
+
+  Future<AutomationExecutionResult> _executeOpenPhoneApp(
+    AgentActionModel action,
+  ) async {
+    final String targetApp =
+        (action.payload['target_app'] ?? action.payload['target'] ?? action.title)
+            .toString()
+            .trim();
+    final String packageName =
+        (action.payload['package_name'] ?? '').toString().trim();
+    final String contactQuery =
+        (action.payload['query'] ?? '').toString().trim();
+
+    if (_phoneAutomationService.isSupportedPlatform) {
+      String? contactSummary;
+      if (targetApp.toLowerCase().contains('contact') &&
+          contactQuery.isNotEmpty) {
+        final match = await _actionHandler.lookupContactNumber(contactQuery);
+        if (match.phoneNumber != null && match.displayName != null) {
+          contactSummary = '${match.displayName}: ${match.phoneNumber}';
+        } else if (!match.granted && match.errorMessage != null) {
+          contactSummary = match.errorMessage;
+        }
+      }
+
+      final PhoneAutomationResult opened = await _phoneAutomationService.openApp(
+        appName: targetApp,
+        packageName: packageName,
+      );
+      if (opened.success) {
+        if (action.id != null) {
+          await _chatApiService.updateActionStatus(
+            action.id!,
+            approvalStatus: 'approved',
+            executionStatus: 'succeeded',
+          );
+        }
+        return AutomationExecutionResult(
+          executed: true,
+          message: contactSummary != null
+              ? '$contactSummary (${opened.message})'
+              : opened.message,
+        );
+      }
+    }
+
+    // Fallback to web URL if running in browser or app is not installed.
+    final String? fallbackUrl = action.actionUrl;
+    if (fallbackUrl != null && fallbackUrl.isNotEmpty) {
+      final Uri? uri = Uri.tryParse(fallbackUrl);
+      if (uri != null && _isAllowedScheme(uri.scheme)) {
+        bool launched = false;
+        try {
+          launched = await launchUrl(
+            uri,
+            mode: kIsWeb
+                ? LaunchMode.platformDefault
+                : LaunchMode.externalApplication,
+            webOnlyWindowName: '_blank',
+          );
+        } catch (_) {
+          launched = false;
+        }
+        if (action.id != null) {
+          await _chatApiService.updateActionStatus(
+            action.id!,
+            approvalStatus: 'approved',
+            executionStatus: launched ? 'succeeded' : 'failed',
+          );
+        }
+        return AutomationExecutionResult(
+          executed: launched,
+          requiresManualLaunch: !launched,
+          message: launched
+              ? 'Opened ${action.title}.'
+              : 'Could not open ${action.title}.',
+        );
+      }
+    }
+
+    return AutomationExecutionResult(
+      executed: false,
+      message: _phoneAutomationService.isSupportedPlatform
+          ? 'App "$targetApp" was not found on this phone.'
+          : 'Opening phone apps runs on Android devices.',
+    );
+  }
+
+  Future<AutomationExecutionResult> _executeGoogleMeet(
+    AgentActionModel action,
+  ) async {
+    final bool hasExplicitUrl = action.payload['has_explicit_url'] == true;
+    final bool createNew = action.payload['create_new'] == true;
+
+    if (_phoneAutomationService.isSupportedPlatform) {
+      if (hasExplicitUrl && action.actionUrl != null) {
+        final Uri? uri = Uri.tryParse(action.actionUrl!);
+        if (uri != null &&
+            await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+          if (action.id != null) {
+            await _chatApiService.updateActionStatus(
+              action.id!,
+              approvalStatus: 'approved',
+              executionStatus: 'succeeded',
+            );
+          }
+          return AutomationExecutionResult(
+            executed: true,
+            message: 'Opened Google Meet (${uri.toString()}).',
+          );
+        }
+      }
+
+      if (createNew && await _phoneAutomationService.isAccessibilityEnabled()) {
+        final PhoneAutomationResult autoRes =
+            await _phoneAutomationService.runAutomation(
+          packageName: 'com.google.android.apps.tachyon',
+          steps: const <Map<String, dynamic>>[
+            <String, dynamic>{
+              'action': 'OPEN_APP',
+              'package_name': 'com.google.android.apps.tachyon',
+            },
+            <String, dynamic>{
+              'action': 'CLICK_TEXT',
+              'target': 'New',
+              'optional': true,
+            },
+            <String, dynamic>{
+              'action': 'CLICK_TEXT',
+              'target': 'Create link',
+            },
+          ],
+        );
+        if (autoRes.success) {
+          if (action.id != null) {
+            await _chatApiService.updateActionStatus(
+              action.id!,
+              approvalStatus: 'approved',
+              executionStatus: 'succeeded',
+            );
+          }
+          return AutomationExecutionResult(
+            executed: true,
+            message: 'Opened Google Meet and started a new meeting.',
+          );
+        }
+      }
+
+      final PhoneAutomationResult openedMeet =
+          await _phoneAutomationService.openApp(
+        appName: 'Meet',
+        packageName: 'com.google.android.apps.tachyon',
+      );
+      if (openedMeet.success) {
+        if (action.id != null) {
+          await _chatApiService.updateActionStatus(
+            action.id!,
+            approvalStatus: 'approved',
+            executionStatus: 'succeeded',
+          );
+        }
+        return AutomationExecutionResult(
+          executed: true,
+          message: 'Opened Google Meet app.',
+        );
+      }
+    }
+
+    final NeoActionResult fallback = await _executeDeviceMap(action);
+    return AutomationExecutionResult(
+      executed: fallback.executed,
+      requiresManualLaunch: fallback.requiresManualLaunch,
+      message: fallback.message,
+    );
+  }
+
+  Future<AutomationExecutionResult> _executeGoogleMeetAndShareWhatsApp(
+    AgentActionModel action,
+  ) async {
+    final String recipient =
+        (action.payload['recipient'] ?? '').toString().trim();
+    final String prefix =
+        (action.payload['message_prefix'] ?? 'Join my Google Meet: ')
+            .toString();
+
+    if (!_phoneAutomationService.isSupportedPlatform) {
+      return const AutomationExecutionResult(
+        executed: false,
+        message: 'Google Meet + WhatsApp automation runs on Android devices.',
+      );
+    }
+
+    if (!await _phoneAutomationService.isAccessibilityEnabled()) {
+      return const AutomationExecutionResult(
+        executed: false,
+        requiresAccessibilitySetup: true,
+        message:
+            'NEO AI Accessibility Service is disabled. Enable it in Settings, then tap Approve & Run.',
+      );
+    }
+
+    final List<Map<String, dynamic>> steps = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'action': 'OPEN_APP',
+        'package_name': 'com.google.android.apps.tachyon',
+      },
+      <String, dynamic>{
+        'action': 'CLICK_TEXT',
+        'target': 'New',
+        'optional': true,
+      },
+      <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Create link'},
+      <String, dynamic>{'action': 'WAIT_MS', 'ms': 900},
+      <String, dynamic>{'action': 'CAPTURE_MEET_LINK'},
+      <String, dynamic>{
+        'action': 'OPEN_APP',
+        'package_name': 'com.whatsapp',
+      },
+      <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Search'},
+      <String, dynamic>{
+        'action': 'INPUT_TEXT',
+        'label': 'Search',
+        'value': recipient,
+      },
+      <String, dynamic>{'action': 'WAIT_MS', 'ms': 900},
+      <String, dynamic>{'action': 'CLICK_TEXT', 'target': recipient},
+      <String, dynamic>{'action': 'WAIT_MS', 'ms': 600},
+      <String, dynamic>{
+        'action': 'INPUT_TEXT',
+        'label': 'Message',
+        'value': '$prefix{captured}',
+      },
+      <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Send'},
+    ];
+
+    final PhoneAutomationResult outcome =
+        await _phoneAutomationService.runAutomation(
+      packageName: 'com.google.android.apps.tachyon',
+      steps: steps,
+    );
+
+    if (action.id != null) {
+      await _chatApiService.updateActionStatus(
+        action.id!,
+        approvalStatus: 'approved',
+        executionStatus: outcome.success ? 'succeeded' : 'failed',
+      );
+    }
+
+    return AutomationExecutionResult(
+      executed: outcome.success,
+      requiresAccessibilitySetup: outcome.needsAccessibility,
+      message: outcome.success
+          ? 'Created Google Meet link and sent it to "$recipient" on WhatsApp.'
+          : outcome.message,
+    );
+  }
+
+  Future<AutomationExecutionResult> _executeWhatsAppChat(
+    AgentActionModel action,
+  ) async {
+    final String recipient =
+        (action.payload['recipient'] ?? '').toString().trim();
+    final String text = (action.payload['message'] ?? '').toString().trim();
+
+    if (_phoneAutomationService.isSupportedPlatform) {
+      final bool accessibilityOn =
+          await _phoneAutomationService.isAccessibilityEnabled();
+      String resolvedName = recipient;
+      String digitsOnly = recipient.replaceAll(RegExp(r'\D'), '');
+
+      if (recipient.isNotEmpty) {
+        final match = await _actionHandler.lookupContactNumber(recipient);
+        if (match.phoneNumber != null) {
+          resolvedName = match.displayName ?? recipient;
+          digitsOnly = match.phoneNumber!.replaceAll(RegExp(r'\D'), '');
+        }
+      }
+
+      if (digitsOnly.length == 10 &&
+          RegExp(r'^[6-9]\d{9}$').hasMatch(digitsOnly)) {
+        digitsOnly = '91$digitsOnly';
+      }
+
+      if (digitsOnly.isNotEmpty) {
+        final Uri waUri = Uri.parse(
+          'https://wa.me/$digitsOnly${text.isNotEmpty ? '?text=${Uri.encodeComponent(text)}' : ''}',
+        );
+        bool launched = false;
+        try {
+          launched = await launchUrl(
+            waUri,
+            mode: LaunchMode.externalApplication,
+          );
+        } catch (_) {
+          launched = false;
+        }
+        if (launched) {
+          if (text.isNotEmpty && accessibilityOn) {
+            // Auto-tap WhatsApp's Send button once wa.me opens the chat composer.
+            await _phoneAutomationService.runAutomation(
+              packageName: '',
+              steps: const <Map<String, dynamic>>[
+                <String, dynamic>{'action': 'WAIT_MS', 'ms': 1400},
+                <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Send'},
+              ],
+            );
+          }
+          if (action.id != null) {
+            await _chatApiService.updateActionStatus(
+              action.id!,
+              approvalStatus: 'approved',
+              executionStatus: 'succeeded',
+            );
+          }
+          return AutomationExecutionResult(
+            executed: true,
+            message: text.isNotEmpty
+                ? (accessibilityOn
+                    ? 'Sent WhatsApp message to $resolvedName.'
+                    : 'Opened WhatsApp chat with $resolvedName (message ready).')
+                : 'Opened WhatsApp chat for $resolvedName.',
+          );
+        }
+      }
+
+      // If recipient is a WhatsApp group or unmatched contact name, search & send in-app via Accessibility.
+      if (recipient.isNotEmpty && accessibilityOn) {
+        final List<Map<String, dynamic>> steps = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'action': 'OPEN_APP',
+            'package_name': 'com.whatsapp',
+          },
+          <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Search'},
+          <String, dynamic>{
+            'action': 'INPUT_TEXT',
+            'label': 'Search',
+            'value': recipient,
+          },
+          <String, dynamic>{'action': 'WAIT_MS', 'ms': 900},
+          <String, dynamic>{'action': 'CLICK_TEXT', 'target': recipient},
+          if (text.isNotEmpty) <String, dynamic>{'action': 'WAIT_MS', 'ms': 600},
+          if (text.isNotEmpty)
+            <String, dynamic>{
+              'action': 'INPUT_TEXT',
+              'label': 'Message',
+              'value': text,
+            },
+          if (text.isNotEmpty)
+            <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Send'},
+        ];
+        final PhoneAutomationResult stepRes =
+            await _phoneAutomationService.runAutomation(
+          packageName: 'com.whatsapp',
+          steps: steps,
+        );
+        if (stepRes.success) {
+          if (action.id != null) {
+            await _chatApiService.updateActionStatus(
+              action.id!,
+              approvalStatus: 'approved',
+              executionStatus: 'succeeded',
+            );
+          }
+          return AutomationExecutionResult(
+            executed: true,
+            message: text.isNotEmpty
+                ? 'Sent WhatsApp message to "$recipient".'
+                : 'Opened WhatsApp chat for "$recipient".',
+          );
+        }
+      }
+
+      final PhoneAutomationResult fallbackOpen =
+          await _phoneAutomationService.openApp(
+        appName: 'WhatsApp',
+        packageName: 'com.whatsapp',
+      );
+      return AutomationExecutionResult(
+        executed: fallbackOpen.success,
+        message: fallbackOpen.success
+            ? 'Opened WhatsApp (contact "$recipient" was not found with a number).'
+            : fallbackOpen.message,
+      );
+    }
+
+    // Web preview fallback
+    final Uri fallbackUri = Uri.parse(
+      action.actionUrl ?? 'https://web.whatsapp.com',
+    );
+    final bool webLaunched = await launchUrl(
+      fallbackUri,
+      mode: LaunchMode.platformDefault,
+      webOnlyWindowName: '_blank',
+    );
+    return AutomationExecutionResult(
+      executed: webLaunched,
+      requiresManualLaunch: !webLaunched,
+      message: webLaunched
+          ? 'Opened WhatsApp Web.'
+          : 'Could not open WhatsApp Web.',
+    );
+  }
+
+  ({int startMs, int endMs}) _parseCalendarWindow(Map<String, String> fields) {
+    final DateTime now = DateTime.now();
+    DateTime baseDate = DateTime(now.year, now.month, now.day);
+    final String dateText = (fields['date'] ?? '').trim().toLowerCase();
+    if (dateText.contains('tomorrow')) {
+      baseDate = baseDate.add(const Duration(days: 1));
+    }
+
+    int hour = 10;
+    int minute = 0;
+    final String timeText = (fields['time'] ?? '').trim();
+    final RegExpMatch? timeMatch = RegExp(
+      r'(\d{1,2})(?::(\d{2}))?\s*(am|pm)?',
+      caseSensitive: false,
+    ).firstMatch(timeText);
+    if (timeMatch != null) {
+      int parsedHour = int.tryParse(timeMatch.group(1) ?? '') ?? 10;
+      minute = int.tryParse(timeMatch.group(2) ?? '') ?? 0;
+      final String meridiem = (timeMatch.group(3) ?? '').toLowerCase();
+      if (meridiem == 'pm' && parsedHour < 12) {
+        parsedHour += 12;
+      } else if (meridiem == 'am' && parsedHour == 12) {
+        parsedHour = 0;
+      }
+      hour = parsedHour.clamp(0, 23);
+      minute = minute.clamp(0, 59);
+    }
+
+    final DateTime start = DateTime(
+      baseDate.year,
+      baseDate.month,
+      baseDate.day,
+      hour,
+      minute,
+    );
+    final DateTime end = start.add(const Duration(hours: 1));
+    return (
+      startMs: start.millisecondsSinceEpoch,
+      endMs: end.millisecondsSinceEpoch,
+    );
+  }
+
   Future<AutomationExecutionResult> _executePhoneAppAutomation(
     AgentActionModel action,
   ) async {
@@ -235,6 +744,36 @@ class AutomationService {
         executed: false,
         message: 'Phone app automation runs on Android devices with Accessibility enabled.',
       );
+    }
+
+    final Map<String, String> fields = action.automationFields;
+    final String targetLower = action.targetApp.trim().toLowerCase();
+    if (targetLower.contains('calendar') && fields.isNotEmpty) {
+      final ({int startMs, int endMs}) window = _parseCalendarWindow(fields);
+      final String eventTitle = (fields['title'] ?? '').trim().isNotEmpty
+          ? fields['title']!.trim()
+          : (action.subtitle.isNotEmpty ? action.subtitle : 'NEO AI Event');
+      final String eventNotes = (fields['notes'] ?? '').trim();
+
+      final bool inserted = await _phoneAutomationService.openCalendarEvent(
+        title: eventTitle,
+        description: eventNotes,
+        beginTimeMs: window.startMs,
+        endTimeMs: window.endMs,
+      );
+      if (inserted) {
+        if (action.id != null) {
+          await _chatApiService.updateActionStatus(
+            action.id!,
+            approvalStatus: 'approved',
+            executionStatus: 'succeeded',
+          );
+        }
+        return AutomationExecutionResult(
+          executed: true,
+          message: 'Opened Calendar with "$eventTitle" pre-filled.',
+        );
+      }
     }
 
     final bool enabled = await _phoneAutomationService.isAccessibilityEnabled();
@@ -267,6 +806,7 @@ class AutomationService {
     final PhoneAutomationResult outcome =
         await _phoneAutomationService.runAutomation(
       packageName: packageName,
+      appName: action.targetApp,
       steps: steps,
     );
 

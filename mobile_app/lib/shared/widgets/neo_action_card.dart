@@ -73,10 +73,12 @@ class NeoActionCard extends StatelessWidget {
           : Icons.calendar_month_rounded;
     }
     return switch (name) {
+      'open_phone_app' => Icons.apps_rounded,
+      'gmeet' || 'gmeet_whatsapp_share' => Icons.video_call_rounded,
       'open_youtube' => Icons.play_circle_outline_rounded,
       'open_maps' => Icons.map_outlined,
       'web_search' => Icons.search_rounded,
-      'create_reminder' || 'list_reminders' => Icons.alarm_rounded,
+      'set_alarm' || 'alarm' || 'create_reminder' || 'list_reminders' => Icons.alarm_rounded,
       'call_phone' => Icons.call_outlined,
       'send_sms' => Icons.sms_outlined,
       'trigger_webhook' => Icons.webhook_rounded,

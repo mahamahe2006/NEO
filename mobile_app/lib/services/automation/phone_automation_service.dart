@@ -115,8 +115,71 @@ class PhoneAutomationService {
     }
   }
 
+  Future<PhoneAutomationResult> openApp({
+    required String appName,
+    String? packageName,
+  }) async {
+    if (!isSupportedPlatform) {
+      return const PhoneAutomationResult(
+        success: false,
+        message: 'Opening phone apps runs on Android devices.',
+      );
+    }
+
+    try {
+      final dynamic raw = await _channel.invokeMethod<dynamic>(
+        'openApp',
+        <String, dynamic>{
+          'appName': appName.trim(),
+          'packageName': (packageName ?? '').trim(),
+        },
+      );
+      if (raw is Map) {
+        return PhoneAutomationResult(
+          success: raw['success'] == true,
+          message: (raw['message'] ?? 'Opened $appName.').toString(),
+        );
+      }
+      return PhoneAutomationResult(
+        success: false,
+        message: 'Unable to launch $appName on this phone.',
+      );
+    } catch (_) {
+      return PhoneAutomationResult(
+        success: false,
+        message: 'Unable to launch $appName on this phone.',
+      );
+    }
+  }
+
+  Future<bool> openCalendarEvent({
+    required String title,
+    String description = '',
+    int? beginTimeMs,
+    int? endTimeMs,
+  }) async {
+    if (!isSupportedPlatform) {
+      return false;
+    }
+    try {
+      final bool? opened = await _channel.invokeMethod<bool>(
+        'openCalendarEvent',
+        <String, dynamic>{
+          'title': title,
+          'description': description,
+          'beginTime': ?beginTimeMs,
+          'endTime': ?endTimeMs,
+        },
+      );
+      return opened == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<PhoneAutomationResult> runAutomation({
     required String packageName,
+    String appName = '',
     required List<Map<String, dynamic>> steps,
   }) async {
     if (!isSupportedPlatform) {
@@ -131,6 +194,7 @@ class PhoneAutomationService {
         'runAutomation',
         <String, dynamic>{
           'packageName': packageName,
+          'appName': appName,
           'steps': steps,
         },
       );

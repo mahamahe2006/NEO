@@ -129,13 +129,13 @@ class DioClient {
     final Dio probe = Dio(
       BaseOptions(
         baseUrl: baseUrl,
-        connectTimeout: const Duration(milliseconds: 2200),
-        receiveTimeout: const Duration(milliseconds: 2200),
+        connectTimeout: const Duration(milliseconds: 3000),
+        receiveTimeout: const Duration(milliseconds: 3000),
       ),
     );
     try {
-      final Response<dynamic> res =
-          await probe.get<dynamic>(ApiConfig.healthPath);
+      // Probe root `/` first so remote MySQL latency never rejects a reachable PHP server.
+      final Response<dynamic> res = await probe.get<dynamic>('/');
       return res.statusCode == 200;
     } catch (_) {
       return false;
