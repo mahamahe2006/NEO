@@ -9,9 +9,12 @@ namespace NeoAi\Config;
  */
 final class Env
 {
+    /** @var array<string, true> */
+    private static array $envLoadedKeys = [];
+
     /**
-     * Loads KEY=VALUE pairs from a .env file without overriding existing
-     * process-level environment variables.
+     * Loads KEY=VALUE pairs from a .env file without overriding pre-existing
+     * OS/runtime variables, while refreshing keys previously loaded from .env.
      */
     public static function load(string $filePath): void
     {
@@ -44,14 +47,16 @@ final class Env
                 continue;
             }
 
-            // Do not overwrite environment variables already provided by the OS/runtime.
-            if (array_key_exists($key, $_ENV) || array_key_exists($key, $_SERVER) || getenv($key) !== false) {
+            $alreadyDefined = array_key_exists($key, $_ENV) || array_key_exists($key, $_SERVER) || getenv($key) !== false;
+            // Do not overwrite variables injected externally by the OS/runtime.
+            if ($alreadyDefined && !isset(self::$envLoadedKeys[$key])) {
                 continue;
             }
 
             $value = trim(substr($line, $equalsPos + 1));
             $value = self::unquote($value);
 
+            self::$envLoadedKeys[$key] = true;
             $_ENV[$key] = $value;
             $_SERVER[$key] = $value;
             putenv("{$key}={$value}");

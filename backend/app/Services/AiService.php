@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace NeoAi\Services;
 
 use JsonException;
+use NeoAi\Config\CaBundle;
 use NeoAi\Config\Env;
 use NeoAi\Core\HttpException;
 
@@ -184,6 +185,7 @@ final class AiService
             CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_SECONDS,
             CURLOPT_TIMEOUT => $timeout,
         ]);
+        CaBundle::applyCurlSslOptions($ch);
 
         $rawResponse = curl_exec($ch);
         $curlErrno = curl_errno($ch);

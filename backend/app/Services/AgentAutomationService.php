@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace NeoAi\Services;
 
 use JsonException;
+use NeoAi\Config\CaBundle;
 use NeoAi\Config\Database;
 use NeoAi\Config\Env;
 use NeoAi\Core\HttpException;
@@ -1190,19 +1191,7 @@ final class AgentAutomationService
             return ['ok' => false, 'status' => 422, 'message' => 'Please enter a valid URL.'];
         }
 
-        $parsed = parse_url($cleanUrl);
-        $scheme = strtolower((string) ($parsed['scheme'] ?? ''));
-        $host = strtolower((string) ($parsed['host'] ?? ''));
-
-        $isPublicTunnel = $scheme === 'https' && (
-            str_ends_with($host, '.trycloudflare.com') ||
-            str_ends_with($host, '.loca.lt') ||
-            str_ends_with($host, '.ngrok-free.app') ||
-            str_ends_with($host, '.ngrok.io')
-        );
-        $isLocal = in_array($scheme, ['http', 'https'], true) && in_array($host, ['localhost', '127.0.0.1'], true);
-
-        if (!$isPublicTunnel && !$isLocal) {
+        if (!CaBundle::isAllowedTunnelUrl($cleanUrl)) {
             return [
                 'ok' => false,
                 'status' => 422,
@@ -1225,6 +1214,7 @@ final class AgentAutomationService
             CURLOPT_CONNECTTIMEOUT => 6,
             CURLOPT_TIMEOUT => 10,
         ]);
+        CaBundle::applyCurlSslOptions($ch);
         $raw = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
@@ -1349,6 +1339,7 @@ final class AgentAutomationService
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 15,
         ]);
+        CaBundle::applyCurlSslOptions($ch);
 
         $raw = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
