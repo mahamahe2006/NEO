@@ -40,11 +40,17 @@ class VoiceService {
 
   bool _speechReady = false;
   bool _ttsConfigured = false;
+  bool _isStartingSpeech = false;
   bool _isSpeaking = false;
+  int _speechSessionId = 0;
+  int _ttsSessionId = 0;
   Timer? _webSilenceTimer;
   String _lastTranscript = '';
+  void Function(String status)? _activeOnStatus;
+  void Function(String error)? _activeOnError;
 
   bool get isListening => _speech.isListening;
+  bool get isStartingSpeech => _isStartingSpeech;
   bool get isSpeaking => _isSpeaking;
 
   Future<void> _configureTts() async {
@@ -57,6 +63,12 @@ class VoiceService {
       await _tts.setSpeechRate(kIsWeb ? 1.0 : 0.5);
       await _tts.setVolume(1.0);
       await _tts.setPitch(1.0);
+      _tts.setCompletionHandler(() {
+        _isSpeaking = false;
+      });
+      _tts.setCancelHandler(() {
+        _isSpeaking = false;
+      });
     } catch (_) {
       // Some web/desktop contexts delay TTS initialization until user gesture.
     }
@@ -68,21 +80,34 @@ class VoiceService {
     void Function(String status)? onStatus,
     void Function(String error)? onError,
   }) async {
-    if (_isSpeaking) {
-      await stopSpeaking();
+    if (_isStartingSpeech) {
+      return false;
     }
+    _isStartingSpeech = true;
+    final int sessionId = ++_speechSessionId;
+    _activeOnStatus = onStatus;
+    _activeOnError = onError;
 
     try {
+      // Always stop any active speech or TTS before starting a new session so
+      // mic input and speaker output never collide or echo.
+      await stopSpeaking();
+      await stopListening();
+
       if (!_speechReady) {
         _speechReady = await _speech.initialize(
-          onStatus: (String status) => onStatus?.call(status),
+          onStatus: (String status) => _activeOnStatus?.call(status),
           onError: (SpeechRecognitionError err) =>
-              onError?.call(err.errorMsg),
+              _activeOnError?.call(err.errorMsg),
         );
       }
 
+      if (sessionId != _speechSessionId) {
+        return false;
+      }
+
       if (!_speechReady) {
-        onError?.call(
+        _activeOnError?.call(
           kIsWeb
               ? 'Speech recognition requires Chrome/Edge with microphone permission allowed.'
               : 'Speech recognition is unavailable on this device.',
@@ -95,11 +120,18 @@ class VoiceService {
         await Future<void>.delayed(const Duration(milliseconds: 120));
       }
 
+      if (sessionId != _speechSessionId) {
+        return false;
+      }
+
       _lastTranscript = '';
       _webSilenceTimer?.cancel();
 
       await _speech.listen(
         onResult: (SpeechRecognitionResult result) {
+          if (sessionId != _speechSessionId) {
+            return;
+          }
           _lastTranscript = result.recognizedWords;
           _webSilenceTimer?.cancel();
           onTranscript(result.recognizedWords, result.finalResult);
@@ -110,6 +142,9 @@ class VoiceService {
               !result.finalResult &&
               result.recognizedWords.trim().isNotEmpty) {
             _webSilenceTimer = Timer(const Duration(milliseconds: 1700), () {
+              if (sessionId != _speechSessionId) {
+                return;
+              }
               final String pending = _lastTranscript.trim();
               if (pending.isNotEmpty) {
                 unawaited(stopListening());
@@ -122,20 +157,22 @@ class VoiceService {
           listenMode: ListenMode.confirmation,
           partialResults: true,
           cancelOnError: true,
-          pauseFor: const Duration(seconds: 5),
-          listenFor: const Duration(seconds: 35),
+          pauseFor: const Duration(seconds: 6),
+          listenFor: const Duration(seconds: 60),
           localeId: locale.platformLocaleId,
         ),
       );
       return true;
     } on MissingPluginException {
-      onError?.call(
+      _activeOnError?.call(
         'Voice plugin not loaded in running session. Stop Flutter (q) and re-run flutter run.',
       );
       return false;
     } catch (error) {
-      onError?.call('Unable to start microphone listening ($error).');
+      _activeOnError?.call('Unable to start microphone listening ($error).');
       return false;
+    } finally {
+      _isStartingSpeech = false;
     }
   }
 
@@ -149,7 +186,10 @@ class VoiceService {
   }
 
   Future<void> cancelListening() async {
+    _speechSessionId++;
     _webSilenceTimer?.cancel();
+    _activeOnStatus = null;
+    _activeOnError = null;
     try {
       if (_speech.isListening) {
         await _speech.cancel();
@@ -162,42 +202,104 @@ class VoiceService {
     String? audioBase64,
     String languageCode = 'en-IN',
   }) async {
+    final int sessionId = ++_ttsSessionId;
     if (audioBase64 != null && audioBase64.trim().isNotEmpty) {
-      final bool played = await _phoneAutomation.playAudioBase64(audioBase64);
-      if (played) {
-        return;
+      _isSpeaking = true;
+      try {
+        final bool played = await _phoneAutomation.playAudioBase64(audioBase64);
+        if (played || sessionId != _ttsSessionId) {
+          return;
+        }
+      } finally {
+        if (sessionId == _ttsSessionId) {
+          _isSpeaking = false;
+        }
       }
     }
-    await speak(text, languageCode: languageCode);
+    if (sessionId != _ttsSessionId) {
+      return;
+    }
+    await _speakWithSession(text, languageCode: languageCode, sessionId: sessionId);
   }
 
   Future<void> speak(
     String text, {
     String languageCode = 'en-IN',
   }) async {
+    final int sessionId = ++_ttsSessionId;
+    await _speakWithSession(text, languageCode: languageCode, sessionId: sessionId);
+  }
+
+  Future<void> _speakWithSession(
+    String text, {
+    required String languageCode,
+    required int sessionId,
+  }) async {
     final String cleanText = text.trim();
-    if (cleanText.isEmpty) {
+    if (cleanText.isEmpty || sessionId != _ttsSessionId) {
       return;
     }
 
     await _configureTts();
+    if (sessionId != _ttsSessionId) {
+      return;
+    }
+
+    final List<String> chunks = _splitTtsChunks(cleanText);
     _isSpeaking = true;
     try {
       final String resolvedLang = _resolveTtsLanguage(cleanText, languageCode);
       try {
         await _tts.setLanguage(resolvedLang);
       } catch (_) {}
-      await _tts
-          .speak(cleanText)
-          .timeout(const Duration(seconds: 15), onTimeout: () {});
+
+      for (final String chunk in chunks) {
+        if (sessionId != _ttsSessionId) {
+          break;
+        }
+        await _tts
+            .speak(chunk)
+            .timeout(const Duration(seconds: 15), onTimeout: () {});
+      }
     } catch (_) {
       // Do not crash UI if TTS engine rejects playback in headless/muted environments.
     } finally {
-      _isSpeaking = false;
+      if (sessionId == _ttsSessionId) {
+        _isSpeaking = false;
+      }
     }
   }
 
+  List<String> _splitTtsChunks(String text, {int maxChunkChars = 240}) {
+    if (text.length <= maxChunkChars) {
+      return <String>[text];
+    }
+    final List<String> sentences = text.split(RegExp(r'(?<=[.!?।])\s+'));
+    final List<String> chunks = <String>[];
+    final StringBuffer current = StringBuffer();
+
+    for (final String sentence in sentences) {
+      final String trimmed = sentence.trim();
+      if (trimmed.isEmpty) {
+        continue;
+      }
+      if (current.isNotEmpty && current.length + trimmed.length + 1 > maxChunkChars) {
+        chunks.add(current.toString().trim());
+        current.clear();
+      }
+      if (current.isNotEmpty) {
+        current.write(' ');
+      }
+      current.write(trimmed);
+    }
+    if (current.isNotEmpty) {
+      chunks.add(current.toString().trim());
+    }
+    return chunks.isEmpty ? <String>[text] : chunks;
+  }
+
   Future<void> stopSpeaking() async {
+    _ttsSessionId++;
     _isSpeaking = false;
     try {
       await _tts.stop();

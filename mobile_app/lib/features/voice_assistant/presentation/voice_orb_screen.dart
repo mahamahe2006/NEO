@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -21,6 +22,7 @@ import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../../../shared/widgets/neo_tunnel_dialog.dart';
 import '../../chat/widgets/contact_disambiguation_card.dart';
 import '../widgets/voice_orb_stage.dart';
+import '../widgets/voice_transcript_review_card.dart';
 import '../widgets/voice_waveform.dart';
 
 /// ChatGPT / Siri style NEO AI Voice Assistant powered by continuous Speech-to-Text,
@@ -32,9 +34,14 @@ class VoiceOrbScreen extends ConsumerStatefulWidget {
   ConsumerState<VoiceOrbScreen> createState() => _VoiceOrbScreenState();
 }
 
-class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
+class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final TextEditingController _commandController = TextEditingController();
+  final TextEditingController _reviewController = TextEditingController();
+  final FocusNode _reviewFocusNode = FocusNode();
   final List<Map<String, String>> _history = <Map<String, String>>[];
+
+  late final AnimationController _autoSendController;
 
   VoiceOrbState _voiceState = VoiceOrbState.idle;
   final NeoVoiceLocale _selectedLocale = NeoVoiceLocale.english;
@@ -42,10 +49,17 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
   bool _userStoppedSession = false;
 
   String _transcript = '';
+  String _pausedTranscriptPrefix = '';
   String _replyText = '';
   String? _statusOverride;
   String? _errorText;
   bool _isTunnelError = false;
+  bool _micPermissionDenied = false;
+
+  bool _isReviewingTranscript = false;
+  bool _isListeningPaused = false;
+  bool _autoSendEnabled = false;
+  bool _autoSendLocked = false;
 
   AgentActionModel? _activeAction;
   String? _actionStatusText;
@@ -55,51 +69,163 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
   bool _needsAccessibilitySetup = false;
   PendingContactSelection? _pendingContactSelection;
 
+  bool _isStartingSpeech = false;
   bool _turnInFlight = false;
   bool _submittedCurrentSpeech = false;
+  int _speakingCycleId = 0;
   Timer? _idleResetTimer;
   Timer? _autoRelistenTimer;
 
   @override
-  void dispose() {
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _autoSendController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2500),
+    )..addStatusListener(_onAutoSendAnimationStatus);
+    _reviewFocusNode.addListener(_onReviewFocusChanged);
+    _reviewController.addListener(() {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      unawaited(_handleLifecycleInterrupt());
+    }
+  }
+
+  Future<void> _handleLifecycleInterrupt() async {
     _idleResetTimer?.cancel();
     _autoRelistenTimer?.cancel();
+    _stopAutoSendCountdown(lockEditing: true);
+    _speakingCycleId++;
+
+    final VoiceService voice = ref.read(voiceServiceProvider);
+    await voice.stopListening();
+    await voice.stopSpeaking();
+
+    if (!mounted) {
+      return;
+    }
+
+    if (_voiceState == VoiceOrbState.listening) {
+      final String captured = _reviewController.text.trim();
+      if (captured.isNotEmpty) {
+        setState(() {
+          _transcript = captured;
+          _isListeningPaused = true;
+          _isReviewingTranscript = true;
+          _voiceState = VoiceOrbState.completed;
+          _statusOverride = 'Paused — tap Resume or Send when ready';
+        });
+        return;
+      }
+    }
+
+    if (_voiceState == VoiceOrbState.listening ||
+        _voiceState == VoiceOrbState.speaking) {
+      setState(() {
+        _voiceState = VoiceOrbState.idle;
+        _statusOverride = 'Tap orb to talk';
+      });
+    }
+  }
+
+  void _onReviewFocusChanged() {
+    if (_reviewFocusNode.hasFocus) {
+      _lockIntoEditMode();
+    }
+  }
+
+  void _onAutoSendAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed &&
+        mounted &&
+        _autoSendEnabled &&
+        !_autoSendLocked &&
+        _isReviewingTranscript &&
+        !_isListeningPaused &&
+        !_turnInFlight) {
+      final String corrected = _reviewController.text.trim();
+      if (corrected.isNotEmpty) {
+        unawaited(_confirmAndSendTranscript());
+      }
+    }
+  }
+
+  void _stopAutoSendCountdown({bool lockEditing = false}) {
+    if (_autoSendController.isAnimating || _autoSendController.value > 0) {
+      _autoSendController.stop();
+      _autoSendController.reset();
+    }
+    if (lockEditing) {
+      _autoSendLocked = true;
+    }
+  }
+
+  void _lockIntoEditMode() {
+    if (!mounted) {
+      return;
+    }
+    final bool wasCounting = _autoSendController.isAnimating;
+    _stopAutoSendCountdown(lockEditing: true);
+    if (wasCounting || _statusOverride != 'Editing command — tap Send when ready') {
+      setState(() {
+        if (_isReviewingTranscript || _isListeningPaused) {
+          _statusOverride = 'Editing command — tap Send when ready';
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _reviewFocusNode.removeListener(_onReviewFocusChanged);
+    _idleResetTimer?.cancel();
+    _autoRelistenTimer?.cancel();
+    _autoSendController.removeStatusListener(_onAutoSendAnimationStatus);
+    _autoSendController.dispose();
+    _reviewFocusNode.dispose();
+    _reviewController.dispose();
     _commandController.dispose();
+    try {
+      final VoiceService voice = ref.read(voiceServiceProvider);
+      unawaited(voice.cancelListening());
+      unawaited(voice.stopSpeaking());
+    } catch (_) {}
     super.dispose();
   }
 
   Future<void> _handleMicTap() async {
     _idleResetTimer?.cancel();
     _autoRelistenTimer?.cancel();
+    _stopAutoSendCountdown(lockEditing: true);
+
+    if (_isStartingSpeech) {
+      return;
+    }
 
     if (_voiceState == VoiceOrbState.listening) {
-      _userStoppedSession = true;
-      await ref.read(voiceServiceProvider).stopListening();
-      if (_transcript.trim().isNotEmpty && !_submittedCurrentSpeech) {
-        await _submitVoiceTurn(_transcript, allowContinueLoop: false);
-      } else if (mounted) {
-        setState(() {
-          _voiceState = VoiceOrbState.idle;
-          _statusOverride = 'Tap orb to talk';
-        });
-      }
+      await _pauseSpeech();
+      return;
+    }
+
+    if (_isListeningPaused) {
+      await _resumeSpeaking();
       return;
     }
 
     if (_voiceState == VoiceOrbState.speaking) {
-      await ref.read(voiceServiceProvider).stopSpeaking();
-      if (_isPendingApproval || _pendingContactSelection != null) {
-        _userStoppedSession = false;
-        await _beginListening();
-        return;
-      }
-      _userStoppedSession = true;
-      if (mounted) {
-        setState(() {
-          _voiceState = VoiceOrbState.idle;
-          _statusOverride = 'Stopped. Tap orb to talk';
-        });
-      }
+      await _stopAiSpeaking(
+        restartListening: _isPendingApproval || _pendingContactSelection != null,
+      );
       return;
     }
 
@@ -107,106 +233,311 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
       return;
     }
 
+    HapticFeedback.lightImpact();
     _userStoppedSession = false;
     await _beginListening();
   }
 
-  Future<void> _beginListening() async {
-    if (!kIsWeb) {
-      final MicPermissionResult perm =
-          await ref.read(permissionServiceProvider).requestMicrophone();
-      if (!mounted) {
-        return;
-      }
-      if (perm == MicPermissionResult.denied ||
-          perm == MicPermissionResult.permanentlyDenied) {
-        setState(() {
-          _errorText =
-              'Microphone permission denied. Allow mic access or type a command below.';
-        });
-        return;
-      }
+  Future<void> _pauseSpeech() async {
+    HapticFeedback.lightImpact();
+    _stopAutoSendCountdown(lockEditing: true);
+    _isListeningPaused = true;
+    await ref.read(voiceServiceProvider).stopListening();
+    if (!mounted) {
+      return;
     }
 
-    _submittedCurrentSpeech = false;
-    final bool keepPendingApproval = _isPendingApproval;
+    final String captured = _reviewController.text.trim().isNotEmpty
+        ? _reviewController.text.trim()
+        : _transcript.trim();
+
+    if (captured.isEmpty) {
+      setState(() {
+        _isListeningPaused = false;
+        _isReviewingTranscript = false;
+        _voiceState = VoiceOrbState.idle;
+        _statusOverride = "Didn't catch that — tap mic to try again";
+      });
+      return;
+    }
+
     setState(() {
-      _voiceState = VoiceOrbState.listening;
-      _transcript = '';
-      _errorText = null;
-      _isTunnelError = false;
-      _statusOverride = keepPendingApproval
-          ? 'Listening for "Approve" or "Cancel"...'
-          : 'Listening... Speak now';
-      if (!keepPendingApproval) {
-        _replyText = '';
-        _activeAction = null;
-        _actionStatusText = null;
-        _actionApproved = false;
-        _actionRejected = false;
-      }
+      _transcript = captured;
+      _reviewController.text = captured;
+      _reviewController.selection = TextSelection.collapsed(
+        offset: captured.length,
+      );
+      _isListeningPaused = true;
+      _isReviewingTranscript = true;
+      _voiceState = VoiceOrbState.completed;
+      _statusOverride = 'Paused — tap Resume to keep talking or Send';
+    });
+  }
+
+  Future<void> _resumeSpeaking() async {
+    HapticFeedback.lightImpact();
+    _stopAutoSendCountdown(lockEditing: true);
+    _pausedTranscriptPrefix = _reviewController.text.trim();
+    _userStoppedSession = false;
+    await _beginListening(appendToExisting: true);
+  }
+
+  Future<void> _stopAiSpeaking({required bool restartListening}) async {
+    HapticFeedback.lightImpact();
+    _idleResetTimer?.cancel();
+    _autoRelistenTimer?.cancel();
+    _speakingCycleId++;
+    await ref.read(voiceServiceProvider).stopSpeaking();
+    if (!mounted) {
+      return;
+    }
+
+    if (restartListening) {
+      _userStoppedSession = false;
+      await _beginListening();
+      return;
+    }
+
+    _userStoppedSession = true;
+    setState(() {
+      _voiceState = VoiceOrbState.idle;
+      _statusOverride = 'Stopped. Tap mic to talk';
+    });
+  }
+
+  void _enterTranscriptReview({required bool fromManualPause}) {
+    unawaited(ref.read(voiceServiceProvider).stopListening());
+    final String captured = _reviewController.text.trim().isNotEmpty
+        ? _reviewController.text.trim()
+        : _transcript.trim();
+    if (captured.isEmpty) {
+      setState(() {
+        _isListeningPaused = false;
+        _isReviewingTranscript = false;
+        _voiceState = VoiceOrbState.idle;
+        _statusOverride = "Didn't catch that — tap mic to try again";
+      });
+      return;
+    }
+
+    setState(() {
+      _transcript = captured;
+      _reviewController.text = captured;
+      _reviewController.selection = TextSelection.collapsed(
+        offset: captured.length,
+      );
+      _isReviewingTranscript = true;
+      _isListeningPaused = fromManualPause;
+      _voiceState = VoiceOrbState.completed;
+      _statusOverride = fromManualPause
+          ? 'Paused — edit or resume speaking'
+          : 'Review or edit your command';
     });
 
-    final bool started = await ref.read(voiceServiceProvider).startListening(
-      locale: _selectedLocale,
-      onTranscript: (String words, bool isFinal) {
+    if (_autoSendEnabled && !fromManualPause && !_autoSendLocked) {
+      _autoSendController.forward(from: 0.0);
+    }
+  }
+
+  Future<void> _confirmAndSendTranscript() async {
+    HapticFeedback.lightImpact();
+    _stopAutoSendCountdown(lockEditing: false);
+    final String corrected = _reviewController.text.trim();
+    if (corrected.isEmpty) {
+      return;
+    }
+    setState(() {
+      _isReviewingTranscript = false;
+      _isListeningPaused = false;
+      _pausedTranscriptPrefix = '';
+      _autoSendLocked = false;
+    });
+    await _submitVoiceTurn(corrected, allowContinueLoop: false);
+  }
+
+  Future<void> _rerecordTranscript() async {
+    HapticFeedback.lightImpact();
+    _stopAutoSendCountdown(lockEditing: false);
+    _pausedTranscriptPrefix = '';
+    _reviewController.clear();
+    _userStoppedSession = false;
+    setState(() {
+      _transcript = '';
+      _isReviewingTranscript = false;
+      _isListeningPaused = false;
+      _autoSendLocked = false;
+    });
+    await _beginListening();
+  }
+
+  void _clearTranscript() {
+    HapticFeedback.lightImpact();
+    _stopAutoSendCountdown(lockEditing: false);
+    unawaited(ref.read(voiceServiceProvider).cancelListening());
+    _pausedTranscriptPrefix = '';
+    _reviewController.clear();
+    setState(() {
+      _transcript = '';
+      _isReviewingTranscript = false;
+      _isListeningPaused = false;
+      _autoSendLocked = false;
+      _voiceState = VoiceOrbState.idle;
+      _statusOverride = 'Tap orb to talk';
+    });
+  }
+
+  Future<void> _beginListening({bool appendToExisting = false}) async {
+    if (_isStartingSpeech || _turnInFlight) {
+      return;
+    }
+    _isStartingSpeech = true;
+    _idleResetTimer?.cancel();
+    _autoRelistenTimer?.cancel();
+    _stopAutoSendCountdown(lockEditing: appendToExisting);
+
+    final VoiceService voice = ref.read(voiceServiceProvider);
+    await voice.stopSpeaking();
+    await voice.stopListening();
+
+    try {
+      if (!kIsWeb) {
+        final MicPermissionResult perm =
+            await ref.read(permissionServiceProvider).requestMicrophone();
         if (!mounted) {
           return;
         }
-        setState(() => _transcript = words);
-        if (!_submittedCurrentSpeech &&
-            words.trim().isNotEmpty &&
-            (isFinal ||
-                (_isPendingApproval &&
-                    (_isApprovalPhrase(words) || _isRejectionPhrase(words))))) {
-          unawaited(_submitVoiceTurn(words, allowContinueLoop: true));
-        }
-      },
-      onStatus: (String status) {
-        if (!mounted) {
-          return;
-        }
-        if ((status == 'done' || status == 'notListening') &&
-            _voiceState == VoiceOrbState.listening &&
-            !_submittedCurrentSpeech) {
-          if (_transcript.trim().isNotEmpty) {
-            unawaited(_submitVoiceTurn(_transcript, allowContinueLoop: true));
-          } else {
-            setState(() {
-              _voiceState = VoiceOrbState.idle;
-              _statusOverride = 'Tap orb to talk';
-            });
-          }
-        }
-      },
-      onError: (String message) {
-        if (!mounted || _submittedCurrentSpeech) {
-          return;
-        }
-        final String lower = message.toLowerCase();
-        if (lower.contains('speech_timeout') || lower.contains('no_match')) {
+        if (perm == MicPermissionResult.denied ||
+            perm == MicPermissionResult.permanentlyDenied) {
           setState(() {
+            _micPermissionDenied = true;
             _voiceState = VoiceOrbState.idle;
-            _errorText = null;
-            _statusOverride = lower.contains('speech_timeout')
-                ? "Didn't hear speech — tap orb and speak."
-                : "Didn't catch that — tap orb and try again.";
+            _statusOverride = 'Microphone permission needed';
+            _errorText = perm == MicPermissionResult.permanentlyDenied
+                ? 'Microphone permission is permanently denied. Open Settings to enable it.'
+                : 'Microphone permission denied. Allow mic access or open Settings.';
           });
           return;
         }
+      }
+
+      _micPermissionDenied = false;
+      _submittedCurrentSpeech = false;
+      final bool keepPendingApproval = _isPendingApproval;
+      final String prefix = appendToExisting ? _pausedTranscriptPrefix : '';
+      if (!appendToExisting) {
+        _pausedTranscriptPrefix = '';
+      }
+
+      setState(() {
+        _voiceState = VoiceOrbState.listening;
+        _isReviewingTranscript = false;
+        _isListeningPaused = false;
+        _autoSendLocked = appendToExisting;
+        _transcript = prefix;
+        _reviewController.text = prefix;
+        _reviewController.selection = TextSelection.collapsed(
+          offset: prefix.length,
+        );
+        _errorText = null;
+        _isTunnelError = false;
+        _statusOverride = keepPendingApproval
+            ? 'Listening for "Approve" or "Cancel"...'
+            : appendToExisting
+                ? 'Resuming speech...'
+                : 'Listening... Speak now';
+        if (!keepPendingApproval && !appendToExisting) {
+          _replyText = '';
+          _activeAction = null;
+          _actionStatusText = null;
+          _actionApproved = false;
+          _actionRejected = false;
+        }
+      });
+
+      final bool started = await voice.startListening(
+        locale: _selectedLocale,
+        onTranscript: (String words, bool isFinal) {
+          if (!mounted ||
+              _voiceState != VoiceOrbState.listening ||
+              _isListeningPaused) {
+            return;
+          }
+          final String incoming = words.trim();
+          final String combined = prefix.isEmpty
+              ? words
+              : (incoming.isEmpty ? prefix : '$prefix $incoming');
+
+          setState(() {
+            _transcript = combined;
+            _reviewController.text = combined;
+            _reviewController.selection = TextSelection.collapsed(
+              offset: combined.length,
+            );
+          });
+
+          if (!_submittedCurrentSpeech &&
+              combined.trim().isNotEmpty &&
+              (isFinal ||
+                  (_isPendingApproval &&
+                      (_isApprovalPhrase(combined) ||
+                          _isRejectionPhrase(combined))))) {
+            _enterTranscriptReview(fromManualPause: false);
+          }
+        },
+        onStatus: (String status) {
+          if (!mounted) {
+            return;
+          }
+          if ((status == 'done' || status == 'notListening') &&
+              _voiceState == VoiceOrbState.listening &&
+              !_isListeningPaused &&
+              !_isReviewingTranscript &&
+              !_submittedCurrentSpeech) {
+            if (_transcript.trim().isNotEmpty) {
+              _enterTranscriptReview(fromManualPause: false);
+            } else {
+              setState(() {
+                _voiceState = VoiceOrbState.idle;
+                _statusOverride = "Didn't catch that — tap mic to try again";
+              });
+            }
+          }
+        },
+        onError: (String message) {
+          if (!mounted || _submittedCurrentSpeech || _isListeningPaused) {
+            return;
+          }
+          final String lower = message.toLowerCase();
+          if (lower.contains('speech_timeout') || lower.contains('no_match')) {
+            if (_transcript.trim().isNotEmpty) {
+              _enterTranscriptReview(fromManualPause: true);
+            } else {
+              setState(() {
+                _voiceState = VoiceOrbState.idle;
+                _errorText = null;
+                _statusOverride = "Didn't catch that — tap mic to try again";
+              });
+            }
+            return;
+          }
+          setState(() {
+            _voiceState = VoiceOrbState.idle;
+            _micPermissionDenied = lower.contains('permission');
+            _statusOverride = 'Tap orb to talk';
+            _errorText =
+                'Voice input unavailable ($message). You can type commands below.';
+          });
+        },
+      );
+
+      if (!started && mounted) {
         setState(() {
           _voiceState = VoiceOrbState.idle;
           _statusOverride = 'Tap orb to talk';
-          _errorText = 'Voice input unavailable ($message). You can type commands below.';
         });
-      },
-    );
-
-    if (!started && mounted) {
-      setState(() {
-        _voiceState = VoiceOrbState.idle;
-        _statusOverride = 'Tap orb to talk';
-      });
+      }
+    } finally {
+      _isStartingSpeech = false;
     }
   }
 
@@ -385,12 +716,13 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
 
     final AgentActionModel? action = response.action;
     AutomationExecutionResult? execResult;
+    final int cycleId = ++_speakingCycleId;
 
     setState(() {
       _replyText = response.message;
       _activeAction = action;
       _voiceState = VoiceOrbState.speaking;
-      _statusOverride = 'Speaking... (tap orb to stop)';
+      _statusOverride = 'Speaking... (tap Stop or Interrupt)';
     });
 
     if (action != null && !action.requiresApproval) {
@@ -455,7 +787,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
           languageCode: response.detectedLang ?? 'en-IN',
         );
 
-    if (!mounted) {
+    if (!mounted || cycleId != _speakingCycleId) {
       return;
     }
 
@@ -804,6 +1136,10 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
     if (text.isEmpty || _turnInFlight) {
       return;
     }
+    _stopAutoSendCountdown(lockEditing: false);
+    _isReviewingTranscript = false;
+    _isListeningPaused = false;
+    _pausedTranscriptPrefix = '';
     _commandController.clear();
     _userStoppedSession = false;
     unawaited(_submitVoiceTurn(text, allowContinueLoop: false));
@@ -879,6 +1215,146 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
             ),
           );
 
+          final bool showReviewCard = _voiceState == VoiceOrbState.listening ||
+              _isReviewingTranscript ||
+              _isListeningPaused;
+
+          final Widget? liveControlPills = _voiceState == VoiceOrbState.listening
+              ? Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: <Widget>[
+                    OutlinedButton.icon(
+                      key: const ValueKey<String>('voice_pause_button'),
+                      onPressed: _pauseSpeech,
+                      icon: Icon(
+                        Icons.pause_rounded,
+                        size: 18,
+                        color: accentText,
+                      ),
+                      label: Text(
+                        'Pause',
+                        style: TextStyle(color: accentText),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: colorScheme.surface,
+                        side: BorderSide(
+                          color: colorScheme.primary.withValues(alpha: 0.55),
+                        ),
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
+                  ],
+                )
+              : _voiceState == VoiceOrbState.speaking
+                  ? Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: <Widget>[
+                        OutlinedButton.icon(
+                          key: const ValueKey<String>('voice_stop_tts_button'),
+                          onPressed: () =>
+                              _stopAiSpeaking(restartListening: false),
+                          icon: Icon(
+                            Icons.stop_rounded,
+                            size: 18,
+                            color: colorScheme.onSurface,
+                          ),
+                          label: const Text('Stop'),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: colorScheme.surface,
+                            foregroundColor: colorScheme.onSurface,
+                            side: BorderSide(
+                              color: colorScheme.outlineVariant
+                                  .withValues(alpha: 0.7),
+                            ),
+                            shape: const StadiumBorder(),
+                          ),
+                        ),
+                        FilledButton.icon(
+                          key: const ValueKey<String>(
+                            'voice_interrupt_tts_button',
+                          ),
+                          onPressed: () =>
+                              _stopAiSpeaking(restartListening: true),
+                          icon: const Icon(Icons.mic_rounded, size: 18),
+                          label: const Text('Speak Now'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: colorScheme.primary,
+                            foregroundColor: colorScheme.onPrimary,
+                            shape: const StadiumBorder(),
+                          ),
+                        ),
+                      ],
+                    )
+                  : null;
+
+          final Widget? micPermissionBanner = _micPermissionDenied
+              ? Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surface,
+                    borderRadius: BorderRadius.circular(NeoConstants.radiusLg),
+                    border: Border.all(
+                      color: NeoColors.warning.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      const Icon(
+                        Icons.mic_off_rounded,
+                        size: 18,
+                        color: NeoColors.warning,
+                      ),
+                      Text(
+                        'Microphone permission needed',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurface,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        key: const ValueKey<String>('voice_open_settings_btn'),
+                        onPressed: () => unawaited(
+                          ref.read(permissionServiceProvider).openSettings(),
+                        ),
+                        icon: Icon(
+                          Icons.settings_rounded,
+                          size: 15,
+                          color: accentText,
+                        ),
+                        label: Text(
+                          'Open Settings',
+                          style: TextStyle(color: accentText),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          side: BorderSide(
+                            color: colorScheme.primary.withValues(alpha: 0.6),
+                          ),
+                          shape: const StadiumBorder(),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : null;
+
           final Widget centeredHeroStage = Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -892,102 +1368,167 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
               VoiceWaveform(state: _voiceState),
               const SizedBox(height: NeoConstants.gutterMd),
               centeredStatusPill,
+              if (liveControlPills != null) ...<Widget>[
+                const SizedBox(height: NeoConstants.gutterSm),
+                liveControlPills,
+              ],
+              ?micPermissionBanner,
             ],
           );
 
-          final Widget? transcriptPanel = (_transcript.isNotEmpty ||
+          final Widget? transcriptPanel = (showReviewCard ||
+                  _transcript.isNotEmpty ||
                   _replyText.isNotEmpty ||
                   _errorText != null ||
                   _pendingContactSelection != null ||
                   _activeAction != null)
-              ? Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: colorScheme.surface,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: colorScheme.outlineVariant.withValues(alpha: 0.55),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      if (_transcript.isNotEmpty)
-                        Text(
-                          'You: $_transcript',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      if (_replyText.isNotEmpty) ...<Widget>[
-                        if (_transcript.isNotEmpty) const SizedBox(height: 6),
-                        Text(_replyText, style: textTheme.bodyMedium),
-                      ],
-                      if (_errorText != null) ...<Widget>[
-                        if (_transcript.isNotEmpty) const SizedBox(height: 6),
-                        Text(
-                          _errorText!,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: colorScheme.error,
-                          ),
-                        ),
-                        if (_isTunnelError) ...<Widget>[
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: () async {
-                              final bool ok = await showUpdateAiTunnelDialog(
-                                context,
-                                ref,
-                              );
-                              if (ok && mounted) {
-                                setState(() {
-                                  _errorText = null;
-                                  _isTunnelError = false;
-                                  _statusOverride =
-                                      'Connected! Tap orb to talk.';
-                                });
-                              }
-                            },
-                            icon: const Icon(Icons.link_rounded, size: 16),
-                            label: const Text('Fix AI Tunnel URL'),
-                          ),
-                        ],
-                      ],
-                      if (_pendingContactSelection != null)
-                        ContactDisambiguationCard(
-                          selection: _pendingContactSelection!,
-                          onSelectContact: (NeoContactCandidate c) =>
-                              unawaited(_selectVoiceContactCandidate(c)),
-                          onCancel: () => unawaited(
-                            _cancelVoiceContactSelection(spokenFeedback: false),
-                          ),
-                        ),
-                      if (_activeAction != null &&
-                          _pendingContactSelection == null)
-                        NeoActionCard(
-                          action: _activeAction!,
-                          statusMessage: _actionStatusText,
-                          isApproved: _actionApproved,
-                          isRejected: _actionRejected,
-                          isRunning: _actionRunning,
-                          needsAccessibilitySetup: _needsAccessibilitySetup,
-                          onApprove: _approveActiveAction,
-                          onReject: _rejectActiveAction,
-                          onOpenAccessibilitySettings: () => unawaited(
-                            ref
-                                .read(phoneAutomationServiceProvider)
-                                .openAccessibilitySettings(),
-                          ),
-                          onOpenAgain: () => unawaited(
-                            ref.read(automationServiceProvider).executeAction(
-                                  _activeAction!,
-                                  userApproved: true,
-                                ),
-                          ),
-                        ),
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (showReviewCard) ...<Widget>[
+                      VoiceTranscriptReviewCard(
+                        controller: _reviewController,
+                        focusNode: _reviewFocusNode,
+                        isListening: _voiceState == VoiceOrbState.listening,
+                        isPaused: _isListeningPaused,
+                        isReviewing: _isReviewingTranscript,
+                        autoSendEnabled: _autoSendEnabled,
+                        isAutoSendActive: _autoSendController.isAnimating,
+                        autoSendAnimation: _autoSendController,
+                        hasText: _reviewController.text.trim().isNotEmpty,
+                        onToggleAutoSend: (bool value) {
+                          setState(() {
+                            _autoSendEnabled = value;
+                            if (!value) {
+                              _stopAutoSendCountdown(lockEditing: false);
+                            } else if (_isReviewingTranscript &&
+                                !_isListeningPaused &&
+                                !_autoSendLocked &&
+                                _reviewController.text.trim().isNotEmpty) {
+                              _autoSendController.forward(from: 0.0);
+                            }
+                          });
+                        },
+                        onInteractToEdit: _lockIntoEditMode,
+                        onRequestEditFocus: () {
+                          _lockIntoEditMode();
+                          _reviewFocusNode.requestFocus();
+                        },
+                        onSend: () => unawaited(_confirmAndSendTranscript()),
+                        onResumeSpeaking: () => unawaited(_resumeSpeaking()),
+                        onRerecord: () => unawaited(_rerecordTranscript()),
+                        onClear: _clearTranscript,
+                      ),
+                      if (_replyText.isNotEmpty ||
+                          _errorText != null ||
+                          _pendingContactSelection != null ||
+                          _activeAction != null)
+                        const SizedBox(height: 10),
                     ],
-                  ),
+                    if ((!showReviewCard && _transcript.isNotEmpty) ||
+                        _replyText.isNotEmpty ||
+                        _errorText != null ||
+                        _pendingContactSelection != null ||
+                        _activeAction != null)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: colorScheme.surface,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: colorScheme.outlineVariant
+                                .withValues(alpha: 0.55),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            if (!showReviewCard && _transcript.isNotEmpty)
+                              Text(
+                                'You: $_transcript',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            if (_replyText.isNotEmpty) ...<Widget>[
+                              if (!showReviewCard && _transcript.isNotEmpty)
+                                const SizedBox(height: 6),
+                              Text(_replyText, style: textTheme.bodyMedium),
+                            ],
+                            if (_errorText != null) ...<Widget>[
+                              if (!showReviewCard && _transcript.isNotEmpty)
+                                const SizedBox(height: 6),
+                              Text(
+                                _errorText!,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.error,
+                                ),
+                              ),
+                              if (_isTunnelError) ...<Widget>[
+                                const SizedBox(height: 8),
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    final bool ok =
+                                        await showUpdateAiTunnelDialog(
+                                      context,
+                                      ref,
+                                    );
+                                    if (ok && mounted) {
+                                      setState(() {
+                                        _errorText = null;
+                                        _isTunnelError = false;
+                                        _statusOverride =
+                                            'Connected! Tap orb to talk.';
+                                      });
+                                    }
+                                  },
+                                  icon: const Icon(Icons.link_rounded, size: 16),
+                                  label: const Text('Fix AI Tunnel URL'),
+                                ),
+                              ],
+                            ],
+                            if (_pendingContactSelection != null)
+                              ContactDisambiguationCard(
+                                selection: _pendingContactSelection!,
+                                onSelectContact: (NeoContactCandidate c) =>
+                                    unawaited(_selectVoiceContactCandidate(c)),
+                                onCancel: () => unawaited(
+                                  _cancelVoiceContactSelection(
+                                    spokenFeedback: false,
+                                  ),
+                                ),
+                              ),
+                            if (_activeAction != null &&
+                                _pendingContactSelection == null)
+                              NeoActionCard(
+                                action: _activeAction!,
+                                statusMessage: _actionStatusText,
+                                isApproved: _actionApproved,
+                                isRejected: _actionRejected,
+                                isRunning: _actionRunning,
+                                needsAccessibilitySetup:
+                                    _needsAccessibilitySetup,
+                                onApprove: _approveActiveAction,
+                                onReject: _rejectActiveAction,
+                                onOpenAccessibilitySettings: () => unawaited(
+                                  ref
+                                      .read(phoneAutomationServiceProvider)
+                                      .openAccessibilitySettings(),
+                                ),
+                                onOpenAgain: () => unawaited(
+                                  ref
+                                      .read(automationServiceProvider)
+                                      .executeAction(
+                                        _activeAction!,
+                                        userApproved: true,
+                                      ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
                 )
               : null;
 
@@ -1072,18 +1613,20 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen> {
                           customBorder: const CircleBorder(),
                           child: Tooltip(
                             message: _voiceState == VoiceOrbState.listening
-                                ? 'Stop listening'
+                                ? 'Pause listening'
                                 : _voiceState == VoiceOrbState.speaking
                                     ? 'Stop speaking'
-                                    : 'Start voice assistant',
+                                    : _isListeningPaused
+                                        ? 'Resume speaking'
+                                        : 'Start voice assistant',
                             child: SizedBox(
                               width: 64,
                               height: 64,
                               child: Icon(
                                 _voiceState == VoiceOrbState.listening
-                                    ? Icons.stop_rounded
+                                    ? Icons.pause_rounded
                                     : _voiceState == VoiceOrbState.speaking
-                                        ? Icons.volume_up_rounded
+                                        ? Icons.stop_rounded
                                         : Icons.mic_rounded,
                                 size: 28,
                                 color: colorScheme.onPrimary,

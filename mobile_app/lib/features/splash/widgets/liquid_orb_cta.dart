@@ -15,6 +15,17 @@ class LiquidOrbCta extends StatefulWidget {
     this.child,
     this.morphContour = false,
     this.showRippleRing = true,
+    this.ballKey,
+    this.dragOffsetY = 0.0,
+    this.ballScaleX = 1.0,
+    this.ballScaleY = 1.0,
+    this.ballOpacity = 1.0,
+    this.rimHighlightColor,
+    this.rimHighlightIntensity = 0.0,
+    this.freezeIdleFloat = false,
+    this.onVerticalDragStart,
+    this.onVerticalDragUpdate,
+    this.onVerticalDragEnd,
   });
 
   final VoidCallback onTap;
@@ -22,6 +33,17 @@ class LiquidOrbCta extends StatefulWidget {
   final Widget? child;
   final bool morphContour;
   final bool showRippleRing;
+  final Key? ballKey;
+  final double dragOffsetY;
+  final double ballScaleX;
+  final double ballScaleY;
+  final double ballOpacity;
+  final Color? rimHighlightColor;
+  final double rimHighlightIntensity;
+  final bool freezeIdleFloat;
+  final GestureDragStartCallback? onVerticalDragStart;
+  final GestureDragUpdateCallback? onVerticalDragUpdate;
+  final GestureDragEndCallback? onVerticalDragEnd;
 
   @override
   State<LiquidOrbCta> createState() => _LiquidOrbCtaState();
@@ -82,10 +104,19 @@ class _LiquidOrbCtaState extends State<LiquidOrbCta>
     );
 
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTapDown: (_) => setState(() => _pressed = true),
       onTapCancel: () => setState(() => _pressed = false),
       onTapUp: (_) => setState(() => _pressed = false),
       onTap: widget.onTap,
+      onVerticalDragStart: (DragStartDetails details) {
+        if (_pressed) {
+          setState(() => _pressed = false);
+        }
+        widget.onVerticalDragStart?.call(details);
+      },
+      onVerticalDragUpdate: widget.onVerticalDragUpdate,
+      onVerticalDragEnd: widget.onVerticalDragEnd,
       child: AnimatedScale(
         scale: _pressed ? 0.95 : 1.0,
         duration: const Duration(milliseconds: 140),
@@ -95,11 +126,12 @@ class _LiquidOrbCtaState extends State<LiquidOrbCta>
           child: AnimatedBuilder(
             animation: Listenable.merge(<Listenable>[domeEase, rippleEase]),
             builder: (BuildContext context, Widget? child) {
-              final double floatY =
-                  widget.morphContour ? 0.0 : -6.0 * domeEase.value;
-              final double domeScale = widget.morphContour
-                  ? 1.0 + (0.04 * domeEase.value)
-                  : 1.0 + (0.025 * domeEase.value);
+              final double floatY = (widget.morphContour || widget.freezeIdleFloat)
+                  ? 0.0
+                  : -6.0 * domeEase.value;
+              final double domeScale = (widget.morphContour
+                      ? 1.0 + (0.04 * domeEase.value)
+                      : 1.0 + (0.025 * domeEase.value));
               final double morphTilt =
                   widget.morphContour ? (2 * math.pi / 180) * domeEase.value : 0.0;
               final double sphereDiameter =
@@ -111,9 +143,16 @@ class _LiquidOrbCtaState extends State<LiquidOrbCta>
               final String orbAssetPath = isDark
                   ? NeoConstants.glassOrbAssetPath
                   : NeoConstants.glassOrbLightAssetPath;
+              final double rimAlpha =
+                  widget.rimHighlightIntensity.clamp(0.0, 1.0);
+              final Color effectiveRim = widget.rimHighlightColor ??
+                  (isDark
+                      ? const Color(0xFFF59E0B)
+                      : const Color(0xFFD4AF37));
 
               return Stack(
                 alignment: Alignment.center,
+                clipBehavior: Clip.none,
                 children: <Widget>[
                   if (widget.showRippleRing)
                     CustomPaint(
@@ -127,51 +166,86 @@ class _LiquidOrbCtaState extends State<LiquidOrbCta>
                       ),
                     ),
                   Transform.translate(
-                    offset: Offset(0, floatY),
-                    child: Transform.scale(
-                      scale: domeScale,
-                      child: Transform.rotate(
-                        angle: morphTilt,
-                        child: SizedBox(
-                          width: sphereDiameter * 1.14,
-                          height: sphereDiameter * 1.14,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: <Widget>[
-                              Container(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: RadialGradient(
-                                    colors: <Color>[
-                                      (isDark
-                                              ? NeoColors.accentAmber
-                                              : const Color(0xFF995408))
-                                          .withValues(
-                                        alpha: isDark
-                                            ? 0.16 + (0.06 * domeEase.value)
-                                            : 0.10,
-                                      ),
-                                      Colors.transparent,
-                                    ],
-                                    stops: const <double>[0.0, 0.78],
-                                  ),
-                                ),
-                              ),
-                              SizedBox(
-                                width: sphereDiameter,
-                                height: sphereDiameter,
-                                child: ClipOval(
-                                  child: Transform.scale(
-                                    scale: 1.06,
-                                    child: Image.asset(
-                                      orbAssetPath,
-                                      fit: BoxFit.cover,
-                                      filterQuality: FilterQuality.high,
+                    offset: Offset(0, floatY + widget.dragOffsetY),
+                    child: Opacity(
+                      opacity: widget.ballOpacity.clamp(0.0, 1.0),
+                      child: Transform(
+                        alignment: Alignment.center,
+                        transform: Matrix4.diagonal3Values(
+                          domeScale * widget.ballScaleX,
+                          domeScale * widget.ballScaleY,
+                          1.0,
+                        ),
+                        child: Transform.rotate(
+                          angle: morphTilt,
+                          child: SizedBox(
+                            width: sphereDiameter * 1.14,
+                            height: sphereDiameter * 1.14,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: <Widget>[
+                                Container(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: RadialGradient(
+                                      colors: <Color>[
+                                        (rimAlpha > 0.05
+                                                ? effectiveRim
+                                                : (isDark
+                                                    ? NeoColors.accentAmber
+                                                    : const Color(0xFF995408)))
+                                            .withValues(
+                                          alpha: isDark
+                                              ? 0.16 +
+                                                  (0.06 * domeEase.value) +
+                                                  (0.28 * rimAlpha)
+                                              : 0.10 + (0.24 * rimAlpha),
+                                        ),
+                                        Colors.transparent,
+                                      ],
+                                      stops: const <double>[0.0, 0.78],
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
+                                Container(
+                                  key: widget.ballKey,
+                                  width: sphereDiameter,
+                                  height: sphereDiameter,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: rimAlpha > 0.01
+                                        ? Border.all(
+                                            color: effectiveRim.withValues(
+                                              alpha: 0.55 + (0.45 * rimAlpha),
+                                            ),
+                                            width: 1.4 + (1.0 * rimAlpha),
+                                          )
+                                        : null,
+                                    boxShadow: rimAlpha > 0.01
+                                        ? <BoxShadow>[
+                                            BoxShadow(
+                                              color: effectiveRim.withValues(
+                                                alpha: 0.35 * rimAlpha,
+                                              ),
+                                              blurRadius: 18 * rimAlpha,
+                                              spreadRadius: 2 * rimAlpha,
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                  child: ClipOval(
+                                    child: Transform.scale(
+                                      scale: 1.06,
+                                      child: Image.asset(
+                                        orbAssetPath,
+                                        fit: BoxFit.cover,
+                                        filterQuality: FilterQuality.high,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

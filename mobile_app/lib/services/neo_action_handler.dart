@@ -10,13 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'neo_permission_manager.dart';
 
 /// Supported device automation commands parsed from AI model JSON outputs.
-enum NeoDeviceActionType {
-  call,
-  alarm,
-  reminder,
-  meeting,
-  gmeet,
-}
+enum NeoDeviceActionType { call, alarm, reminder, meeting, gmeet }
 
 /// Contact option surfaced when multiple contacts match a user's command.
 class NeoContactCandidate {
@@ -87,10 +81,7 @@ class PendingContactSelection {
 
 /// Outcome of parsing a user's voice or text reply against pending contacts.
 class ContactFollowUpResolution {
-  const ContactFollowUpResolution({
-    this.selected,
-    this.isCancel = false,
-  });
+  const ContactFollowUpResolution({this.selected, this.isCancel = false});
 
   final NeoContactCandidate? selected;
   final bool isCancel;
@@ -149,9 +140,9 @@ class NeoActionHandler {
     ContactsLoader? contactsLoader,
     ExternalUriLauncher? uriLauncher,
     this.overrideAndroidPlatform,
-  })  : _intentLauncher = intentLauncher ?? _defaultIntentLauncher,
-        _contactsLoader = contactsLoader ?? _defaultContactsLoader,
-        _uriLauncher = uriLauncher ?? _defaultUriLauncher;
+  }) : _intentLauncher = intentLauncher ?? _defaultIntentLauncher,
+       _contactsLoader = contactsLoader ?? _defaultContactsLoader,
+       _uriLauncher = uriLauncher ?? _defaultUriLauncher;
 
   final NeoPermissionManager _permissionManager;
   final AndroidIntentLauncher _intentLauncher;
@@ -309,12 +300,13 @@ class NeoActionHandler {
   /// Executes a normalized JSON action map (`action`/`name`/`type` + fields/payload).
   Future<NeoActionResult> executeActionMap(Map<String, dynamic> json) async {
     final Map<String, dynamic> params = _mergeParams(json);
-    final String? rawType = _firstNonEmptyString(json, <String>[
-      'action',
-      'intent',
-      'name',
-      'type',
-    ]) ??
+    final String? rawType =
+        _firstNonEmptyString(json, <String>[
+          'action',
+          'intent',
+          'name',
+          'type',
+        ]) ??
         _firstNonEmptyString(params, <String>[
           'action',
           'intent',
@@ -326,8 +318,7 @@ class NeoActionHandler {
     if (actionType == null) {
       return NeoActionResult(
         executed: false,
-        message:
-            'Unsupported device action type: ${rawType ?? 'unknown'}.',
+        message: 'Unsupported device action type: ${rawType ?? 'unknown'}.',
       );
     }
 
@@ -347,7 +338,12 @@ class NeoActionHandler {
 
   Map<String, dynamic> _mergeParams(Map<String, dynamic> root) {
     final Map<String, dynamic> merged = Map<String, dynamic>.from(root);
-    for (final String nestedKey in <String>['payload', 'params', 'arguments', 'data']) {
+    for (final String nestedKey in <String>[
+      'payload',
+      'params',
+      'arguments',
+      'data',
+    ]) {
       final dynamic nested = root[nestedKey];
       if (nested is Map) {
         nested.forEach((dynamic k, dynamic v) {
@@ -359,13 +355,15 @@ class NeoActionHandler {
   }
 
   Future<NeoActionResult> _executeCall(Map<String, dynamic> params) async {
-    final String rawPhone = _firstNonEmptyString(params, <String>[
+    final String rawPhone =
+        _firstNonEmptyString(params, <String>[
           'phone',
           'number',
           'phone_number',
         ]) ??
         '';
-    final String rawTarget = _firstNonEmptyString(params, <String>[
+    final String rawTarget =
+        _firstNonEmptyString(params, <String>[
           'target',
           'recipient',
           'contact',
@@ -400,7 +398,8 @@ class NeoActionHandler {
           actionType: NeoDeviceActionType.call,
           permissionDenied: true,
           requiresAppSettings: lookup.permanentlyDenied,
-          message: lookup.errorMessage ??
+          message:
+              lookup.errorMessage ??
               'Contacts permission is required to call "$rawTarget".',
         );
       }
@@ -437,10 +436,7 @@ class NeoActionHandler {
       digits = unique.phoneNumber ?? '';
     }
 
-    return _placeCallToNumber(
-      displayTarget: displayTarget,
-      digits: digits,
-    );
+    return _placeCallToNumber(displayTarget: displayTarget, digits: digits);
   }
 
   Future<NeoActionResult> _placeCallToNumber({
@@ -466,11 +462,8 @@ class NeoActionHandler {
       );
     }
 
-    final NeoPermissionCheckResult callCheck =
-        await _permissionManager.ensurePermission(
-      Permission.phone,
-      featureLabel: 'Phone call',
-    );
+    final NeoPermissionCheckResult callCheck = await _permissionManager
+        .ensurePermission(Permission.phone, featureLabel: 'Phone call');
 
     if (callCheck.granted) {
       final bool placed = await _intentLauncher(
@@ -537,11 +530,8 @@ class NeoActionHandler {
       );
     }
 
-    final NeoPermissionCheckResult contactsCheck =
-        await _permissionManager.ensurePermission(
-      Permission.contacts,
-      featureLabel: 'Contacts',
-    );
+    final NeoPermissionCheckResult contactsCheck = await _permissionManager
+        .ensurePermission(Permission.contacts, featureLabel: 'Contacts');
     if (!contactsCheck.granted) {
       return NeoContactLookupResult(
         permissionGranted: false,
@@ -564,8 +554,16 @@ class NeoActionHandler {
   }
 
   /// Resolves a phone contact's display name and dialable number using device Contacts.
-  Future<({bool granted, bool permanentlyDenied, String? displayName, String? phoneNumber, String? errorMessage})>
-      lookupContactNumber(String query) async {
+  Future<
+    ({
+      bool granted,
+      bool permanentlyDenied,
+      String? displayName,
+      String? phoneNumber,
+      String? errorMessage,
+    })
+  >
+  lookupContactNumber(String query) async {
     final String cleanQuery = query.trim();
     if (cleanQuery.isEmpty) {
       return (
@@ -625,8 +623,9 @@ class NeoActionHandler {
     PendingContactSelection pending,
     NeoContactCandidate selected,
   ) async {
-    final Map<String, dynamic> resolvedParams =
-        Map<String, dynamic>.from(pending.originalPayload);
+    final Map<String, dynamic> resolvedParams = Map<String, dynamic>.from(
+      pending.originalPayload,
+    );
     resolvedParams['recipient'] = selected.displayName;
     if (selected.phoneNumber != null && selected.phoneNumber!.isNotEmpty) {
       resolvedParams['phone'] = selected.phoneNumber;
@@ -650,10 +649,7 @@ class NeoActionHandler {
           skipContactLookup: true,
         );
       case NeoDeviceActionType.gmeet:
-        return _executeGoogleMeet(
-          resolvedParams,
-          skipContactLookup: true,
-        );
+        return _executeGoogleMeet(resolvedParams, skipContactLookup: true);
       case NeoDeviceActionType.alarm:
         return _executeAlarm(resolvedParams);
     }
@@ -684,8 +680,10 @@ class NeoActionHandler {
     }
 
     // Name / tag matching ("Maha (Clg)", "maha clg", "clg")
-    final List<String> queryTokens =
-        lowerNorm.split(' ').where((String t) => t.isNotEmpty).toList();
+    final List<String> queryTokens = lowerNorm
+        .split(' ')
+        .where((String t) => t.isNotEmpty)
+        .toList();
     if (queryTokens.isEmpty) {
       return const ContactFollowUpResolution();
     }
@@ -767,7 +765,7 @@ class NeoActionHandler {
   }
 
   static final RegExp _emojiStripRegex = RegExp(
-    r'[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]',
+    r'[\u{1F1E6}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{FE0F}\u{200D}\u{20E3}]',
     unicode: true,
   );
 
@@ -815,8 +813,10 @@ class NeoActionHandler {
         return const <NeoContactCandidate>[];
       }
 
-      final List<String> queryTokens =
-          needle.split(' ').where((String s) => s.isNotEmpty).toList();
+      final List<String> queryTokens = needle
+          .split(' ')
+          .where((String s) => s.isNotEmpty)
+          .toList();
       final Map<String, _DedupedCandidate> byKey =
           <String, _DedupedCandidate>{};
 
@@ -832,7 +832,8 @@ class NeoActionHandler {
 
         final bool matches;
         if (needle.isNotEmpty) {
-          matches = (rawLower.isNotEmpty &&
+          matches =
+              (rawLower.isNotEmpty &&
                   rawDisplay.toLowerCase().contains(rawLower)) ||
               normFull.contains(needle) ||
               normFirst == needle ||
@@ -848,8 +849,8 @@ class NeoActionHandler {
 
         final bool isExactOrPrefix = needle.isNotEmpty
             ? (normFull == needle ||
-                normFirst == needle ||
-                normFull.startsWith(needle))
+                  normFirst == needle ||
+                  normFull.startsWith(needle))
             : rawDisplay.toLowerCase().startsWith(rawLower);
 
         final List<_ExtractedCandidate> extracted = _toContactCandidates(
@@ -900,13 +901,15 @@ class NeoActionHandler {
     required bool incomingExactOrPrefix,
   }) {
     final bool existingHasEmail =
-        existing.candidate.email != null && existing.candidate.email!.isNotEmpty;
+        existing.candidate.email != null &&
+        existing.candidate.email!.isNotEmpty;
     final bool incomingHasEmail =
         incoming.email != null && incoming.email!.isNotEmpty;
 
     // Prefer the entry without stripped emojis; break ties in favor of an entry
     // that has an email address.
-    final bool preferIncomingName = (existing.hadEmoji && !incomingHadEmoji) ||
+    final bool preferIncomingName =
+        (existing.hadEmoji && !incomingHadEmoji) ||
         (existing.hadEmoji == incomingHadEmoji &&
             !existingHasEmail &&
             incomingHasEmail);
@@ -914,10 +917,12 @@ class NeoActionHandler {
     final String chosenName = preferIncomingName
         ? incoming.displayName
         : existing.candidate.displayName;
-    final String chosenId =
-        preferIncomingName ? incoming.id : existing.candidate.id;
-    final bool chosenHadEmoji =
-        preferIncomingName ? incomingHadEmoji : existing.hadEmoji;
+    final String chosenId = preferIncomingName
+        ? incoming.id
+        : existing.candidate.id;
+    final bool chosenHadEmoji = preferIncomingName
+        ? incomingHadEmoji
+        : existing.hadEmoji;
 
     final String? chosenPhone = _preferBetterPhone(
       existing.candidate.phoneNumber,
@@ -968,11 +973,8 @@ class NeoActionHandler {
       if (normPhone.isEmpty) {
         continue;
       }
-      distinctPhonesByNorm[normPhone] = _preferBetterPhone(
-            distinctPhonesByNorm[normPhone],
-            clean,
-          ) ??
-          clean;
+      distinctPhonesByNorm[normPhone] =
+          _preferBetterPhone(distinctPhonesByNorm[normPhone], clean) ?? clean;
     }
 
     String? cleanEmail;
@@ -993,8 +995,9 @@ class NeoActionHandler {
       return const <_ExtractedCandidate>[];
     }
 
-    final String? firstPhoneValue =
-        distinctPhonesByNorm.isEmpty ? null : distinctPhonesByNorm.values.first;
+    final String? firstPhoneValue = distinctPhonesByNorm.isEmpty
+        ? null
+        : distinctPhonesByNorm.values.first;
     final String resolvedName = cleanedDisplayName.isNotEmpty
         ? cleanedDisplayName
         : (firstPhoneValue ?? cleanEmail ?? 'Unknown');
@@ -1002,10 +1005,9 @@ class NeoActionHandler {
     // For Meetings / Google Meet (`requireEmailOrPhone == true`), keep one entry
     // per contact, keyed by normalized phone when available or email otherwise.
     if (requireEmailOrPhone) {
-      final MapEntry<String, String>? firstPhone =
-          distinctPhonesByNorm.isEmpty
-              ? null
-              : distinctPhonesByNorm.entries.first;
+      final MapEntry<String, String>? firstPhone = distinctPhonesByNorm.isEmpty
+          ? null
+          : distinctPhonesByNorm.entries.first;
       final String key = firstPhone != null
           ? 'phone:${firstPhone.key}'
           : 'email:${cleanEmail!.toLowerCase()}';
@@ -1024,17 +1026,19 @@ class NeoActionHandler {
 
     // For Calls, emit one candidate per distinct normalized phone number so two
     // identical formatted numbers inside one contact collapse to 1 call target.
-    return distinctPhonesByNorm.entries.map((MapEntry<String, String> entry) {
-      return _ExtractedCandidate(
-        dedupeKey: 'phone:${entry.key}',
-        candidate: NeoContactCandidate(
-          id: contact.id,
-          displayName: resolvedName,
-          phoneNumber: entry.value,
-          email: cleanEmail,
-        ),
-      );
-    }).toList(growable: false);
+    return distinctPhonesByNorm.entries
+        .map((MapEntry<String, String> entry) {
+          return _ExtractedCandidate(
+            dedupeKey: 'phone:${entry.key}',
+            candidate: NeoContactCandidate(
+              id: contact.id,
+              displayName: resolvedName,
+              phoneNumber: entry.value,
+              email: cleanEmail,
+            ),
+          );
+        })
+        .toList(growable: false);
   }
 
   Future<NeoActionResult> _executeAlarm(Map<String, dynamic> params) async {
@@ -1043,12 +1047,12 @@ class NeoActionHandler {
       return const NeoActionResult(
         executed: false,
         actionType: NeoDeviceActionType.alarm,
-        message:
-            'Could not determine the alarm time. Please specify an hour and minute such as 06:30 or 7:00 AM.',
+        message: 'Could not determine the alarm time. Please specify an hour and minute such as 06:30 or 7:00 AM.',
       );
     }
 
-    final String label = _firstNonEmptyString(params, <String>[
+    final String label =
+        _firstNonEmptyString(params, <String>[
           'message',
           'label',
           'title',
@@ -1102,8 +1106,9 @@ class NeoActionHandler {
     required bool isMeeting,
     bool skipContactLookup = false,
   }) async {
-    final NeoDeviceActionType actionType =
-        isMeeting ? NeoDeviceActionType.meeting : NeoDeviceActionType.reminder;
+    final NeoDeviceActionType actionType = isMeeting
+        ? NeoDeviceActionType.meeting
+        : NeoDeviceActionType.reminder;
 
     String? resolvedPerson = _firstNonEmptyString(params, <String>[
       '_resolved_contact_name',
@@ -1133,7 +1138,8 @@ class NeoActionHandler {
           actionType: NeoDeviceActionType.meeting,
           permissionDenied: true,
           requiresAppSettings: lookup.permanentlyDenied,
-          message: lookup.errorMessage ??
+          message:
+              lookup.errorMessage ??
               'Contacts permission is required to schedule with "$resolvedPerson".',
         );
       }
@@ -1170,7 +1176,8 @@ class NeoActionHandler {
       attendeeEmail ??= unique.email;
     }
 
-    final String title = _firstNonEmptyString(params, <String>[
+    final String title =
+        _firstNonEmptyString(params, <String>[
           'title',
           'subject',
           'task',
@@ -1180,10 +1187,11 @@ class NeoActionHandler {
         ]) ??
         (isMeeting
             ? (resolvedPerson != null
-                ? 'Meeting with $resolvedPerson'
-                : 'NEO AI Meeting')
+                  ? 'Meeting with $resolvedPerson'
+                  : 'NEO AI Meeting')
             : 'NEO AI Reminder');
-    final String baseDescription = _firstNonEmptyString(params, <String>[
+    final String baseDescription =
+        _firstNonEmptyString(params, <String>[
           'description',
           'notes',
           'note',
@@ -1191,15 +1199,12 @@ class NeoActionHandler {
           'subtitle',
         ]) ??
         'Created by NEO AI';
-    final String description = resolvedPerson != null &&
-            !baseDescription.contains(resolvedPerson)
+    final String description =
+        resolvedPerson != null && !baseDescription.contains(resolvedPerson)
         ? '$baseDescription (With: $resolvedPerson${attendeeEmail != null ? ' • $attendeeEmail' : ''})'
         : baseDescription;
-    final String location = _firstNonEmptyString(params, <String>[
-          'location',
-          'url',
-          'meet_url',
-        ]) ??
+    final String location =
+        _firstNonEmptyString(params, <String>['location', 'url', 'meet_url']) ??
         '';
 
     if (!_isAndroid) {
@@ -1213,11 +1218,11 @@ class NeoActionHandler {
       );
     }
 
-    final NeoPermissionCheckResult calendarCheck =
-        await _permissionManager.ensurePermission(
-      Permission.calendarFullAccess,
-      featureLabel: 'Calendar',
-    );
+    final NeoPermissionCheckResult calendarCheck = await _permissionManager
+        .ensurePermission(
+          Permission.calendarFullAccess,
+          featureLabel: 'Calendar',
+        );
     if (!calendarCheck.granted) {
       return NeoActionResult(
         executed: false,
@@ -1230,8 +1235,10 @@ class NeoActionHandler {
       );
     }
 
-    final ({DateTime start, DateTime end}) range =
-        _parseEventRange(params, defaultDurationMinutes: isMeeting ? 60 : 30);
+    final ({DateTime start, DateTime end}) range = _parseEventRange(
+      params,
+      defaultDurationMinutes: isMeeting ? 60 : 30,
+    );
 
     final bool launched = await _intentLauncher(
       action: 'android.intent.action.INSERT',
@@ -1295,7 +1302,8 @@ class NeoActionHandler {
           actionType: NeoDeviceActionType.gmeet,
           permissionDenied: true,
           requiresAppSettings: lookup.permanentlyDenied,
-          message: lookup.errorMessage ??
+          message:
+              lookup.errorMessage ??
               'Contacts permission is required to start a Meet with "$resolvedPerson".',
         );
       }
@@ -1330,7 +1338,8 @@ class NeoActionHandler {
       resolvedPerson = lookup.matches.first.displayName;
     }
 
-    final String rawUrl = _firstNonEmptyString(params, <String>[
+    final String rawUrl =
+        _firstNonEmptyString(params, <String>[
           'url',
           'meet_url',
           'meeting_url',
@@ -1339,12 +1348,12 @@ class NeoActionHandler {
         ]) ??
         'https://meet.google.com/new';
 
-    final String normalizedUrl = rawUrl.startsWith('http://') ||
-            rawUrl.startsWith('https://')
+    final String normalizedUrl =
+        rawUrl.startsWith('http://') || rawUrl.startsWith('https://')
         ? rawUrl
         : (rawUrl.contains('meet.google.com')
-            ? 'https://$rawUrl'
-            : 'https://meet.google.com/new');
+              ? 'https://$rawUrl'
+              : 'https://meet.google.com/new');
 
     final Uri? uri = Uri.tryParse(normalizedUrl);
     if (uri == null ||
@@ -1445,8 +1454,9 @@ class NeoActionHandler {
 
     if (start == null) {
       final String? dateStr = _firstNonEmptyString(params, <String>['date']);
-      final DateTime? parsedDate =
-          dateStr != null ? DateTime.tryParse(dateStr) : null;
+      final DateTime? parsedDate = dateStr != null
+          ? DateTime.tryParse(dateStr)
+          : null;
       final ({int hour, int minute})? hm = _parseHourMinute(params);
 
       if (parsedDate != null && hm != null) {
@@ -1480,8 +1490,13 @@ class NeoActionHandler {
       }
     }
 
-    start ??= DateTime(now.year, now.month, now.day, now.hour, 0)
-        .add(const Duration(hours: 1));
+    start ??= DateTime(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+      0,
+    ).add(const Duration(hours: 1));
 
     DateTime? end;
     final String? isoEnd = _firstNonEmptyString(params, <String>[
@@ -1493,10 +1508,9 @@ class NeoActionHandler {
     }
 
     final dynamic durationVal = params['duration_minutes'];
-    final int durationMinutes =
-        durationVal is num && durationVal > 0
-            ? durationVal.toInt()
-            : defaultDurationMinutes;
+    final int durationMinutes = durationVal is num && durationVal > 0
+        ? durationVal.toInt()
+        : defaultDurationMinutes;
 
     if (end == null || !end.isAfter(start)) {
       end = start.add(Duration(minutes: durationMinutes));
@@ -1530,10 +1544,7 @@ class NeoActionHandler {
 }
 
 class _ExtractedCandidate {
-  const _ExtractedCandidate({
-    required this.dedupeKey,
-    required this.candidate,
-  });
+  const _ExtractedCandidate({required this.dedupeKey, required this.candidate});
 
   final String dedupeKey;
   final NeoContactCandidate candidate;

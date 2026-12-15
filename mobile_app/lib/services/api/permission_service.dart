@@ -39,6 +39,18 @@ class PermissionService {
     }
     return MicPermissionResult.denied;
   }
+
+  /// Opens OS app settings so users can enable denied/permanently denied mic access.
+  Future<bool> openSettings() async {
+    if (_manager != null) {
+      return _manager.openAppPermissionSettings();
+    }
+    try {
+      return await openAppSettings();
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 final permissionServiceProvider = Provider<PermissionService>(
