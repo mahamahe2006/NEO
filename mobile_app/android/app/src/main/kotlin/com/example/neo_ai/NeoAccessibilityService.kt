@@ -107,17 +107,46 @@ class NeoAccessibilityService : AccessibilityService() {
         return sb.toString().replace(Regex("\\s+"), " ").trim()
     }
 
+    private fun collapseRepeats(text: String): String {
+        val sb = StringBuilder()
+        var prev: Char? = null
+        for (ch in text.lowercase()) {
+            if (ch != prev) {
+                sb.append(ch)
+                prev = ch
+            }
+        }
+        return sb.toString()
+    }
+
     fun clickNodeByText(targetText: String): Boolean {
         val needle = targetText.trim()
         val cleanNeedle = stripEmojisAndNormalize(needle)
+        val collapsedNeedle = collapseRepeats(cleanNeedle)
         if (needle.isEmpty() && cleanNeedle.isEmpty()) return false
         val root = activeRootNode() ?: return false
+        val isSendTarget = needle.equals("send", ignoreCase = true)
+        val isSearchTarget = needle.equals("search", ignoreCase = true)
 
-        fun matchesNode(node: AccessibilityNodeInfo, exactOnly: Boolean): Boolean {
+        fun matchesNode(node: AccessibilityNodeInfo, exactOnly: Boolean, allowCollapsed: Boolean = false): Boolean {
+            val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+            if (isSendTarget && (viewId.endsWith(":id/send") || viewId.endsWith("/send"))) {
+                return true
+            }
+            if (isSearchTarget && (viewId.endsWith(":id/menuitem_search") || viewId.endsWith(":id/search_bar"))) {
+                return true
+            }
             val text = node.text?.toString()?.trim().orEmpty()
             val desc = node.contentDescription?.toString()?.trim().orEmpty()
             val normText = stripEmojisAndNormalize(text)
             val normDesc = stripEmojisAndNormalize(desc)
+            if (allowCollapsed && collapsedNeedle.length >= 3) {
+                val cText = collapseRepeats(normText)
+                val cDesc = collapseRepeats(normDesc)
+                if (cText.contains(collapsedNeedle) || cDesc.contains(collapsedNeedle)) {
+                    return true
+                }
+            }
             if (exactOnly) {
                 return text.equals(needle, ignoreCase = true) ||
                     desc.equals(needle, ignoreCase = true) ||
@@ -138,6 +167,8 @@ class NeoAccessibilityService : AccessibilityService() {
             !isEditableInput(node) && matchesNode(node, exactOnly = false)
         } ?: findFirstNode(root) { node ->
             matchesNode(node, exactOnly = true) || matchesNode(node, exactOnly = false)
+        } ?: findFirstNode(root) { node ->
+            !isEditableInput(node) && matchesNode(node, exactOnly = false, allowCollapsed = true)
         } ?: return false
 
         var clickable: AccessibilityNodeInfo? = matched
@@ -284,9 +315,10 @@ class NeoAccessibilityService : AccessibilityService() {
             "CLICK_TEXT" -> {
                 val target = (step["target"] ?: step["text"] ?: "").toString().trim()
                 val optional = step["optional"] == true
+                val isSend = target.equals("send", ignoreCase = true)
                 attemptWithRetries(
-                    maxAttempts = if (optional) 2 else 5,
-                    delayMs = 450L,
+                    maxAttempts = if (optional) 2 else if (isSend) 10 else 6,
+                    delayMs = 500L,
                     operation = { clickNodeByText(target) },
                     onFinished = { ok ->
                         val nextCount = if (ok) completedCount + 1 else completedCount

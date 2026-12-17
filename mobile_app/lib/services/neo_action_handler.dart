@@ -765,9 +765,32 @@ class NeoActionHandler {
   }
 
   static final RegExp _emojiStripRegex = RegExp(
-    r'[\u{1F1E6}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{FE0F}\u{200D}\u{20E3}]',
+    r'[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}\p{So}]',
     unicode: true,
   );
+
+  static String _collapseRepeatedLetters(String input) =>
+      input.replaceAll(RegExp(r'(.)\1+'), r'$1');
+
+  static int _editDistance(String a, String b) {
+    if (a == b) return 0;
+    if (a.isEmpty) return b.length;
+    if (b.isEmpty) return a.length;
+    List<int> prev = List<int>.generate(b.length + 1, (int i) => i);
+    for (int i = 1; i <= a.length; i++) {
+      final List<int> curr = List<int>.filled(b.length + 1, 0);
+      curr[0] = i;
+      for (int j = 1; j <= b.length; j++) {
+        final int cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+        final int del = prev[j] + 1;
+        final int ins = curr[j - 1] + 1;
+        final int sub = prev[j - 1] + cost;
+        curr[j] = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+      }
+      prev = curr;
+    }
+    return prev[b.length];
+  }
 
   /// Produces a TTS- and UI-friendly contact label with emojis, variation
   /// selectors, and ZWJ sequences removed while keeping useful text like `(Clg)`.
@@ -888,7 +911,63 @@ class NeoActionHandler {
         }
       }
 
-      return <NeoContactCandidate>[...exactAndPrefix, ...partial];
+      if (exactAndPrefix.isNotEmpty || partial.isNotEmpty) {
+        return <NeoContactCandidate>[...exactAndPrefix, ...partial];
+      }
+
+      // Phonetic / repeated-letter / minor spelling fallback (e.g. "elavarasaa" -> "Elavarasa 😍").
+      if (needle.length >= 3) {
+        final String collapsedNeedle = _collapseRepeatedLetters(needle);
+        for (final Contact c in contacts) {
+          final String rawDisplay = c.displayName.trim();
+          final String cleanedDisplay = cleanDisplayName(rawDisplay);
+          final bool hadEmoji =
+              rawDisplay.isNotEmpty && cleanedDisplay != rawDisplay;
+          final String normFull = _normalizeContactName(rawDisplay);
+          final String normFirst = _normalizeContactName(c.name.first);
+          if (normFull.isEmpty) continue;
+
+          final String collapsedFull = _collapseRepeatedLetters(normFull);
+          final String collapsedFirst = _collapseRepeatedLetters(normFirst);
+          final bool fuzzyMatch =
+              collapsedFull.contains(collapsedNeedle) ||
+              collapsedFirst == collapsedNeedle ||
+              (needle.length >= 5 &&
+                  ((normFirst.length >= 4 &&
+                          _editDistance(collapsedFirst, collapsedNeedle) <=
+                              2) ||
+                      _editDistance(collapsedFull, collapsedNeedle) <= 2));
+          if (!fuzzyMatch) continue;
+
+          final List<_ExtractedCandidate> extracted = _toContactCandidates(
+            c,
+            cleanedDisplayName: cleanedDisplay,
+            requireEmailOrPhone: requireEmailOrPhone,
+          );
+          for (final _ExtractedCandidate item in extracted) {
+            final _DedupedCandidate? existing = byKey[item.dedupeKey];
+            if (existing == null) {
+              byKey[item.dedupeKey] = _DedupedCandidate(
+                candidate: item.candidate,
+                hadEmoji: hadEmoji,
+                isExactOrPrefix: true,
+              );
+            } else {
+              byKey[item.dedupeKey] = _mergeCandidate(
+                existing,
+                incoming: item.candidate,
+                incomingHadEmoji: hadEmoji,
+                incomingExactOrPrefix: true,
+              );
+            }
+          }
+        }
+        return byKey.values
+            .map((_DedupedCandidate e) => e.candidate)
+            .toList(growable: false);
+      }
+
+      return const <NeoContactCandidate>[];
     } catch (_) {
       return const <NeoContactCandidate>[];
     }

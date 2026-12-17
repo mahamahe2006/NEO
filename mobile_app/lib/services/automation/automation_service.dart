@@ -706,8 +706,11 @@ class AutomationService {
   Future<AutomationExecutionResult> _executeWhatsAppChat(
     AgentActionModel action,
   ) async {
-    final String recipient =
+    final String rawRecipient =
         (action.payload['recipient'] ?? '').toString().trim();
+    final String recipient = rawRecipient.isEmpty
+        ? ''
+        : NeoActionHandler.cleanDisplayName(rawRecipient);
     final String text = (action.payload['message'] ?? '').toString().trim();
 
     if (_phoneAutomationService.isSupportedPlatform) {
@@ -743,15 +746,18 @@ class AutomationService {
           launched = false;
         }
         if (launched) {
+          bool sentTapped = false;
           if (text.isNotEmpty && accessibilityOn) {
             // Auto-tap WhatsApp's Send button once wa.me opens the chat composer.
-            await _phoneAutomationService.runAutomation(
+            final PhoneAutomationResult sendRes =
+                await _phoneAutomationService.runAutomation(
               packageName: '',
               steps: const <Map<String, dynamic>>[
-                <String, dynamic>{'action': 'WAIT_MS', 'ms': 1400},
+                <String, dynamic>{'action': 'WAIT_MS', 'ms': 2200},
                 <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Send'},
               ],
             );
+            sentTapped = sendRes.success;
           }
           if (action.id != null) {
             await _chatApiService.updateActionStatus(
@@ -763,9 +769,11 @@ class AutomationService {
           return AutomationExecutionResult(
             executed: true,
             message: text.isNotEmpty
-                ? (accessibilityOn
+                ? (sentTapped
                     ? 'Sent WhatsApp message to $resolvedName.'
-                    : 'Opened WhatsApp chat with $resolvedName (message ready).')
+                    : (accessibilityOn
+                        ? 'Opened WhatsApp chat with $resolvedName (message filled — tap Send if not already sent).'
+                        : 'Opened WhatsApp chat with $resolvedName. Turn on NEO AI Accessibility in Settings to auto-tap Send.'))
                 : 'Opened WhatsApp chat for $resolvedName.',
           );
         }
@@ -778,21 +786,24 @@ class AutomationService {
             'action': 'OPEN_APP',
             'package_name': 'com.whatsapp',
           },
+          <String, dynamic>{'action': 'WAIT_MS', 'ms': 500},
           <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Search'},
+          <String, dynamic>{'action': 'WAIT_MS', 'ms': 450},
           <String, dynamic>{
             'action': 'INPUT_TEXT',
             'label': 'Search',
             'value': recipient,
           },
-          <String, dynamic>{'action': 'WAIT_MS', 'ms': 900},
+          <String, dynamic>{'action': 'WAIT_MS', 'ms': 1100},
           <String, dynamic>{'action': 'CLICK_TEXT', 'target': recipient},
-          if (text.isNotEmpty) <String, dynamic>{'action': 'WAIT_MS', 'ms': 600},
+          if (text.isNotEmpty) <String, dynamic>{'action': 'WAIT_MS', 'ms': 650},
           if (text.isNotEmpty)
             <String, dynamic>{
               'action': 'INPUT_TEXT',
               'label': 'Message',
               'value': text,
             },
+          if (text.isNotEmpty) <String, dynamic>{'action': 'WAIT_MS', 'ms': 450},
           if (text.isNotEmpty)
             <String, dynamic>{'action': 'CLICK_TEXT', 'target': 'Send'},
         ];

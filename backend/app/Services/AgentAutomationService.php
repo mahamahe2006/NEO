@@ -1600,8 +1600,8 @@ final class AgentAutomationService
 
     private function stripEmojis(string $text): string
     {
-        $clean = preg_replace('/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE00}-\x{FE0F}\x{200D}]+/u', ' ', $text) ?? $text;
-        return trim(preg_replace('/\s+/', ' ', $clean) ?? $clean);
+        $clean = preg_replace('/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2300}-\x{23FF}\x{2B00}-\x{2BFF}\x{FE00}-\x{FE0F}\x{200D}\x{20E3}]+/u', ' ', $text) ?? $text;
+        return trim(preg_replace('/\s+/u', ' ', $clean) ?? $clean);
     }
 
     /**
@@ -1611,20 +1611,23 @@ final class AgentAutomationService
      */
     private function parseWhatsAppIntent(string $message): ?array
     {
+        $message = $this->stripEmojis($message);
         $lower = strtolower($message);
         $hasWhatsApp = str_contains($lower, 'whatsapp')
             || preg_match('/(?:வாட்ஸ்அப்|व्हाट्सएप|व्हाट्सऐप|వాట్సాప్|വാട്സ്ആപ്പ്)/u', $message) === 1;
-        $isDirectChatName = !$hasWhatsApp &&
-            preg_match('/^(?:please\s+|i\s+want\s+to\s+|let\s+me\s+|can\s+you\s+)?(?:chat|message|msg)(?:\s+(?:with|to))?\s+(?!screen\b|page\b|window\b|tab\b|bot\b|ai\b|neo\b|mode\b)([a-z0-9+.\s_-]{2,40})(?:\s+(?:saying|say|that|:|-)\s*(.*))?$/i', $message, $directMatch) === 1;
+        $directWithBody = !$hasWhatsApp &&
+            preg_match('/^(?:please\s+|i\s+want\s+to\s+|let\s+me\s+|can\s+you\s+)?(?:chat|message|msg)(?:\s+(?:with|to))?\s+(?!screen\b|page\b|window\b|tab\b|bot\b|ai\b|neo\b|mode\b|with\b|to\b)([a-z0-9+.\s_-]{2,40}?)\s+(?:saying|say|send|text|msg|that|:|-)\s+(.+)$/i', $message, $directMatch) === 1;
+        $isDirectChatName = !$hasWhatsApp && !$directWithBody &&
+            preg_match('/^(?:please\s+|i\s+want\s+to\s+|let\s+me\s+|can\s+you\s+)?(?:chat|message|msg)(?:\s+(?:with|to))?\s+(?!screen\b|page\b|window\b|tab\b|bot\b|ai\b|neo\b|mode\b)([a-z0-9+.\s_-]{2,40})$/i', $message, $directMatch) === 1;
 
-        if (!$hasWhatsApp && !$isDirectChatName) {
+        if (!$hasWhatsApp && !$directWithBody && !$isDirectChatName) {
             return null;
         }
 
         $recipient = '';
         $bodyText = '';
 
-        if ($isDirectChatName) {
+        if ($directWithBody || $isDirectChatName) {
             $recipient = trim($directMatch[1]);
             $bodyText = trim($directMatch[2] ?? '');
         } elseif (preg_match('/^whatsapp\s+la\s+(.+?)\s+ku\s+(.+?)(?:\s+(?:nu\s+)?(?:sollu|anupu|send\s+pannu|msg\s+pannu))?$/i', $message, $m) === 1) {
@@ -1639,10 +1642,10 @@ final class AgentAutomationService
         } elseif (preg_match('/\b(?:go\s+to|chat\s+(?:with|to)|send\s+to|message|msg)\s+([a-z0-9+.\s_-]+?)\s*(?:\.\s*chat\s+(?:with|to)\s+\1\s*)?\b(?:chat\s+to|saying|say|send|text|msg|that|:|-)\s+(.+)$/i', $message, $m) === 1) {
             $recipient = trim($m[1]);
             $bodyText = trim($m[2]);
-        } elseif (preg_match('/\b(?:open\s+(?:my\s+)?whatsapp\s+(?:and\s+)?(?:go\s+to|open|message|chat\s+(?:with|to))\s+|whatsapp\s+(?:chat|message|msg)\s+(?:with\s+|to\s+)?|chat\s+(?:with|to)\s+)([a-z0-9+.\s_-]+?)(?:\s+(?:on|in)\s+whatsapp)?(?:\s+(?:chat|saying|that|:|-)\s*(.*))?$/i', $message, $m) === 1) {
+        } elseif (preg_match('/\b(?:open\s+(?:my\s+)?whatsapp\s+(?:and\s+)?(?:go\s+to|open|message|chat\s+(?:with|to))\s+|whatsapp\s+(?:chat|message|msg)\s+(?:with\s+|to\s+)?|chat\s+(?:with|to)\s+)([a-z0-9+.\s_-]+?)(?:\s+(?:on|in)\s+whatsapp)?(?:\s+(?:chat|saying|say|send|text|that|:|-)\s*(.*))?$/i', $message, $m) === 1) {
             $recipient = trim($m[1]);
             $bodyText = trim($m[2] ?? '');
-        } elseif (preg_match('/^(?:please\s+)?whatsapp\s+([^\s.,!?]+)(?:\s+(?:saying|that|:|-))?\s*(.*)$/i', $message, $m) === 1) {
+        } elseif (preg_match('/^(?:please\s+)?whatsapp\s+([^\s.,!?]+)(?:\s+(?:saying|say|send|text|that|:|-))?\s*(.*)$/i', $message, $m) === 1) {
             $firstWord = strtolower(trim($m[1]));
             if (!in_array($firstWord, ['app', 'open', 'chat', 'web', 'automatically'], true)) {
                 $recipient = trim($m[1]);
