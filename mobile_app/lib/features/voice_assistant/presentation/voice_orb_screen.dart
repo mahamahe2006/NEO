@@ -676,13 +676,19 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
             );
           });
 
-          if (!_submittedCurrentSpeech &&
-              combined.trim().isNotEmpty &&
-              (isFinal ||
-                  (_isPendingApproval &&
-                      (_isApprovalPhrase(combined) ||
-                          _isRejectionPhrase(combined))))) {
-            _enterTranscriptReview(fromManualPause: false);
+          if (!_submittedCurrentSpeech && combined.trim().isNotEmpty) {
+            if (_isPendingApproval &&
+                (_isApprovalPhrase(combined) ||
+                    _isRejectionPhrase(combined))) {
+              _submittedCurrentSpeech = true;
+              unawaited(
+                _submitVoiceTurn(combined.trim(), allowContinueLoop: true),
+              );
+              return;
+            }
+            if (isFinal) {
+              _enterTranscriptReview(fromManualPause: false);
+            }
           }
         },
         onStatus: (String status) {
@@ -701,6 +707,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                 _voiceState = VoiceOrbState.idle;
                 _statusOverride = "I couldn't hear you clearly. Please try again.";
               });
+              _scheduleHandsFreeRelisten(
+                delay: const Duration(milliseconds: 900),
+              );
             }
           }
         },
@@ -718,6 +727,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                 _errorText = null;
                 _statusOverride = "I couldn't hear you clearly. Please try again.";
               });
+              _scheduleHandsFreeRelisten(
+                delay: const Duration(milliseconds: 900),
+              );
             }
             return;
           }
@@ -874,6 +886,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
               'Cancelled. Action will not run.',
               languageCode: 'en-IN',
             );
+        if (allowContinueLoop) {
+          _scheduleHandsFreeRelisten(statusText: "I'm listening...");
+        }
         return;
       }
     }
@@ -1164,11 +1179,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         _voiceState = VoiceOrbState.completed;
         _statusOverride = "I'm listening...";
       });
-      _autoRelistenTimer = Timer(const Duration(milliseconds: 450), () {
-        if (mounted && _handsFreeLoop && !_userStoppedSession && !_turnInFlight) {
-          unawaited(_beginListening());
-        }
-      });
+      _scheduleHandsFreeRelisten();
       return;
     }
 
@@ -1183,6 +1194,36 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
           _voiceState = VoiceOrbState.idle;
           _statusOverride = null;
         });
+      }
+    });
+  }
+
+  void _scheduleHandsFreeRelisten({
+    Duration delay = const Duration(milliseconds: 450),
+    String? statusText,
+  }) {
+    if (!mounted ||
+        !_handsFreeLoop ||
+        _userStoppedSession ||
+        !ref.read(alwaysOnVoiceProvider)) {
+      return;
+    }
+    if (statusText != null) {
+      setState(() {
+        _statusOverride = statusText;
+      });
+    }
+    _autoRelistenTimer?.cancel();
+    _autoRelistenTimer = Timer(delay, () {
+      if (mounted &&
+          _handsFreeLoop &&
+          !_userStoppedSession &&
+          ref.read(alwaysOnVoiceProvider) &&
+          !_turnInFlight &&
+          !_isStartingSpeech &&
+          !_isReviewingTranscript &&
+          !_isListeningPaused) {
+        unawaited(_beginListening());
       }
     });
   }
@@ -1279,6 +1320,12 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                 : result.message,
             languageCode: _activeResponseLang,
           );
+    }
+    if (mounted &&
+        !_userStoppedSession &&
+        _pendingContactSelection == null &&
+        !_isPendingApproval) {
+      _scheduleHandsFreeRelisten(statusText: "I'm listening...");
     }
   }
 

@@ -223,7 +223,17 @@ final class AgentAutomationService
             $action = $this->inferActionFromAssistantReply($replyText);
         }
 
-        if ($action !== null && $action['name'] !== 'list_reminders') {
+        $immediateSafeActions = [
+            'list_reminders',
+            'screen_ui_action',
+            'navigate_app',
+            'open_phone_app',
+            'open_url',
+            'open_maps',
+            'open_youtube',
+            'web_search',
+        ];
+        if ($action !== null && !in_array($action['name'], $immediateSafeActions, true)) {
             $action['requires_approval'] = true;
             if (($action['approval_status'] ?? '') === '' || $action['approval_status'] === 'approved') {
                 $action['approval_status'] = 'pending';
@@ -715,8 +725,8 @@ final class AgentAutomationService
                 'title' => 'Switch to ' . ucfirst($theme) . ' Theme',
                 'subtitle' => 'App theme',
                 'payload' => ['route' => 'toggle_theme', 'theme' => $theme],
-                'requires_approval' => true,
-                'approval_status' => 'pending',
+                'requires_approval' => false,
+                'approval_status' => 'approved',
                 'execution_status' => 'queued',
             ];
         }
@@ -744,8 +754,8 @@ final class AgentAutomationService
                     'command' => $cmd,
                     'steps' => $steps,
                 ],
-                'requires_approval' => true,
-                'approval_status' => 'pending',
+                'requires_approval' => false,
+                'approval_status' => 'approved',
                 'execution_status' => 'queued',
             ];
         }
@@ -768,8 +778,8 @@ final class AgentAutomationService
                                 ['action' => 'CLICK_TEXT', 'target' => $targetBtn],
                             ],
                         ],
-                        'requires_approval' => true,
-                        'approval_status' => 'pending',
+                        'requires_approval' => false,
+                        'approval_status' => 'approved',
                         'execution_status' => 'queued',
                     ];
                 }
@@ -785,8 +795,8 @@ final class AgentAutomationService
                             ['action' => 'INPUT_TEXT', 'label' => $field, 'value' => $value],
                         ],
                     ],
-                    'requires_approval' => true,
-                    'approval_status' => 'pending',
+                    'requires_approval' => false,
+                    'approval_status' => 'approved',
                     'execution_status' => 'queued',
                 ];
             } elseif (str_starts_with($lowerMsg, 'type ') || str_starts_with($lowerMsg, 'enter ') || str_starts_with($lowerMsg, 'write ')) {
@@ -800,8 +810,8 @@ final class AgentAutomationService
                             ['action' => 'INPUT_TEXT', 'label' => '', 'value' => $value],
                         ],
                     ],
-                    'requires_approval' => true,
-                    'approval_status' => 'pending',
+                    'requires_approval' => false,
+                    'approval_status' => 'approved',
                     'execution_status' => 'queued',
                 ];
             }
@@ -1285,9 +1295,9 @@ final class AgentAutomationService
             'set_alarm' => 'Alarm ready for ' . ($action['subtitle'] ?? 'your selected time') . '. Say Approve to set it.',
             'gmeet' => 'Google Meet is ready. Say Approve to open.',
             'gmeet_whatsapp_share' => 'Ready to create a Google Meet link and share it on WhatsApp. Say Approve to run.',
-            'open_phone_app' => 'Ready to open ' . ($action['payload']['target_app'] ?? 'app') . '. Say Approve to continue.',
+            'open_phone_app' => 'Opening ' . ($action['payload']['target_app'] ?? 'app') . '.',
             'share_contact_number' => 'Ready to copy ' . ($action['payload']['source_contact'] ?? 'contact') . ' number and send to ' . ($action['payload']['recipient'] ?? 'recipient') . '. Say Approve to send.',
-            'screen_ui_action' => 'Ready to run ' . ($action['title'] ?? 'screen automation') . '. Say Approve to continue.',
+            'screen_ui_action' => 'Running ' . ($action['title'] ?? 'screen automation') . '.',
             'call_phone' => 'Ready to call ' . ($action['payload']['recipient'] ?? '') . '. Please tap Approve to dial.',
             'send_sms' => 'Prepared your message to ' . ($action['payload']['recipient'] ?? '') . '. Tap Approve to send.',
             'trigger_webhook' => !empty($action['payload']['webhook_url'])

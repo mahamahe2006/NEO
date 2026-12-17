@@ -164,7 +164,7 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
                         if (isRunning && !isPaused && !turnInFlight) {
                             val label = if (pendingAction != null) "Say Approve or Cancel" else "Listening..."
                             updateUiState(label, Color.parseColor("#E3A84B"))
-                            scheduleListen(400L)
+                            scheduleListen(350L)
                         }
                     }
                 }
@@ -338,6 +338,16 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
             var downRawX = 0f
             var downRawY = 0f
             var moved = false
+            var longPressed = false
+            val longPressRunnable = Runnable {
+                if (!moved) {
+                    longPressed = true
+                    val openApp = Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    startActivity(openApp)
+                }
+            }
 
             container.setOnTouchListener { _, event ->
                 when (event.action) {
@@ -347,6 +357,9 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
                         downRawX = event.rawX
                         downRawY = event.rawY
                         moved = false
+                        longPressed = false
+                        mainHandler.removeCallbacks(longPressRunnable)
+                        mainHandler.postDelayed(longPressRunnable, 550L)
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -354,14 +367,16 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
                         val dy = (event.rawY - downRawY).toInt()
                         if (abs(dx) > dp(4) || abs(dy) > dp(4)) {
                             moved = true
+                            mainHandler.removeCallbacks(longPressRunnable)
                             params.x = initialX + dx
                             params.y = initialY + dy
                             wm.updateViewLayout(container, params)
                         }
                         true
                     }
-                    MotionEvent.ACTION_UP -> {
-                        if (!moved) {
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        mainHandler.removeCallbacks(longPressRunnable)
+                        if (event.action == MotionEvent.ACTION_UP && !moved && !longPressed) {
                             val toggle = Intent(this, NeoBackgroundVoiceService::class.java).apply {
                                 action = ACTION_TOGGLE_PAUSE
                             }
@@ -432,8 +447,23 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
 
                 override fun onError(error: Int) {
                     isListening = false
+                    if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                        isPaused = true
+                        updateUiState("Mic permission needed", Color.parseColor("#CF6679"))
+                        return
+                    }
                     if (isRunning && !isPaused && !isSpeaking && !turnInFlight) {
-                        scheduleListen(650L)
+                        val delayMs = when (error) {
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                            SpeechRecognizer.ERROR_CLIENT -> {
+                                stopListeningInternal()
+                                1000L
+                            }
+                            SpeechRecognizer.ERROR_NO_MATCH,
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 500L
+                            else -> 650L
+                        }
+                        scheduleListen(delayMs)
                     }
                 }
 
