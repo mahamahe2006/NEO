@@ -1020,10 +1020,10 @@ class _NewChatWelcomeView extends StatelessWidget {
             children: <Widget>[
               NeoEmblemView(
                 size: isLaptop ? 136 : 118,
-                imageScale: 1.3,
+                imageScale: 1.0,
                 glowIntensity: 0.26,
                 showBorder: false,
-                featherEdges: true,
+                featherEdges: false,
                 animateEntrance: true,
               ),
               const SizedBox(height: 16),
@@ -1100,7 +1100,7 @@ class _TypingStatusRow extends StatelessWidget {
             size: 32,
             glowIntensity: 0.12,
             showBorder: false,
-            featherEdges: true,
+            featherEdges: false,
           ),
           const SizedBox(width: 10),
           Flexible(

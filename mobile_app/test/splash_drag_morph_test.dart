@@ -17,7 +17,9 @@ void main() {
 
   Widget buildSplashApp({ThemeMode themeMode = ThemeMode.dark}) {
     return ProviderScope(
+      key: ValueKey<ThemeMode>(themeMode),
       child: MaterialApp(
+        key: ValueKey<ThemeMode>(themeMode),
         theme: NeoTheme.lightTheme,
         darkTheme: NeoTheme.darkTheme,
         themeMode: themeMode,
@@ -81,6 +83,7 @@ void main() {
     ]) {
       await tester.pumpWidget(buildSplashApp(themeMode: mode));
       await tester.pump(const Duration(milliseconds: 800));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
 
       final Finder orbFinder = find.byType(LiquidOrbCta);
       final Finder emblemFinder = find.byType(NeoEmblemView);
@@ -95,16 +98,18 @@ void main() {
       }
       await gesture.up();
 
-      // Absorption + ripple + PageRouteBuilder reveal -> MorphDarkScreen
-      await tester.pump(const Duration(milliseconds: 220));
-      await tester.pump(const Duration(milliseconds: 350));
+      // Slow absorption + radial blast ripple (950ms) + reveal (550ms) -> MorphDarkScreen
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 510));
+      await tester.pump(const Duration(milliseconds: 560));
 
       expect(find.byType(MorphDarkScreen), findsOneWidget);
     }
   });
 
   testWidgets(
-      'Quick tap fallback launches morph ball upward over 450ms and transitions to next screen',
+      'Quick tap fallback launches morph ball upward over 850ms and runs slow blast before transitioning',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(420, 884);
     tester.view.devicePixelRatio = 1.0;
@@ -117,9 +122,12 @@ void main() {
     await tester.pump();
     expect(find.text('Entering workspace...'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 460));
-    await tester.pump(const Duration(milliseconds: 220));
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 860));
+    // Verify slow blast wave holds on Splash before 950ms route hand-off
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.byType(SplashAmberScreen), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 510));
+    await tester.pump(const Duration(milliseconds: 560));
 
     expect(find.byType(MorphDarkScreen), findsOneWidget);
   });

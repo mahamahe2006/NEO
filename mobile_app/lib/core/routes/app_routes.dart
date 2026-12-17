@@ -37,8 +37,12 @@ final appRouterProvider = Provider<GoRouter>((Ref ref) {
       ),
       GoRoute(
         path: AppRoutes.morph,
-        pageBuilder: (BuildContext context, GoRouterState state) =>
-            _fadePage(state, const MorphDarkScreen()),
+        pageBuilder: (BuildContext context, GoRouterState state) => _fadePage(
+          state,
+          const MorphDarkScreen(),
+          transitionDuration: const Duration(milliseconds: 550),
+          curve: Curves.easeInOutCubic,
+        ),
       ),
       GoRoute(
         path: AppRoutes.welcome,
@@ -74,10 +78,15 @@ final appRouterProvider = Provider<GoRouter>((Ref ref) {
   );
 });
 
-CustomTransitionPage<void> _fadePage(GoRouterState state, Widget child) {
+CustomTransitionPage<void> _fadePage(
+  GoRouterState state,
+  Widget child, {
+  Duration transitionDuration = const Duration(milliseconds: 280),
+  Curve curve = Curves.easeOutCubic,
+}) {
   return CustomTransitionPage<void>(
     key: state.pageKey,
-    transitionDuration: const Duration(milliseconds: 280),
+    transitionDuration: transitionDuration,
     reverseTransitionDuration: NeoConstants.surfaceExitDuration,
     child: child,
     transitionsBuilder: (
@@ -88,7 +97,7 @@ CustomTransitionPage<void> _fadePage(GoRouterState state, Widget child) {
     ) {
       final CurvedAnimation ease = CurvedAnimation(
         parent: animation,
-        curve: Curves.easeOutCubic,
+        curve: curve,
       );
       return FadeTransition(
         opacity: ease,

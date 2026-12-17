@@ -202,10 +202,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               children: <Widget>[
                 NeoEmblemView(
                   size: isLaptop ? 148 : 112,
-                  imageScale: 1.3,
+                  imageScale: 1.0,
                   glowIntensity: 0.28,
                   showBorder: false,
-                  featherEdges: true,
+                  featherEdges: false,
                   animateEntrance: true,
                   animatePulse: true,
                   levitate: true,

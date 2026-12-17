@@ -14,8 +14,8 @@ class NeoEmblemView extends StatefulWidget {
     this.size = 112,
     this.glowIntensity = 0.28,
     this.showBorder = false,
-    this.featherEdges = true,
-    this.imageScale = 1.28,
+    this.featherEdges = false,
+    this.imageScale = 1.0,
     this.animateEntrance = false,
     this.animatePulse = false,
     this.levitate = false,
@@ -85,19 +85,30 @@ class _NeoEmblemViewState extends State<NeoEmblemView>
         ? NeoConstants.emblemAssetPath
         : NeoConstants.emblemLightAssetPath;
 
-    Widget artwork = Transform.scale(
-      scale: widget.imageScale,
-      child: Image.asset(
-        assetPath,
-        fit: BoxFit.cover,
-        filterQuality: FilterQuality.high,
-        errorBuilder: (_, _, _) => Icon(
-          Icons.diamond_rounded,
-          size: widget.size * 0.45,
-          color: ringColor,
-        ),
+    Widget artwork = Image.asset(
+      assetPath,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+      errorBuilder: (_, _, _) => Icon(
+        Icons.diamond_rounded,
+        size: widget.size * 0.45,
+        color: ringColor,
       ),
     );
+
+    if (widget.imageScale != 1.0) {
+      artwork = Transform.scale(
+        scale: widget.imageScale,
+        child: artwork,
+      );
+    }
+
+    if (widget.showBorder) {
+      artwork = Padding(
+        padding: EdgeInsets.all(widget.size * 0.12),
+        child: artwork,
+      );
+    }
 
     if (widget.featherEdges) {
       artwork = ShaderMask(
@@ -194,7 +205,8 @@ class _NeoEmblemViewState extends State<NeoEmblemView>
                         ]
                       : null,
                 ),
-                clipBehavior: Clip.antiAlias,
+                clipBehavior:
+                    widget.showBorder ? Clip.antiAlias : Clip.none,
                 child: child,
               ),
             ),

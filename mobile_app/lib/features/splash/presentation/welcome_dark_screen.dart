@@ -59,10 +59,10 @@ class WelcomeDarkScreen extends StatelessWidget {
               children: <Widget>[
                 NeoEmblemView(
                   size: isLaptop ? 168 : 132,
-                  imageScale: 1.32,
+                  imageScale: 1.0,
                   glowIntensity: 0.28,
                   showBorder: false,
-                  featherEdges: true,
+                  featherEdges: false,
                   animateEntrance: true,
                   animatePulse: true,
                   levitate: true,

@@ -163,10 +163,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               children: <Widget>[
                 NeoEmblemView(
                   size: isLaptop ? 144 : 104,
-                  imageScale: 1.3,
+                  imageScale: 1.0,
                   glowIntensity: 0.28,
                   showBorder: false,
-                  featherEdges: true,
+                  featherEdges: false,
                   animateEntrance: true,
                   animatePulse: true,
                   levitate: true,

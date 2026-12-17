@@ -107,9 +107,9 @@ void main() {
       await tester.tap(find.byType(LiquidOrbCta));
       await tester.pump();
       expect(find.text('Entering workspace...'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 460));
-      await tester.pump(const Duration(milliseconds: 220));
-      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 860));
+      await tester.pump(const Duration(milliseconds: 960));
+      await tester.pump(const Duration(milliseconds: 560));
 
       // 2. Morph Dark
       expect(find.byType(MorphDarkScreen), findsOneWidget);
@@ -290,9 +290,9 @@ void main() {
 
       // Navigate Splash -> Morph -> Welcome -> Sign Up
       await tapAndWait(find.byType(LiquidOrbCta));
-      await tester.pump(const Duration(milliseconds: 160));
-      await tester.pump(const Duration(milliseconds: 220));
-      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 520));
+      await tester.pump(const Duration(milliseconds: 960));
+      await tester.pump(const Duration(milliseconds: 560));
       await tapAndWait(find.text('Next'));
       await tapAndWait(find.text('Sign Up'));
       expect(find.byType(SignUpScreen), findsOneWidget);

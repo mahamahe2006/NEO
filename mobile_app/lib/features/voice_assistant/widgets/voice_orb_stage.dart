@@ -214,7 +214,7 @@ class _VoiceOrbStageState extends State<VoiceOrbStage>
                 child: NeoEmblemView(
                   size: emblemSize,
                   glowIntensity: 0,
-                  imageScale: 1.24,
+                  imageScale: 1.0,
                 ),
               ),
               Positioned(

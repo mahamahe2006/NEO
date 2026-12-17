@@ -135,7 +135,7 @@ class _LiquidOrbCtaState extends State<LiquidOrbCta>
               final double morphTilt =
                   widget.morphContour ? (2 * math.pi / 180) * domeEase.value : 0.0;
               final double sphereDiameter =
-                  widget.morphContour ? widget.size * 0.84 : widget.size * 0.88;
+                  widget.morphContour ? widget.size * 0.84 : widget.size * 0.76;
 
               final bool isDark =
                   Theme.of(context).brightness == Brightness.dark;
@@ -235,7 +235,7 @@ class _LiquidOrbCtaState extends State<LiquidOrbCta>
                                   ),
                                   child: ClipOval(
                                     child: Transform.scale(
-                                      scale: 1.06,
+                                      scale: widget.morphContour ? 1.04 : 1.02,
                                       child: Image.asset(
                                         orbAssetPath,
                                         fit: BoxFit.cover,
@@ -279,9 +279,8 @@ class _RippleRingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final Offset center = Offset(size.width / 2, size.height / 2);
-    // Matches Stitch `w-40 h-32` with `inset-2 rounded-full` elliptical halo
-    final double baseWidth = size.width - 14;
-    final double baseHeight = size.height - 12;
+    final double baseWidth = size.width - 6;
+    final double baseHeight = size.height - 10;
 
     // Single clean golden hairline oval around the smoked glass sphere (matching Figma 19:2)
     canvas.drawOval(

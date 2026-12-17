@@ -142,10 +142,10 @@ class _MorphDarkScreenState extends ConsumerState<MorphDarkScreen>
                       children: <Widget>[
                         NeoEmblemView(
                           size: emblemSize,
-                          imageScale: 1.30,
+                          imageScale: 1.0,
                           glowIntensity: 0.22,
                           showBorder: false,
-                          featherEdges: true,
+                          featherEdges: false,
                           animatePulse: true,
                         ),
                         const SizedBox(height: 8),

@@ -89,7 +89,7 @@ class SplashTetherAndRipplePainter extends CustomPainter {
 
     // 2. Full-screen radial energy ripple expanding outward from "N" emblem center.
     if (rippleProgress > 0.001 && emblemCenter != null) {
-      final double eased = Curves.easeInOutCubic.transform(
+      final double eased = Curves.easeOutCubic.transform(
         rippleProgress.clamp(0.0, 1.0),
       );
       final double maxRadius = _farthestCornerDistance(emblemCenter!, size);
@@ -169,7 +169,7 @@ class SplashTetherAndRipplePainter extends CustomPainter {
 /// outside an active GoRouter context.
 PageRouteBuilder<void> buildSplashMorphRevealRoute(Widget destination) {
   return PageRouteBuilder<void>(
-    transitionDuration: const Duration(milliseconds: 300),
+    transitionDuration: const Duration(milliseconds: 550),
     pageBuilder: (
       BuildContext context,
       Animation<double> animation,
@@ -184,7 +184,7 @@ PageRouteBuilder<void> buildSplashMorphRevealRoute(Widget destination) {
     ) {
       final CurvedAnimation curved = CurvedAnimation(
         parent: animation,
-        curve: Curves.easeOutCubic,
+        curve: Curves.easeInOutCubic,
       );
       return FadeTransition(
         opacity: curved,

@@ -88,19 +88,20 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     );
     _springController = AnimationController.unbounded(vsync: this)
       ..addListener(_onSpringTick);
-    _tapLaunchController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 450),
-    )
-      ..addListener(_onTapLaunchTick)
-      ..addStatusListener(_onTapLaunchStatus);
+    _tapLaunchController =
+        AnimationController(
+            vsync: this,
+            duration: const Duration(milliseconds: 850),
+          )
+          ..addListener(_onTapLaunchTick)
+          ..addStatusListener(_onTapLaunchStatus);
     _absorbController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 250),
+      duration: const Duration(milliseconds: 550),
     );
     _rippleController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 450),
+      duration: const Duration(milliseconds: 1450),
     );
 
     _logo3dController.forward();
@@ -169,8 +170,10 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       ancestor: stackBox,
     );
 
-    final Offset orbTopLeft =
-        orbBox.localToGlobal(Offset.zero, ancestor: stackBox);
+    final Offset orbTopLeft = orbBox.localToGlobal(
+      Offset.zero,
+      ancestor: stackBox,
+    );
     final Offset orbCenter = orbBox.localToGlobal(
       orbBox.size.center(Offset.zero),
       ancestor: stackBox,
@@ -222,8 +225,9 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     if (!mounted || _hasTriggered) {
       return;
     }
-    final double t =
-        Curves.easeInOutCubic.transform(_tapLaunchController.value);
+    final double t = Curves.easeInOutCubic.transform(
+      _tapLaunchController.value,
+    );
     final double bell = math.sin(t * math.pi);
     setState(() {
       _dragOffsetY = -_maxUpwardTravel * t;
@@ -267,8 +271,10 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       _measureBoundingBoxes();
     }
 
-    final double nextOffset =
-        (_dragOffsetY + details.delta.dy).clamp(-_maxUpwardTravel, 0.0);
+    final double nextOffset = (_dragOffsetY + details.delta.dy).clamp(
+      -_maxUpwardTravel,
+      0.0,
+    );
     final double upwardSpeed = (-details.delta.dy).clamp(0.0, 28.0) / 28.0;
 
     setState(() {
@@ -325,8 +331,9 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
         _orbKey.currentContext?.findRenderObject() as RenderBox?;
 
     if (stackBox != null && emblemBox != null && orbBox != null) {
-      final double orbTopEdgeY =
-          orbBox.localToGlobal(Offset.zero, ancestor: stackBox).dy;
+      final double orbTopEdgeY = orbBox
+          .localToGlobal(Offset.zero, ancestor: stackBox)
+          .dy;
       final double emblemBottomY = emblemBox
           .localToGlobal(Offset(0, emblemBox.size.height), ancestor: stackBox)
           .dy;
@@ -362,7 +369,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     _rippleController.forward(from: 0.0);
 
     _navTimer?.cancel();
-    _navTimer = Timer(const Duration(milliseconds: 170), () {
+    _navTimer = Timer(const Duration(milliseconds: 950), () {
       if (!mounted) {
         return;
       }
@@ -370,9 +377,9 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       if (router != null) {
         router.go(AppRoutes.morph);
       } else {
-        Navigator.of(context).pushReplacement(
-          buildSplashMorphRevealRoute(const MorphDarkScreen()),
-        );
+        Navigator.of(
+          context,
+        ).pushReplacement(buildSplashMorphRevealRoute(const MorphDarkScreen()));
       }
     });
   }
@@ -517,10 +524,12 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
             }
 
             final double emblemDimension = isLaptop ? 264 : 224;
-            final Color auraColor =
-                isDark ? const Color(0xFFF59E0B) : const Color(0xFFD4AF37);
-            final Color rimGlowColor =
-                isDark ? const Color(0xFFFBBF24) : const Color(0xFFE6C280);
+            final Color auraColor = isDark
+                ? const Color(0xFFF59E0B)
+                : const Color(0xFFD4AF37);
+            final Color rimGlowColor = isDark
+                ? const Color(0xFFFBBF24)
+                : const Color(0xFFE6C280);
             final double dragProgress = _dragProgress;
             final double magneticProximity = dragProgress > 0.70
                 ? ((dragProgress - 0.70) / 0.30).clamp(0.0, 1.0)
@@ -547,21 +556,22 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                     final double up = Curves.easeOutBack.transform(t / 0.45);
                     pulseScale = 1.06 + (0.10 * up);
                   } else {
-                    final double settle =
-                        Curves.easeOutCubic.transform((t - 0.45) / 0.55);
+                    final double settle = Curves.easeOutCubic.transform(
+                      (t - 0.45) / 0.55,
+                    );
                     pulseScale = 1.16 - (0.16 * settle);
                   }
                 }
 
-                final double scale = (0.88 + (0.12 * v)) *
-                    (1.0 + (0.02 * breathe)) *
-                    pulseScale;
+                final double scale =
+                    (0.88 + (0.12 * v)) * (1.0 + (0.02 * breathe)) * pulseScale;
                 final double glowBoost =
                     (magneticProximity * 0.24) + (_hasTriggered ? 0.30 : 0.0);
-                final double glowAlpha = (isDark
-                        ? (0.12 + (0.14 * breathe) + glowBoost)
-                        : (0.06 + (0.08 * breathe) + glowBoost))
-                    .clamp(0.0, 0.72);
+                final double glowAlpha =
+                    (isDark
+                            ? (0.12 + (0.14 * breathe) + glowBoost)
+                            : (0.06 + (0.08 * breathe) + glowBoost))
+                        .clamp(0.0, 0.72);
 
                 final Matrix4 transform = Matrix4.identity()
                   ..setEntry(3, 2, 0.0014)
@@ -605,7 +615,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                 key: _emblemKey,
                 size: emblemDimension - 6,
                 glowIntensity: 0,
-                imageScale: 1.26,
+                imageScale: 1.0,
               ),
             );
 
@@ -615,12 +625,15 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                 _absorbController,
               ]),
               builder: (BuildContext context, Widget? child) {
-                final double absorbT =
-                    Curves.easeInCubic.transform(_absorbController.value);
-                final double absorbScale =
-                    _hasTriggered ? (1.0 - absorbT).clamp(0.0, 1.0) : 1.0;
-                final double absorbOpacity =
-                    _hasTriggered ? (1.0 - absorbT).clamp(0.0, 1.0) : 1.0;
+                final double absorbT = Curves.easeInOutCubic.transform(
+                  _absorbController.value,
+                );
+                final double absorbScale = _hasTriggered
+                    ? (1.0 - absorbT).clamp(0.0, 1.0)
+                    : 1.0;
+                final double absorbOpacity = _hasTriggered
+                    ? (1.0 - absorbT).clamp(0.0, 1.0)
+                    : 1.0;
                 final double rimIntensity = (_isDragging || _isAutoLaunching)
                     ? (0.45 + (0.55 * dragProgress)).clamp(0.0, 1.0)
                     : 0.0;
@@ -645,7 +658,8 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                             ballOpacity: absorbOpacity,
                             rimHighlightColor: rimGlowColor,
                             rimHighlightIntensity: rimIntensity,
-                            freezeIdleFloat: _isDragging ||
+                            freezeIdleFloat:
+                                _isDragging ||
                                 _isAutoLaunching ||
                                 _hasTriggered ||
                                 _dragOffsetY != 0.0,
@@ -672,8 +686,8 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
             final double tetherOpacity = _hasTriggered
                 ? (1.0 - _absorbController.value).clamp(0.0, 1.0)
                 : (_isDragging || _isAutoLaunching)
-                    ? 1.0
-                    : (_dragOffsetY.abs() > 0.5 ? dragProgress : 0.0);
+                ? 1.0
+                : (_dragOffsetY.abs() > 0.5 ? dragProgress : 0.0);
 
             return Stack(
               key: _stageStackKey,
@@ -681,8 +695,9 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
               children: <Widget>[
                 SingleChildScrollView(
                   child: ConstrainedBox(
-                    constraints:
-                        BoxConstraints(minHeight: constraints.maxHeight),
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
+                    ),
                     child: isLaptop
                         ? Column(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -724,9 +739,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                               Column(
                                 children: <Widget>[
                                   topBar,
-                                  const SizedBox(
-                                    height: NeoConstants.gutterMd,
-                                  ),
+                                  const SizedBox(height: NeoConstants.gutterMd),
                                   buildHeadline(alignLeft: false),
                                 ],
                               ),

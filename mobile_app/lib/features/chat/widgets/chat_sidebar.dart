@@ -138,9 +138,9 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
                           children: <Widget>[
                             const NeoEmblemView(
                               size: 36,
-                              imageScale: 1.28,
+                              imageScale: 1.0,
                               glowIntensity: 0.16,
-                              featherEdges: true,
+                              featherEdges: false,
                             ),
                             const SizedBox(width: 10),
                             Flexible(
@@ -334,7 +334,7 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
                           const NeoEmblemView(
                             size: 32,
                             showBorder: false,
-                            featherEdges: true,
+                            featherEdges: false,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
