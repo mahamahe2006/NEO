@@ -41,6 +41,7 @@ class NeoScaffoldFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final NeoSemanticColors colors = NeoColors.of(context);
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final bool isLight = Theme.of(context).brightness == Brightness.light;
     final double screenWidth = MediaQuery.sizeOf(context).width;
@@ -53,23 +54,22 @@ class NeoScaffoldFrame extends StatelessWidget {
     final double frameInset = laptop ? 18 : (screenWidth < 380 ? 10 : 14);
 
     return Scaffold(
-      backgroundColor:
-          isLight ? NeoColors.lightBackground : NeoColors.darkBackground,
+      backgroundColor: colors.background,
       body: Container(
         width: double.infinity,
         height: double.infinity,
         decoration: BoxDecoration(
           color: useWarmLightGradient && isLight
               ? null
-              : colorScheme.surfaceContainerLowest,
+              : colors.background,
           gradient: useWarmLightGradient && isLight
               ? const LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: <Color>[
-                    Color(0xFFFAF4EC),
-                    Color(0xFFFAF4EC),
-                    Color(0xFFF3E3D3),
+                    NeoColors.lightBackground,
+                    NeoColors.lightBackground,
+                    NeoColors.lightBackgroundWarmBottom,
                   ],
                   stops: <double>[0.0, 0.5, 1.0],
                 )

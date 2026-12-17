@@ -75,16 +75,8 @@ class _MorphDarkScreenState extends ConsumerState<MorphDarkScreen>
           final Widget headerRow = Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Flexible(
-                child: NeoHeaderChipButton(
-                  label: 'Intro',
-                  leadingIcon: Icons.arrow_back_rounded,
-                  onPressed: () => context.go(AppRoutes.splashAmber),
-                ),
-              ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 44),
               const NeoBrandPill(),
-              const SizedBox(width: 6),
               Flexible(
                 child: NeoHeaderChipButton(
                   label: 'Next',

@@ -11,12 +11,18 @@ import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../../services/authentication/auth_service.dart';
+import '../../../services/startup/startup_state_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
+import '../../authentication/presentation/login_screen.dart';
+import '../../chat/presentation/chat_screen.dart';
+import '../../voice_assistant/presentation/voice_orb_screen.dart';
 import '../widgets/liquid_orb_cta.dart';
 import '../widgets/splash_drag_effects.dart';
 import 'morph_dark_screen.dart';
+import 'welcome_dark_screen.dart';
 
 /// Screen 1: Stitch `splash_neo_ai_amber` preserving exact layout, typography,
 /// theme toggle, and navigation while adding upward drag-to-edge morph ball physics:
@@ -64,6 +70,10 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
 
   Timer? _enterDelayTimer;
   Timer? _navTimer;
+  Timer? _autoRouteTimer;
+
+  Future<String>? _startupRouteFuture;
+  String? _resolvedRoute;
 
   bool get _enteringWorkspace => _isAutoLaunching || _hasTriggered;
 
@@ -111,11 +121,84 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       }
     });
 
+    _startupRouteFuture = _resolveStartupDestination();
+    _scheduleAutoRouteTimer();
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _measureBoundingBoxes();
       }
     });
+  }
+
+  Future<String> _resolveStartupDestination() async {
+    try {
+      final StartupStateNotifier startup =
+          ref.read(startupStateProvider.notifier);
+      final AuthSessionNotifier authNotifier =
+          ref.read(authSessionProvider.notifier);
+
+      await startup.ensureLoaded();
+      final AuthSessionValidationResult validation = await authNotifier
+          .restoreAndValidateSession()
+          .timeout(
+            const Duration(seconds: 4),
+            onTimeout: () => const AuthSessionValidationResult(
+              status: SessionValidationStatus.networkUnavailable,
+              message: 'Session verification timed out. Please sign in.',
+            ),
+          );
+
+      final String route = await startup.resolvePostSplashRoute(validation);
+      _resolvedRoute = route;
+      return route;
+    } catch (_) {
+      _resolvedRoute = AppRoutes.welcome;
+      return AppRoutes.welcome;
+    }
+  }
+
+  void _scheduleAutoRouteTimer() {
+    _autoRouteTimer?.cancel();
+    _autoRouteTimer = Timer(const Duration(milliseconds: 1850), () {
+      unawaited(_handleAutoSplashComplete());
+    });
+  }
+
+  Future<void> _handleAutoSplashComplete() async {
+    if (!mounted || _hasTriggered || _isDragging || _isAutoLaunching) {
+      return;
+    }
+    final String target = _resolvedRoute ??
+        await (_startupRouteFuture ?? Future<String>.value(AppRoutes.morph));
+    if (!mounted || _hasTriggered || _isDragging || _isAutoLaunching) {
+      return;
+    }
+    setState(() {
+      _hasTriggered = true;
+    });
+    _navigateToRoute(target);
+  }
+
+  void _navigateToRoute(String route) {
+    if (!mounted) {
+      return;
+    }
+    final GoRouter? router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.go(route);
+      return;
+    }
+    final Widget destination = switch (route) {
+      AppRoutes.chat => const ChatScreen(),
+      AppRoutes.voiceOrb => const VoiceOrbScreen(),
+      AppRoutes.login => const LoginScreen(),
+      AppRoutes.welcome => const WelcomeDarkScreen(),
+      _ => const MorphDarkScreen(),
+    };
+    Navigator.of(context).pushReplacement(
+      buildSplashMorphRevealRoute(destination),
+    );
   }
 
   @override
@@ -134,6 +217,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
   void dispose() {
     _enterDelayTimer?.cancel();
     _navTimer?.cancel();
+    _autoRouteTimer?.cancel();
     _logo3dController.dispose();
     _enterUpController.dispose();
     _breatheController.dispose();
@@ -254,6 +338,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     if (_hasTriggered || _isAutoLaunching) {
       return;
     }
+    _autoRouteTimer?.cancel();
     _springController.stop();
     _measureBoundingBoxes();
     HapticFeedback.selectionClick();
@@ -352,6 +437,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     if (_hasTriggered) {
       return;
     }
+    _autoRouteTimer?.cancel();
     _measureBoundingBoxes();
     _springController.stop();
     _tapLaunchController.stop();
@@ -373,14 +459,19 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       if (!mounted) {
         return;
       }
-      final GoRouter? router = GoRouter.maybeOf(context);
-      if (router != null) {
-        router.go(AppRoutes.morph);
-      } else {
-        Navigator.of(
-          context,
-        ).pushReplacement(buildSplashMorphRevealRoute(const MorphDarkScreen()));
+      final String? resolved = _resolvedRoute;
+      if (resolved != null) {
+        _navigateToRoute(resolved);
+        return;
       }
+      unawaited(
+        (_startupRouteFuture ?? Future<String>.value(AppRoutes.morph))
+            .then((String target) {
+          if (mounted) {
+            _navigateToRoute(target);
+          }
+        }),
+      );
     });
   }
 
@@ -388,6 +479,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     if (_hasTriggered || _isAutoLaunching) {
       return;
     }
+    _autoRouteTimer?.cancel();
     _springController.stop();
     _measureBoundingBoxes();
     HapticFeedback.selectionClick();
@@ -446,8 +538,10 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                     const NeoBrandPill(),
                     _ThemeLightbulbButton(
                       isDark: themeMode == ThemeMode.dark,
-                      onTap: () =>
-                          ref.read(themeModeProvider.notifier).toggle(),
+                      onTap: () {
+                        ref.read(themeModeProvider.notifier).toggle();
+                        _scheduleAutoRouteTimer();
+                      },
                     ),
                   ],
                 ),

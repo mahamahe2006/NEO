@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/constants/neo_constants.dart';
 import '../../core/theme/neo_colors.dart';
 
 /// Rounded labeled text input matching the Stitch Login & Sign Up fields.
@@ -43,7 +44,7 @@ class NeoTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final NeoSemanticColors colors = NeoColors.of(context);
     final TextTheme textTheme = Theme.of(context).textTheme;
     final bool hasError = errorText != null && errorText!.isNotEmpty;
 
@@ -53,7 +54,7 @@ class NeoTextField extends StatelessWidget {
         Text(
           label,
           style: textTheme.labelMedium?.copyWith(
-            color: hasError ? colorScheme.error : colorScheme.onSurfaceVariant,
+            color: hasError ? colors.error : colors.textSecondary,
           ),
         ),
         const SizedBox(height: 6),
@@ -73,27 +74,30 @@ class NeoTextField extends StatelessWidget {
             hintText: hintText,
             enabledBorder: hasError
                 ? OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide(color: colorScheme.error),
+                    borderRadius: BorderRadius.circular(NeoRadii.md),
+                    borderSide: BorderSide(color: colors.error),
                   )
                 : null,
             focusedBorder: hasError
                 ? OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide(color: colorScheme.error, width: 1.4),
+                    borderRadius: BorderRadius.circular(NeoRadii.md),
+                    borderSide: BorderSide(
+                      color: colors.error,
+                      width: NeoMetrics.focusedStroke,
+                    ),
                   )
                 : null,
             prefixIcon: Icon(
               prefixIcon,
               size: 20,
-              color: hasError ? colorScheme.error : colorScheme.onSurfaceVariant,
+              color: hasError ? colors.error : colors.textSecondary,
             ),
             suffixIcon: suffixWidget ??
                 (showValidBadge
-                    ? const Icon(
+                    ? Icon(
                         Icons.check_circle_rounded,
                         size: 18,
-                        color: NeoColors.success,
+                        color: colors.success,
                       )
                     : null),
           ),
@@ -103,7 +107,7 @@ class NeoTextField extends StatelessWidget {
           Text(
             errorText!,
             style: textTheme.labelMedium?.copyWith(
-              color: colorScheme.error,
+              color: colors.error,
             ),
           ),
         ],

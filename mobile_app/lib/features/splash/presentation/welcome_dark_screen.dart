@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
+import '../../../services/startup/startup_state_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_motion.dart';
@@ -11,13 +13,21 @@ import '../../../shared/widgets/neo_pill_button.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../widgets/liquid_orb_cta.dart';
 
-/// NEO AI Welcome screen (Obsidian Dark & Wabi Light): top 3D glass orbs
-/// cluster, emblem, encrypted workspace badge, and auth entry points.
-class WelcomeDarkScreen extends StatelessWidget {
+/// NEO AI Welcome screen (Obsidian Dark & Wabi Light): first-launch onboarding
+/// entry offering Sign In, Sign Up, and direct Guest-mode Try Voice Demo.
+class WelcomeDarkScreen extends ConsumerWidget {
   const WelcomeDarkScreen({super.key});
 
+  Future<void> _enterVoiceDemo(BuildContext context, WidgetRef ref) async {
+    await ref.read(startupStateProvider.notifier).enterGuestMode();
+    if (!context.mounted) {
+      return;
+    }
+    context.go(AppRoutes.voiceOrb);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
@@ -33,23 +43,18 @@ class WelcomeDarkScreen extends StatelessWidget {
           final Widget headerChips = Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Flexible(
-                child: NeoHeaderChipButton(
-                  label: 'Morph',
-                  leadingIcon: Icons.arrow_back_rounded,
-                  onPressed: () => context.go(AppRoutes.morph),
-                ),
+              NeoCircleIconButton(
+                icon: Icons.arrow_back_rounded,
+                tooltip: 'Back',
+                onPressed: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go(AppRoutes.morph);
+                  }
+                },
               ),
-              const SizedBox(width: 6),
-              const NeoBrandPill(),
-              const SizedBox(width: 6),
-              Flexible(
-                child: NeoHeaderChipButton(
-                  label: 'Replay',
-                  trailingIcon: Icons.replay_rounded,
-                  onPressed: () => context.go(AppRoutes.splashAmber),
-                ),
-              ),
+              const SizedBox(width: 44),
             ],
           );
 
@@ -134,25 +139,9 @@ class WelcomeDarkScreen extends StatelessWidget {
             delay: const Duration(milliseconds: 140),
             child: Column(
               children: <Widget>[
-                TextButton.icon(
-                  onPressed: () => context.push(AppRoutes.voiceOrb),
-                  icon: Icon(
-                    Icons.graphic_eq_rounded,
-                    size: 17,
-                    color: accentText,
-                  ),
-                  label: Text(
-                    'Try voice demo →',
-                    style: textTheme.labelLarge?.copyWith(
-                      fontSize: 14,
-                      color: accentText,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
                 NeoPrimaryPillButton(
                   label: 'Sign In',
-                  height: 56,
+                  height: 54,
                   leadingIcon: Icon(
                     Icons.login_rounded,
                     size: 19,
@@ -163,7 +152,7 @@ class WelcomeDarkScreen extends StatelessWidget {
                 const SizedBox(height: 10),
                 NeoSecondaryPillButton(
                   label: 'Sign Up',
-                  height: 56,
+                  height: 52,
                   leadingIcon: Icon(
                     Icons.person_add_alt_1_rounded,
                     size: 19,
@@ -171,7 +160,23 @@ class WelcomeDarkScreen extends StatelessWidget {
                   ),
                   onPressed: () => context.push(AppRoutes.signup),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: () => _enterVoiceDemo(context, ref),
+                  icon: Icon(
+                    Icons.mic_rounded,
+                    size: 18,
+                    color: accentText,
+                  ),
+                  label: Text(
+                    'Try Voice Demo',
+                    style: textTheme.labelLarge?.copyWith(
+                      fontSize: 14,
+                      color: accentText,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: List<Widget>.generate(3, (int i) {

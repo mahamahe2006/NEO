@@ -937,34 +937,12 @@ class _ThemeLightButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colorScheme = Theme.of(context).colorScheme;
-    return Material(
-      color: colorScheme.surface,
-      shape: CircleBorder(
-        side: BorderSide(
-          color: isDark
-              ? colorScheme.primary.withValues(alpha: 0.55)
-              : colorScheme.outlineVariant,
-        ),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Tooltip(
-          message: tooltip,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Icon(
-              isDark
-                  ? Icons.lightbulb_rounded
-                  : Icons.lightbulb_outline_rounded,
-              size: 19,
-              color: isDark ? colorScheme.primary : colorScheme.onSurface,
-            ),
-          ),
-        ),
-      ),
+    final NeoSemanticColors colors = NeoColors.of(context);
+    return NeoCircleIconButton(
+      icon: isDark ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
+      tooltip: tooltip,
+      iconColor: isDark ? colors.primaryText : colors.textPrimary,
+      onPressed: onTap,
     );
   }
 }

@@ -61,6 +61,29 @@ class AuthApiResult {
   final AuthUser? user;
 }
 
+/// Result status when validating a persisted token with the PHP backend.
+enum SessionValidationStatus {
+  unauthenticated,
+  authenticated,
+  expired,
+  networkUnavailable,
+}
+
+/// Outcome of validating a stored session token against `/api/auth/me`.
+class AuthSessionValidationResult {
+  const AuthSessionValidationResult({
+    required this.status,
+    this.user,
+    this.token,
+    this.message,
+  });
+
+  final SessionValidationStatus status;
+  final AuthUser? user;
+  final String? token;
+  final String? message;
+}
+
 /// Active client-side authentication state synced with SecureStorageService.
 class AuthSession {
   const AuthSession({
@@ -222,6 +245,75 @@ class AuthService {
     }
   }
 
+  /// Validates any locally stored token against the PHP backend (`/api/auth/me`).
+  /// Never trusts local storage alone as proof of active authentication.
+  Future<AuthSessionValidationResult> validateSavedSession() async {
+    final ({String token, String email, String fullName})? saved =
+        await storage.readSession();
+    if (saved == null || saved.token.isEmpty) {
+      dioClient.setAuthToken(null);
+      return const AuthSessionValidationResult(
+        status: SessionValidationStatus.unauthenticated,
+      );
+    }
+
+    dioClient.setAuthToken(saved.token);
+    try {
+      final Response<dynamic> response =
+          await dioClient.client.get<dynamic>(ApiConfig.mePath);
+      final dynamic data = response.data;
+      if (response.statusCode == 200 &&
+          data is Map<String, dynamic> &&
+          data['user'] is Map<String, dynamic>) {
+        final AuthUser remoteUser = AuthUser.fromJson(
+          data['user'] as Map<String, dynamic>,
+          fallbackEmail: saved.email,
+          fallbackName: saved.fullName,
+        );
+        await storage.saveSession(
+          token: saved.token,
+          email: remoteUser.email,
+          fullName: remoteUser.fullName,
+        );
+        return AuthSessionValidationResult(
+          status: SessionValidationStatus.authenticated,
+          user: remoteUser,
+          token: saved.token,
+        );
+      }
+      await storage.clearSession();
+      dioClient.setAuthToken(null);
+      return const AuthSessionValidationResult(
+        status: SessionValidationStatus.expired,
+        message: 'Session invalid. Please sign in again.',
+      );
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 401) {
+        await storage.clearSession();
+        dioClient.setAuthToken(null);
+        return const AuthSessionValidationResult(
+          status: SessionValidationStatus.expired,
+          message: 'Your session expired. Please sign in again.',
+        );
+      }
+      // Backend unavailable or timed out: do NOT treat local token as authenticated.
+      dioClient.setAuthToken(null);
+      return AuthSessionValidationResult(
+        status: SessionValidationStatus.networkUnavailable,
+        message: _extractDioError(
+          error,
+          'Authentication verification unavailable',
+        ),
+      );
+    } catch (_) {
+      dioClient.setAuthToken(null);
+      return const AuthSessionValidationResult(
+        status: SessionValidationStatus.networkUnavailable,
+        message: 'Unable to verify your session right now. Please sign in.',
+      );
+    }
+  }
+
   Future<AuthApiResult> forgotPassword({required String email}) async {
     try {
       final Response<dynamic> response = await dioClient.client.post<dynamic>(
@@ -291,61 +383,65 @@ final authServiceProvider = Provider<AuthService>((Ref ref) {
 
 /// Reactive authentication session state persisted across app restarts.
 class AuthSessionNotifier extends Notifier<AuthSession> {
+  Future<AuthSessionValidationResult>? _inFlightValidation;
+
   @override
   AuthSession build() {
     Future<void>.microtask(restoreSession);
-    return const AuthSession();
+    return const AuthSession(isRestoring: true);
   }
 
   Future<void> restoreSession() async {
-    final SecureStorageService storage = ref.read(secureStorageProvider);
-    final ({String token, String email, String fullName})? saved =
-        await storage.readSession();
-    if (saved == null) {
-      return;
-    }
+    await restoreAndValidateSession();
+  }
 
-    ref.read(dioClientProvider).setAuthToken(saved.token);
-    state = AuthSession(
-      token: saved.token,
-      user: AuthUser(
-        id: 0,
-        fullName: saved.fullName,
-        email: saved.email,
-      ),
-      isRestoring: true,
-    );
-
-    final AuthUser? remoteUser =
-        await ref.read(authServiceProvider).fetchCurrentUser();
-    if (remoteUser != null) {
-      await storage.saveSession(
-        token: saved.token,
-        email: remoteUser.email,
-        fullName: remoteUser.fullName,
-      );
-      state = AuthSession(
-        token: saved.token,
-        user: remoteUser,
-        isRestoring: false,
-      );
-      return;
-    }
-
-    final String? remainingToken = await storage.readToken();
-    if (remainingToken == null) {
-      state = const AuthSession();
-    } else {
-      state = AuthSession(
-        token: saved.token,
+  Future<AuthSessionValidationResult> restoreAndValidateSession() async {
+    if (state.isAuthenticated && !state.isRestoring) {
+      return AuthSessionValidationResult(
+        status: SessionValidationStatus.authenticated,
         user: state.user,
-        isRestoring: false,
+        token: state.token,
       );
+    }
+    _inFlightValidation ??= _performValidation();
+    try {
+      return await _inFlightValidation!;
+    } finally {
+      _inFlightValidation = null;
     }
   }
 
+  Future<AuthSessionValidationResult> _performValidation() async {
+    if (state.isAuthenticated && !state.isRestoring) {
+      return AuthSessionValidationResult(
+        status: SessionValidationStatus.authenticated,
+        user: state.user,
+        token: state.token,
+      );
+    }
+
+    final AuthSessionValidationResult result =
+        await ref.read(authServiceProvider).validateSavedSession();
+
+    if (result.status == SessionValidationStatus.authenticated &&
+        result.user != null &&
+        result.token != null) {
+      state = AuthSession(
+        token: result.token,
+        user: result.user,
+        isRestoring: false,
+      );
+      return result;
+    }
+
+    // Never trust a local token if remote backend verification did not succeed.
+    state = const AuthSession(isRestoring: false);
+    return result;
+  }
+
   void setSession({required AuthUser user, required String token}) {
-    state = AuthSession(user: user, token: token);
+    ref.read(dioClientProvider).setAuthToken(token);
+    state = AuthSession(user: user, token: token, isRestoring: false);
   }
 
   Future<void> updateUserFullName(String fullName) async {
@@ -370,7 +466,7 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
 
   Future<void> signOut() async {
     ref.read(dioClientProvider).setAuthToken(null);
-    state = const AuthSession();
+    state = const AuthSession(isRestoring: false);
     await ref.read(secureStorageProvider).clearSession();
   }
 }

@@ -12,9 +12,11 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../services/api/chat_api_service.dart';
 import '../../../services/api/permission_service.dart';
+import '../../../services/authentication/auth_service.dart';
 import '../../../services/automation/automation_service.dart';
 import '../../../services/automation/phone_automation_service.dart';
 import '../../../services/neo_action_handler.dart';
+import '../../../services/startup/startup_state_service.dart';
 import '../../../services/voice/voice_service.dart';
 import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
@@ -68,7 +70,17 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   bool _actionRejected = false;
   bool _actionRunning = false;
   bool _needsAccessibilitySetup = false;
+  bool _guestAuthRequiredPrompt = false;
   PendingContactSelection? _pendingContactSelection;
+
+  bool get _isGuestSession =>
+      !ref.read(authSessionProvider).isAuthenticated &&
+      ref.read(startupStateProvider).isGuestMode;
+
+  static final RegExp _restrictedGuestCommandRegex = RegExp(
+    r'^(?:please\s+)?(?:call|dial|phone|ring|remind\s+me|schedule\s+(?:a\s+)?meeting|book\s+(?:a\s+)?meeting|create\s+(?:a\s+)?(?:google\s+)?meet|start\s+(?:a\s+)?(?:google\s+)?meet|show\s+my\s+(?:reminders|contacts|meetings))\b',
+    caseSensitive: false,
+  );
 
   bool _isStartingSpeech = false;
   bool _turnInFlight = false;
@@ -712,8 +724,32 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       _actionStatusText = null;
       _actionApproved = false;
       _actionRejected = false;
+      _guestAuthRequiredPrompt = false;
       _pendingContactSelection = null;
     });
+
+    if (_isGuestSession && _restrictedGuestCommandRegex.hasMatch(prompt)) {
+      _turnInFlight = false;
+      const String guestNotice =
+          'Sign in required: Please sign in or create an account to place calls, access contacts, schedule meetings, or manage personal reminders.';
+      setState(() {
+        _guestAuthRequiredPrompt = true;
+        _replyText = guestNotice;
+        _voiceState = VoiceOrbState.speaking;
+        _statusOverride = 'Sign in required for personal actions';
+      });
+      await ref.read(voiceServiceProvider).playReplyAudio(
+            guestNotice,
+            languageCode: 'en-IN',
+          );
+      if (mounted) {
+        setState(() {
+          _voiceState = VoiceOrbState.idle;
+          _statusOverride = 'Tap orb to talk';
+        });
+      }
+      return;
+    }
 
     final List<Map<String, String>> recentHistory = _history.length > 10
         ? _history.sublist(_history.length - 10)
@@ -776,8 +812,34 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     _history.add(<String, String>{'role': 'assistant', 'content': response.message});
 
     final AgentActionModel? action = response.action;
+    final bool guestBlockedAction = _isGuestSession &&
+        action != null &&
+        AutomationService.requiresAuthentication(action.name);
     AutomationExecutionResult? execResult;
     final int cycleId = ++_speakingCycleId;
+
+    if (guestBlockedAction) {
+      const String guestMsg =
+          'Sign in required: Please sign in or create an account to use calls, contacts, meetings, or personal reminders.';
+      setState(() {
+        _guestAuthRequiredPrompt = true;
+        _activeAction = null;
+        _replyText = guestMsg;
+        _voiceState = VoiceOrbState.speaking;
+        _statusOverride = 'Sign in required for personal actions';
+      });
+      await ref.read(voiceServiceProvider).playReplyAudio(
+            guestMsg,
+            languageCode: 'en-IN',
+          );
+      if (mounted && cycleId == _speakingCycleId) {
+        setState(() {
+          _voiceState = VoiceOrbState.idle;
+          _statusOverride = 'Tap orb to talk';
+        });
+      }
+      return;
+    }
 
     setState(() {
       _replyText = ChatApiService.cleanDisplayReply(response.message);
@@ -787,12 +849,19 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     });
 
     if (action != null && !action.requiresApproval) {
-      execResult =
-          await ref.read(automationServiceProvider).executeAction(action);
+      execResult = await ref.read(automationServiceProvider).executeAction(
+            action,
+            isAuthenticated: !_isGuestSession,
+          );
       if (mounted) {
         setState(() {
           _actionStatusText = execResult!.message;
           _actionApproved = execResult.executed;
+          _guestAuthRequiredPrompt = execResult.requiresAuthentication;
+          if (execResult.requiresAuthentication) {
+            _activeAction = null;
+            _replyText = execResult.message;
+          }
           if (execResult.needsDisambiguation &&
               execResult.pendingContactSelection != null) {
             _pendingContactSelection = execResult.pendingContactSelection;
@@ -921,10 +990,24 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     if (action == null || _actionRunning) {
       return;
     }
+    if (_isGuestSession && AutomationService.requiresAuthentication(action.name)) {
+      setState(() {
+        _guestAuthRequiredPrompt = true;
+        _activeAction = null;
+        _replyText =
+            'Sign in required: Please sign in or create an account to run calls, contacts, meetings, or personal reminders.';
+        _statusOverride = 'Sign in required for personal actions';
+      });
+      return;
+    }
     setState(() => _actionRunning = true);
     final AutomationExecutionResult result = await ref
         .read(automationServiceProvider)
-        .executeAction(action, userApproved: true);
+        .executeAction(
+          action,
+          userApproved: true,
+          isAuthenticated: !_isGuestSession,
+        );
     if (!mounted) {
       return;
     }
@@ -1120,6 +1203,12 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   }
 
   Future<void> _openSavedActionsSheet() async {
+    if (_isGuestSession) {
+      await _showGuestSignInSheet(
+        featureLabel: 'saved reminders and personal automation history',
+      );
+      return;
+    }
     final List<AgentActionModel> actions =
         await ref.read(chatApiServiceProvider).fetchSavedActions(limit: 20);
     if (!mounted) {
@@ -1184,6 +1273,69 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                       },
                     ),
                   ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showGuestSignInSheet({
+    required String featureLabel,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheetContext) {
+        final NeoSemanticColors colors = NeoColors.of(sheetContext);
+        final TextTheme textTheme = Theme.of(sheetContext).textTheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.lock_outline_rounded,
+                      color: colors.primaryText,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Sign in required',
+                        style: textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'You are using NEO AI in Guest Mode. Sign in or create an account to access $featureLabel.',
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    context.push(AppRoutes.login);
+                  },
+                  child: const Text('Sign In'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    context.push(AppRoutes.signup);
+                  },
+                  child: const Text('Sign Up'),
+                ),
               ],
             ),
           ),
@@ -1553,6 +1705,26 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                                 ),
                               ],
                             ],
+                            if (_guestAuthRequiredPrompt) ...<Widget>[
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                children: <Widget>[
+                                  FilledButton.icon(
+                                    onPressed: () =>
+                                        context.push(AppRoutes.login),
+                                    icon: const Icon(Icons.login_rounded, size: 17),
+                                    label: const Text('Sign In'),
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: () =>
+                                        context.push(AppRoutes.signup),
+                                    child: const Text('Sign Up'),
+                                  ),
+                                ],
+                              ),
+                            ],
                             if (_pendingContactSelection != null)
                               ContactDisambiguationCard(
                                 selection: _pendingContactSelection!,
@@ -1650,7 +1822,17 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                     NeoCircleIconButton(
                       icon: Icons.keyboard_rounded,
                       tooltip: 'Switch to keyboard chat',
-                      onPressed: () => context.go(AppRoutes.chat),
+                      onPressed: () {
+                        if (_isGuestSession) {
+                          unawaited(
+                            _showGuestSignInSheet(
+                              featureLabel: 'full chat workspace & saved history',
+                            ),
+                          );
+                          return;
+                        }
+                        context.go(AppRoutes.chat);
+                      },
                     ),
                     SizedBox(
                       width: constraints.maxWidth < 260
@@ -1718,6 +1900,24 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
             ],
           );
 
+          final StartupSessionState startupState = ref.watch(startupStateProvider);
+          final bool isAuthenticated =
+              ref.watch(authSessionProvider).isAuthenticated;
+          final bool showGuestHeader =
+              !isAuthenticated && startupState.isGuestMode;
+          final Widget voiceHeader = NeoBackHeader(
+            fallbackRoute: startupState.hasCompletedOnboarding
+                ? AppRoutes.login
+                : AppRoutes.welcome,
+            trailing: showGuestHeader
+                ? NeoHeaderChipButton(
+                    label: 'Guest',
+                    leadingIcon: Icons.person_outline_rounded,
+                    onPressed: () => context.push(AppRoutes.login),
+                  )
+                : null,
+          );
+
           return SingleChildScrollView(
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
@@ -1725,7 +1925,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                   ? Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        const NeoBackHeader(fallbackRoute: AppRoutes.welcome),
+                        voiceHeader,
                         Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 24,
@@ -1783,7 +1983,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                   : Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        const NeoBackHeader(fallbackRoute: AppRoutes.welcome),
+                        voiceHeader,
                         Padding(
                           padding: const EdgeInsets.symmetric(
                             vertical: NeoConstants.gutterSm,

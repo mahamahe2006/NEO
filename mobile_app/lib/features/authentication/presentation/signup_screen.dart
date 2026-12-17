@@ -7,6 +7,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../core/utils/validators.dart';
 import '../../../services/authentication/auth_service.dart';
+import '../../../services/startup/startup_state_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_motion.dart';
@@ -132,6 +133,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     });
 
     if (result.success) {
+      await ref.read(startupStateProvider.notifier).onAuthenticated();
+      if (!mounted) {
+        return;
+      }
       if (result.user != null && result.token != null) {
         ref
             .read(authSessionProvider.notifier)
@@ -146,6 +151,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final Color accentText = NeoColors.accentTextFor(context);
+    final StartupSessionState startupState = ref.watch(startupStateProvider);
+    final bool canGoBack =
+        GoRouter.maybeOf(context)?.canPop() == true ||
+        !startupState.hasCompletedOnboarding;
 
     return NeoScaffoldFrame(
       useWarmLightGradient: true,
@@ -360,7 +369,13 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   ? Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        const NeoBackHeader(fallbackRoute: AppRoutes.welcome),
+                        if (canGoBack)
+                          const NeoBackHeader(
+                            fallbackRoute: AppRoutes.welcome,
+                            showBrandPill: false,
+                          )
+                        else
+                          const SizedBox(height: NeoMetrics.iconButtonSize),
                         Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 24,
@@ -415,9 +430,13 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
-                            const NeoBackHeader(
-                              fallbackRoute: AppRoutes.welcome,
-                            ),
+                            if (canGoBack)
+                              const NeoBackHeader(
+                                fallbackRoute: AppRoutes.welcome,
+                                showBrandPill: false,
+                              )
+                            else
+                              const SizedBox(height: NeoMetrics.iconButtonSize),
                             const SizedBox(height: NeoConstants.gutterSm),
                             emblemHero,
                             const SizedBox(height: NeoConstants.gutterMd),

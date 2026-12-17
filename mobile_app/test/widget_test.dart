@@ -17,6 +17,7 @@ import 'package:neo_ai/features/voice_assistant/widgets/voice_orb_stage.dart';
 import 'package:neo_ai/services/api/dio_client.dart';
 import 'package:neo_ai/services/authentication/auth_service.dart';
 import 'package:neo_ai/services/authentication/secure_storage_service.dart';
+import 'package:neo_ai/services/startup/startup_state_service.dart';
 import 'package:neo_ai/shared/widgets/neo_emblem_view.dart';
 
 class _InMemoryAuthService extends AuthService {
@@ -82,7 +83,24 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(const ProviderScope(child: NeoAiApp()));
+      final _InMemoryAuthService fakeAuth = _InMemoryAuthService();
+      await fakeAuth.signup(
+        fullName: 'Alex Mercer',
+        email: 'alex@studio.ai',
+        password: 'NeoStrong1!',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authServiceProvider.overrideWithValue(fakeAuth),
+            startupPreferencesStoreProvider.overrideWithValue(
+              InMemoryStartupPreferencesStore(),
+            ),
+          ],
+          child: const NeoAiApp(),
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 950));
 
       Future<void> tapAndWait(Finder finder) async {
@@ -123,7 +141,7 @@ void main() {
 
       await tapAndWait(find.text('Next'));
 
-      // 3. Welcome Dark -> verify enlarged emblem + Sign In / Sign Up replaced Google / Apple -> Try voice demo
+      // 3. Welcome Dark -> verify enlarged emblem + Sign In / Sign Up + Try Voice Demo
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       final NeoEmblemView welcomeEmblem = tester.widget<NeoEmblemView>(
         find.byType(NeoEmblemView),
@@ -134,29 +152,9 @@ void main() {
       expect(find.text('Continue with Apple'), findsNothing);
       expect(find.text('Sign In'), findsOneWidget);
       expect(find.text('Sign Up'), findsOneWidget);
-      expect(find.text('Try voice demo →'), findsOneWidget);
-      await tapAndWait(find.text('Try voice demo →'));
+      expect(find.text('Try Voice Demo'), findsOneWidget);
 
-      // 4. Voice Orb (Back button present, pill chips & Sign In / Sign Up removed, enlarged centered orb)
-      expect(find.byType(VoiceOrbScreen), findsOneWidget);
-      expect(find.byTooltip('Go back'), findsOneWidget);
-      expect(find.text('Sign In'), findsNothing);
-      expect(find.text('Sign Up'), findsNothing);
-      expect(find.text('Auto'), findsNothing);
-      expect(find.text('English'), findsNothing);
-      expect(find.text('தமிழ்'), findsNothing);
-      expect(find.text('Hands-Free: ON'), findsNothing);
-      expect(find.text('Tap to talk'), findsOneWidget);
-      final VoiceOrbStage orbStage = tester.widget<VoiceOrbStage>(
-        find.byType(VoiceOrbStage),
-      );
-      expect(orbStage.size, greaterThanOrEqualTo(290));
-
-      // Back from Voice Orb -> returns to Welcome Dark
-      await tapAndWait(find.byTooltip('Go back'));
-      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
-
-      // 5. Welcome -> Sign Up Screen + Password Strength + Checklist
+      // 4. Welcome -> Sign Up Screen + Password Strength + Checklist
       await tapAndWait(find.text('Sign Up'));
       expect(find.byType(SignUpScreen), findsOneWidget);
 
@@ -177,7 +175,7 @@ void main() {
       // Switch to Login Screen (pushReplacement preserves Welcome underneath)
       await tapAndWait(find.text('Sign In'));
 
-      // 6. Login Screen + Form Validation + Forgot Password + Back -> Welcome
+      // 5. Login Screen + Form Validation + Forgot Password + Back -> Welcome
       expect(find.byType(LoginScreen), findsOneWidget);
       await tester.tap(find.text('Sign In'));
       await tester.pump();
@@ -210,7 +208,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      // Back from Login -> Welcome -> Sign In -> Back -> Welcome -> Voice Orb -> Chat
+      // Back from Login -> Welcome -> Sign In -> Back -> Welcome -> Try Voice Demo
       await tapAndWait(find.byTooltip('Go back'));
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
 
@@ -219,9 +217,32 @@ void main() {
       await tapAndWait(find.byTooltip('Go back'));
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
 
-      await tapAndWait(find.text('Try voice demo →'));
+      await tapAndWait(find.text('Try Voice Demo'));
+
+      // 6. Voice Orb in Guest Mode -> blocks keyboard Chat via Sign In prompt -> Authenticate -> Chat
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
+      expect(find.byTooltip('Go back'), findsOneWidget);
+      expect(find.text('Guest'), findsOneWidget);
+      expect(find.text('Tap to talk'), findsOneWidget);
+      final VoiceOrbStage orbStage = tester.widget<VoiceOrbStage>(
+        find.byType(VoiceOrbStage),
+      );
+      expect(orbStage.size, greaterThanOrEqualTo(290));
+
       await tapAndWait(find.byTooltip('Switch to keyboard chat'));
+      expect(find.text('Sign in required'), findsOneWidget);
+      await tapAndWait(find.text('Sign In'));
+      expect(find.byType(LoginScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'you@example.com'),
+        'alex@studio.ai',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter your password'),
+        'NeoStrong1!',
+      );
+      await tapAndWait(find.text('Sign In'));
 
       expect(find.byType(ChatScreen), findsOneWidget);
       expect(
@@ -275,7 +296,12 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [authServiceProvider.overrideWithValue(fakeAuth)],
+          overrides: [
+            authServiceProvider.overrideWithValue(fakeAuth),
+            startupPreferencesStoreProvider.overrideWithValue(
+              InMemoryStartupPreferencesStore(),
+            ),
+          ],
           child: const NeoAiApp(),
         ),
       );

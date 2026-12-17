@@ -14,6 +14,7 @@ class AutomationExecutionResult {
     this.requiresManualLaunch = false,
     this.requiresAccessibilitySetup = false,
     this.needsDisambiguation = false,
+    this.requiresAuthentication = false,
     this.pendingContactSelection,
     this.navigateRoute,
   });
@@ -23,6 +24,7 @@ class AutomationExecutionResult {
   final bool requiresManualLaunch;
   final bool requiresAccessibilitySetup;
   final bool needsDisambiguation;
+  final bool requiresAuthentication;
   final PendingContactSelection? pendingContactSelection;
   final String? navigateRoute;
 }
@@ -42,10 +44,43 @@ class AutomationService {
   final NeoActionHandler _actionHandler;
   final PhoneAutomationService _phoneAutomationService;
 
+  /// Returns true when [actionName] requires an authenticated account
+  /// (personal contacts, calls, calendar meetings, reminders, messaging, webhooks).
+  static bool requiresAuthentication(String actionName) {
+    final String normalized = actionName.trim().toLowerCase();
+    if (normalized == 'phone_app_automation') {
+      return true;
+    }
+    return const <String>{
+      'call',
+      'call_phone',
+      'meeting',
+      'calendar_event',
+      'schedule_meeting',
+      'create_reminder',
+      'reminder',
+      'list_reminders',
+      'gmeet',
+      'google_meet',
+      'gmeet_whatsapp_share',
+      'send_sms',
+      'trigger_webhook',
+    }.contains(normalized);
+  }
+
   Future<AutomationExecutionResult> executeAction(
     AgentActionModel action, {
     bool userApproved = false,
+    bool isAuthenticated = true,
   }) async {
+    if (!isAuthenticated && requiresAuthentication(action.name)) {
+      return const AutomationExecutionResult(
+        executed: false,
+        requiresAuthentication: true,
+        message:
+            'Sign in required: Please sign in or create an account to use calls, contacts, meetings, or personal reminders.',
+      );
+    }
     if (action.requiresApproval && !userApproved) {
       return const AutomationExecutionResult(
         executed: false,

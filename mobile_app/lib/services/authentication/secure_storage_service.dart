@@ -12,6 +12,8 @@ class SecureStorageService {
 
   final FlutterSecureStorage _storage;
 
+  static const Duration _storageTimeout = Duration(milliseconds: 200);
+
   Future<void> saveSession({
     required String token,
     required String email,
@@ -22,15 +24,15 @@ class SecureStorageService {
         _storage.write(key: _tokenKey, value: token),
         _storage.write(key: _emailKey, value: email),
         _storage.write(key: _nameKey, value: fullName),
-      ]);
+      ]).timeout(_storageTimeout);
     } catch (_) {
-      // Ignore secure storage platform errors in headless test environments.
+      // Ignore secure storage platform errors/timeouts in headless test environments.
     }
   }
 
   Future<String?> readToken() async {
     try {
-      return await _storage.read(key: _tokenKey);
+      return await _storage.read(key: _tokenKey).timeout(_storageTimeout);
     } catch (_) {
       return null;
     }
@@ -38,12 +40,15 @@ class SecureStorageService {
 
   Future<({String token, String email, String fullName})?> readSession() async {
     try {
-      final String? token = await _storage.read(key: _tokenKey);
+      final String? token =
+          await _storage.read(key: _tokenKey).timeout(_storageTimeout);
       if (token == null || token.isEmpty) {
         return null;
       }
-      final String email = (await _storage.read(key: _emailKey)) ?? '';
-      final String fullName = (await _storage.read(key: _nameKey)) ?? '';
+      final String email =
+          (await _storage.read(key: _emailKey).timeout(_storageTimeout)) ?? '';
+      final String fullName =
+          (await _storage.read(key: _nameKey).timeout(_storageTimeout)) ?? '';
       return (token: token, email: email, fullName: fullName);
     } catch (_) {
       return null;
@@ -56,9 +61,9 @@ class SecureStorageService {
         _storage.delete(key: _tokenKey),
         _storage.delete(key: _emailKey),
         _storage.delete(key: _nameKey),
-      ]);
+      ]).timeout(_storageTimeout);
     } catch (_) {
-      // Ignore secure storage platform errors in headless test environments.
+      // Ignore secure storage platform errors/timeouts in headless test environments.
     }
   }
 }

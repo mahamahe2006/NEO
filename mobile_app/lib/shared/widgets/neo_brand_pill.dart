@@ -3,39 +3,50 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/constants/neo_constants.dart';
 import '../../core/routes/app_routes.dart';
+import '../../core/theme/neo_colors.dart';
 
-/// Signature centered "NEO AI" diamond pill badge from the Stitch design.
+/// Compact centered "NEO AI" monogram mark using tonal surface separation.
 class NeoBrandPill extends StatelessWidget {
-  const NeoBrandPill({super.key});
+  const NeoBrandPill({
+    super.key,
+    this.showBorder = false,
+  });
+
+  final bool showBorder;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final NeoSemanticColors colors = NeoColors.of(context);
     final TextTheme textTheme = Theme.of(context).textTheme;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      padding: const EdgeInsets.symmetric(
+        horizontal: NeoSpacing.md + 2,
+        vertical: 7,
+      ),
       decoration: BoxDecoration(
-        color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.65),
-        ),
+        color: colors.surfaceLow,
+        borderRadius: BorderRadius.circular(NeoRadii.pill),
+        border: showBorder
+            ? Border.all(
+                color: colors.border.withValues(alpha: NeoMetrics.borderAlphaSubtle),
+              )
+            : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           NeoMonogramIcon(
             size: 15,
-            primaryColor: colorScheme.primary,
-            secondaryColor: colorScheme.onSurface,
+            primaryColor: colors.primary,
+            secondaryColor: colors.textPrimary,
           ),
           const SizedBox(width: 7),
           Text(
             NeoConstants.appName,
             style: textTheme.labelMedium?.copyWith(
-              color: colorScheme.onSurface,
-              letterSpacing: 1.6,
+              color: colors.textPrimary,
+              letterSpacing: 1.5,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -45,7 +56,7 @@ class NeoBrandPill extends StatelessWidget {
   }
 }
 
-/// Circular 44px architectural icon button matching Stitch header buttons.
+/// Borderless-by-default 44px icon button with quiet tonal hover & press feedback.
 class NeoCircleIconButton extends StatelessWidget {
   const NeoCircleIconButton({
     super.key,
@@ -53,35 +64,51 @@ class NeoCircleIconButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.iconColor,
+    this.backgroundColor,
+    this.showBorder = false,
+    this.size = NeoMetrics.iconButtonSize,
   });
 
   final IconData icon;
   final String tooltip;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final Color? iconColor;
+  final Color? backgroundColor;
+  final bool showBorder;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final NeoSemanticColors colors = NeoColors.of(context);
+    final Color effectiveBg = backgroundColor ?? Colors.transparent;
+    final Color effectiveFg = onPressed == null
+        ? colors.disabled
+        : (iconColor ?? colors.textPrimary);
+
     return Material(
-      color: colorScheme.surface,
+      color: effectiveBg,
       shape: CircleBorder(
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.55),
-        ),
+        side: showBorder
+            ? BorderSide(
+                color: colors.border.withValues(alpha: NeoMetrics.borderAlphaDefault),
+              )
+            : BorderSide.none,
       ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
         customBorder: const CircleBorder(),
+        hoverColor: colors.textPrimary.withValues(alpha: NeoMetrics.hoverTintAlpha),
+        splashColor: colors.textPrimary.withValues(alpha: NeoMetrics.pressTintAlpha),
         child: Tooltip(
           message: tooltip,
           child: SizedBox(
-            width: 44,
-            height: 44,
+            width: size,
+            height: size,
             child: Icon(
               icon,
-              size: 19,
-              color: iconColor ?? colorScheme.onSurface,
+              size: 20,
+              color: effectiveFg,
             ),
           ),
         ),
@@ -90,7 +117,7 @@ class NeoCircleIconButton extends StatelessWidget {
   }
 }
 
-/// Compact rounded pill navigation chip used in Morph/Welcome headers.
+/// Quiet navigation action chip used in headers without noisy borders.
 class NeoHeaderChipButton extends StatelessWidget {
   const NeoHeaderChipButton({
     super.key,
@@ -98,51 +125,67 @@ class NeoHeaderChipButton extends StatelessWidget {
     required this.onPressed,
     this.leadingIcon,
     this.trailingIcon,
+    this.showBorder = false,
   });
 
   final String label;
   final VoidCallback onPressed;
   final IconData? leadingIcon;
   final IconData? trailingIcon;
+  final bool showBorder;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colorScheme = Theme.of(context).colorScheme;
-    final Color iconColor = colorScheme.onSurfaceVariant;
+    final NeoSemanticColors colors = NeoColors.of(context);
+    final Color fg = colors.textSecondary;
+    final OutlinedBorder shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(NeoRadii.pill),
+      side: showBorder
+          ? BorderSide(
+              color: colors.border.withValues(alpha: NeoMetrics.borderAlphaSubtle),
+            )
+          : BorderSide.none,
+    );
+
     return Material(
-      color: colorScheme.surface,
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-        ),
-      ),
+      color: showBorder ? colors.surfaceLow : Colors.transparent,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
-        customBorder: const StadiumBorder(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (leadingIcon != null) ...<Widget>[
-                Icon(leadingIcon, size: 14, color: iconColor),
-                const SizedBox(width: 4),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: iconColor,
-                      ),
+        customBorder: shape,
+        hoverColor: colors.textPrimary.withValues(alpha: NeoMetrics.hoverTintAlpha),
+        splashColor: colors.textPrimary.withValues(alpha: NeoMetrics.pressTintAlpha),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: NeoMetrics.minTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: NeoSpacing.md,
+              vertical: NeoSpacing.sm,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (leadingIcon != null) ...<Widget>[
+                  Icon(leadingIcon, size: 15, color: fg),
+                  const SizedBox(width: NeoSpacing.xs),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: fg,
+                        ),
+                  ),
                 ),
-              ),
-              if (trailingIcon != null) ...<Widget>[
-                const SizedBox(width: 4),
-                Icon(trailingIcon, size: 14, color: iconColor),
+                if (trailingIcon != null) ...<Widget>[
+                  const SizedBox(width: NeoSpacing.xs),
+                  Icon(trailingIcon, size: 15, color: fg),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -236,21 +279,27 @@ class _NeoMonogramPainter extends CustomPainter {
       oldDelegate.secondaryColor != secondaryColor;
 }
 
-/// Shared 44px top navigation header with back button and centered NEO AI pill.
+/// Shared 44px top navigation header with quiet back icon and centered brand/title.
 class NeoBackHeader extends StatelessWidget {
   const NeoBackHeader({
     super.key,
     this.fallbackRoute = AppRoutes.welcome,
     this.onBack,
+    this.title,
+    this.showBrandPill = true,
+    this.trailing,
   });
 
   final String fallbackRoute;
   final VoidCallback? onBack;
+  final String? title;
+  final bool showBrandPill;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 44,
+      height: NeoMetrics.iconButtonSize,
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
@@ -269,7 +318,20 @@ class NeoBackHeader extends StatelessWidget {
                   },
             ),
           ),
-          const NeoBrandPill(),
+          if (title != null)
+            Text(
+              title!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium,
+            )
+          else if (showBrandPill)
+            const NeoBrandPill(),
+          if (trailing != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: trailing!,
+            ),
         ],
       ),
     );

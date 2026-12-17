@@ -9,6 +9,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../services/authentication/auth_service.dart';
+import '../../../services/startup/startup_state_service.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../models/chat_models.dart';
 import '../providers/chat_provider.dart';
@@ -389,6 +390,7 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
                     onPressed: () {
                       _closeIfDrawer();
                       ref.read(authSessionProvider.notifier).signOut();
+                      ref.read(startupStateProvider.notifier).onSignedOut();
                       context.go(AppRoutes.login);
                     },
                     icon: Icon(

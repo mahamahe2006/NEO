@@ -7,6 +7,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../core/utils/validators.dart';
 import '../../../services/authentication/auth_service.dart';
+import '../../../services/startup/startup_state_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_motion.dart';
@@ -94,6 +95,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     if (result.success) {
+      await ref.read(startupStateProvider.notifier).onAuthenticated();
+      if (!mounted) {
+        return;
+      }
       if (result.user != null && result.token != null) {
         ref
             .read(authSessionProvider.notifier)
@@ -180,11 +185,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final String? notice = ref.read(startupStateProvider).startupNotice;
+      if (notice != null && notice.isNotEmpty) {
+        setState(() {
+          _statusMessage = notice;
+          _statusIsError = true;
+        });
+        ref.read(startupStateProvider.notifier).clearNotice();
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final Color accentText = NeoColors.accentTextFor(context);
     final bool emailValid = NeoValidators.isValidEmail(_emailController.text);
+    final StartupSessionState startupState = ref.watch(startupStateProvider);
+    final bool canGoBack =
+        GoRouter.maybeOf(context)?.canPop() == true ||
+        !startupState.hasCompletedOnboarding;
 
     return NeoScaffoldFrame(
       useWarmLightGradient: true,
@@ -387,7 +414,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ? Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        const NeoBackHeader(fallbackRoute: AppRoutes.welcome),
+                        if (canGoBack)
+                          const NeoBackHeader(
+                            fallbackRoute: AppRoutes.welcome,
+                            showBrandPill: false,
+                          )
+                        else
+                          const SizedBox(height: NeoMetrics.iconButtonSize),
                         Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 24,
@@ -442,9 +475,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
-                            const NeoBackHeader(
-                              fallbackRoute: AppRoutes.welcome,
-                            ),
+                            if (canGoBack)
+                              const NeoBackHeader(
+                                fallbackRoute: AppRoutes.welcome,
+                                showBrandPill: false,
+                              )
+                            else
+                              const SizedBox(height: NeoMetrics.iconButtonSize),
                             const SizedBox(height: NeoConstants.gutterMd),
                             emblemHero,
                             const SizedBox(height: NeoConstants.gutterMd),
