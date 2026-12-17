@@ -424,7 +424,7 @@ final voiceLocaleProvider =
 
 class AlwaysOnVoiceNotifier extends Notifier<bool> {
   @override
-  bool build() => true;
+  bool build() => false;
 
   void setEnabled(bool enabled) {
     state = enabled;

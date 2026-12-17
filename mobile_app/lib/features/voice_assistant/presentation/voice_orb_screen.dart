@@ -153,7 +153,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       await ref.read(phoneAutomationServiceProvider).stopBackgroundVoiceService();
       if (mounted) {
         setState(() {
-          _statusOverride = 'Always-On background voice OFF';
+          _statusOverride = 'Background AI OFF';
         });
       }
       return;
@@ -194,7 +194,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
     if (mounted) {
       setState(() {
-        _statusOverride = 'Always-On active across apps & tabs';
+        _statusOverride = 'Background AI ON — active across apps & tabs';
       });
     }
   }
@@ -706,15 +706,27 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
             return;
           }
           final bool isPerm = lower.contains('permission');
+          if (!isPerm) {
+            if (_transcript.trim().isNotEmpty) {
+              _enterTranscriptReview(fromManualPause: true);
+            } else {
+              setState(() {
+                _voiceState = VoiceOrbState.idle;
+                _micPermissionDenied = false;
+                _errorText = null;
+                _statusOverride = "I couldn't hear you clearly. Please try again.";
+              });
+              _scheduleHandsFreeRelisten(
+                delay: const Duration(milliseconds: 900),
+              );
+            }
+            return;
+          }
           setState(() {
             _voiceState = VoiceOrbState.idle;
-            _micPermissionDenied = isPerm;
-            _statusOverride = isPerm
-                ? 'Microphone permission is needed to use voice.'
-                : "I couldn't hear you clearly. Please try again.";
-            _errorText = isPerm
-                ? 'Microphone permission is needed to use voice.'
-                : "I couldn't hear you clearly. Please try again.";
+            _micPermissionDenied = true;
+            _statusOverride = 'Microphone permission is needed to use voice.';
+            _errorText = 'Microphone permission is needed to use voice.';
           });
         },
       );
@@ -1175,10 +1187,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     Duration delay = const Duration(milliseconds: 450),
     String? statusText,
   }) {
-    if (!mounted ||
-        !_handsFreeLoop ||
-        _userStoppedSession ||
-        !ref.read(alwaysOnVoiceProvider)) {
+    if (!mounted || !_handsFreeLoop || _userStoppedSession) {
       return;
     }
     if (statusText != null) {
@@ -1191,7 +1200,6 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       if (mounted &&
           _handsFreeLoop &&
           !_userStoppedSession &&
-          ref.read(alwaysOnVoiceProvider) &&
           !_turnInFlight &&
           !_isStartingSpeech &&
           !_isReviewingTranscript &&

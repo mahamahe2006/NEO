@@ -595,6 +595,69 @@ final class AgentAutomationService
             ];
         }
 
+        if ($this->matchesAny($noEmojiMessage, [
+            '/^(?:please\s+)?(?:back\s+to|return\s+to|open)\s+neo(?:\s+ai)?$/i',
+        ], $m)) {
+            return [
+                'name' => 'navigate_app',
+                'title' => 'Return to NEO AI',
+                'subtitle' => 'Voice Assistant',
+                'payload' => ['route' => '/voice-orb'],
+                'requires_approval' => false,
+                'approval_status' => 'approved',
+                'execution_status' => 'queued',
+            ];
+        }
+
+        if (!preg_match('/\b(?:exit|close|quit)\s+neo\b/i', $noEmojiMessage) &&
+            $this->matchesAny($noEmojiMessage, [
+                '/^(?:please\s+)?(?:exit|close|quit|leave)(?:\s+(?:the\s+|this\s+)?(?:app|tab|page|window|screen|whatsapp|instagram|facebook|youtube|chrome|telegram|gmail|messages|sms|contacts|settings|calendar|keep|notes|meet|[a-z0-9]{2,20}))?$/i',
+                '/^(?:please\s+)?(?:come\s+out|veliya\s+va|veliya\s+po)$/i',
+            ], $m)) {
+            return [
+                'name' => 'screen_ui_action',
+                'title' => 'Exit Current App',
+                'subtitle' => 'Return to home screen',
+                'payload' => [
+                    'command' => 'exit_app',
+                    'steps' => [
+                        ['action' => 'GLOBAL_HOME'],
+                    ],
+                ],
+                'requires_approval' => false,
+                'approval_status' => 'approved',
+                'execution_status' => 'queued',
+            ];
+        }
+
+        if ($this->matchesAny($noEmojiMessage, [
+            '/^(?:please\s+)?continue(?:\s+to)?\s+(?:chat|message|msg|type|reply)(?:\s+(?:and\s+)?(?:send|sent|say|type|write))?(?:\s+(?:a\s+|an\s+|the\s+)?(?:message|msg|reply|text))?(?:\s*(?::|-)\s*|\s+)(.+)$/i',
+            '/^(?:please\s+)?(?:on\s+this\s+(?:page|screen|chat|tab|app)|in\s+this\s+(?:page|screen|chat|tab|app)|here)\s+(?:send|sent|reply|type|write)(?:\s+(?:a\s+|an\s+|the\s+)?(?:message|msg|reply|text))?(?:\s*(?::|-)\s*|\s+)(.+)$/i',
+            '/^(?:please\s+)?(?:send|sent|next)\s+(?:a\s+|this\s+|the\s+)?(?:message|msg|reply)(?:\s+(?:here|now))?(?:\s+(?:saying|that|:|-))?\s+(.+)$/i',
+            '/^(?:please\s+)?(?:reply|type\s+and\s+send|write\s+and\s+send)\s+(.+)$/i',
+        ], $m)) {
+            $screenMsg = trim($m[1], " \t\n\r\0\x0B\"'");
+            if ($screenMsg !== '' && preg_match('/^(?:to|with)\s+\S+/i', $screenMsg) !== 1) {
+                return [
+                    'name' => 'screen_ui_action',
+                    'title' => 'Send Message on Screen',
+                    'subtitle' => $screenMsg,
+                    'payload' => [
+                        'command' => 'send_on_screen',
+                        'message' => $screenMsg,
+                        'steps' => [
+                            ['action' => 'INPUT_TEXT', 'label' => 'Message', 'value' => $screenMsg],
+                            ['action' => 'WAIT_MS', 'ms' => 250],
+                            ['action' => 'CLICK_TEXT', 'target' => 'Send'],
+                        ],
+                    ],
+                    'requires_approval' => false,
+                    'approval_status' => 'approved',
+                    'execution_status' => 'queued',
+                ];
+            }
+        }
+
         if (($waParsed = $this->parseWhatsAppIntent($noEmojiMessage)) !== null) {
             return $waParsed;
         }
@@ -1297,7 +1360,11 @@ final class AgentAutomationService
             'gmeet_whatsapp_share' => 'Ready to create a Google Meet link and share it on WhatsApp. Say Approve to run.',
             'open_phone_app' => 'Opening ' . ($action['payload']['target_app'] ?? 'app') . '.',
             'share_contact_number' => 'Ready to copy ' . ($action['payload']['source_contact'] ?? 'contact') . ' number and send to ' . ($action['payload']['recipient'] ?? 'recipient') . '. Say Approve to send.',
-            'screen_ui_action' => 'Running ' . ($action['title'] ?? 'screen automation') . '.',
+            'screen_ui_action' => match ($action['payload']['command'] ?? '') {
+                'send_on_screen' => 'Sent ' . ($action['payload']['message'] ?? 'message') . '.',
+                'exit_app' => 'Exited.',
+                default => 'Running ' . ($action['title'] ?? 'screen automation') . '.',
+            },
             'call_phone' => 'Ready to call ' . ($action['payload']['recipient'] ?? '') . '. Please tap Approve to dial.',
             'send_sms' => 'Prepared your message to ' . ($action['payload']['recipient'] ?? '') . '. Tap Approve to send.',
             'trigger_webhook' => !empty($action['payload']['webhook_url'])

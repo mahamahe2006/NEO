@@ -132,7 +132,13 @@ class NeoAccessibilityService : AccessibilityService() {
 
         fun matchesNode(node: AccessibilityNodeInfo, exactOnly: Boolean, allowCollapsed: Boolean = false): Boolean {
             val viewId = node.viewIdResourceName?.lowercase().orEmpty()
-            if (isSendTarget && (viewId.endsWith(":id/send") || viewId.endsWith("/send"))) {
+            if (isSendTarget &&
+                (viewId.endsWith(":id/send") ||
+                    viewId.endsWith("/send") ||
+                    viewId.endsWith(":id/send_button") ||
+                    viewId.contains("send_btn") ||
+                    viewId.contains("btn_send"))
+            ) {
                 return true
             }
             if (isSearchTarget && (viewId.endsWith(":id/menuitem_search") || viewId.endsWith(":id/search_bar"))) {
@@ -195,19 +201,27 @@ class NeoAccessibilityService : AccessibilityService() {
         if (editableNodes.isEmpty()) return false
 
         val targetNode = if (needle.isEmpty()) {
-            editableNodes.firstOrNull { it.isFocused } ?: editableNodes.first()
+            editableNodes.firstOrNull { it.isFocused } ?: editableNodes.last()
         } else {
             editableNodes.firstOrNull { node ->
                 matchesInputLabel(node, needle)
             } ?: editableNodes.firstOrNull { node ->
-                // Fuzzy match common title/note keywords across Calendar / Keep variants.
+                // Fuzzy match common title/note keywords across Calendar / Keep / chat variants.
                 val combined = buildInputMetadata(node)
                 needle.split(" ").any { token ->
                     token.length >= 3 && combined.contains(token, ignoreCase = true)
                 }
-            } ?: editableNodes.firstOrNull { it.isFocused } ?: editableNodes.first()
+            } ?: editableNodes.firstOrNull { it.isFocused }
+                ?: if (needle.equals("message", ignoreCase = true)) {
+                    editableNodes.last()
+                } else {
+                    editableNodes.first()
+                }
         }
 
+        if (!targetNode.isFocused) {
+            targetNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
         targetNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
