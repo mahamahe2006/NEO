@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/constants/neo_constants.dart';
@@ -6,52 +7,86 @@ import '../../core/routes/app_routes.dart';
 import '../../core/theme/neo_colors.dart';
 
 /// Compact centered "NEO AI" monogram mark using tonal surface separation.
+/// Tapping navigates back to the main Splash page when outside Splash.
 class NeoBrandPill extends StatelessWidget {
   const NeoBrandPill({
     super.key,
     this.showBorder = false,
+    this.navigateToSplashOnTap = true,
+    this.onTap,
   });
 
   final bool showBorder;
+  final bool navigateToSplashOnTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final NeoSemanticColors colors = NeoColors.of(context);
     final TextTheme textTheme = Theme.of(context).textTheme;
+    final GoRouter? router = GoRouter.maybeOf(context);
+    final bool isAlreadyOnSplash =
+        router?.routeInformationProvider.value.uri.path == AppRoutes.splashAmber;
+    final VoidCallback? effectiveOnTap = onTap ??
+        (navigateToSplashOnTap && router != null && !isAlreadyOnSplash
+            ? () {
+                HapticFeedback.selectionClick();
+                router.go(AppRoutes.splashAmber);
+              }
+            : null);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: NeoSpacing.md + 2,
-        vertical: 7,
-      ),
-      decoration: BoxDecoration(
-        color: colors.surfaceLow,
-        borderRadius: BorderRadius.circular(NeoRadii.pill),
-        border: showBorder
-            ? Border.all(
-                color: colors.border.withValues(alpha: NeoMetrics.borderAlphaSubtle),
-              )
-            : null,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          NeoMonogramIcon(
-            size: 15,
-            primaryColor: colors.primary,
-            secondaryColor: colors.textPrimary,
+    final OutlinedBorder shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(NeoRadii.pill),
+      side: showBorder
+          ? BorderSide(
+              color: colors.border.withValues(alpha: NeoMetrics.borderAlphaSubtle),
+            )
+          : BorderSide.none,
+    );
+
+    final Widget pill = Material(
+      color: colors.surfaceLow,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: effectiveOnTap,
+        customBorder: shape,
+        hoverColor: colors.textPrimary.withValues(alpha: NeoMetrics.hoverTintAlpha),
+        splashColor: colors.textPrimary.withValues(alpha: NeoMetrics.pressTintAlpha),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: NeoSpacing.md,
+            vertical: 5,
           ),
-          const SizedBox(width: 7),
-          Text(
-            NeoConstants.appName,
-            style: textTheme.labelMedium?.copyWith(
-              color: colors.textPrimary,
-              letterSpacing: 1.5,
-              fontWeight: FontWeight.w600,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              NeoMonogramIcon(
+                size: 22,
+                primaryColor: colors.primary,
+                secondaryColor: colors.textPrimary,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                NeoConstants.appName,
+                style: textTheme.labelMedium?.copyWith(
+                  color: colors.textPrimary,
+                  letterSpacing: 1.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
+    );
+
+    if (effectiveOnTap == null) {
+      return pill;
+    }
+    return Tooltip(
+      message: 'Go to Splash page',
+      child: pill,
     );
   }
 }
@@ -193,90 +228,50 @@ class NeoHeaderChipButton extends StatelessWidget {
   }
 }
 
-/// Faceted geometric NEO AI monogram mark rendered cleanly as crisp vector geometry.
+/// Theme-aware sculpted 3D NEO AI brand mark for pills, chips, and compact headers.
 class NeoMonogramIcon extends StatelessWidget {
   const NeoMonogramIcon({
     super.key,
-    this.size = 16,
-    required this.primaryColor,
-    required this.secondaryColor,
+    this.size = 20,
+    this.primaryColor,
+    this.secondaryColor,
   });
 
   final double size;
-  final Color primaryColor;
-  final Color secondaryColor;
+  final Color? primaryColor;
+  final Color? secondaryColor;
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size.square(size),
-      painter: _NeoMonogramPainter(
-        primaryColor: primaryColor,
-        secondaryColor: secondaryColor,
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final String assetPath = isDark
+        ? NeoConstants.emblemAssetPath
+        : NeoConstants.emblemLightAssetPath;
+    final Color fallbackColor =
+        primaryColor ?? Theme.of(context).colorScheme.primary;
+
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Center(
+        child: Transform.scale(
+          scale: 1.18,
+          child: Image.asset(
+            assetPath,
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.high,
+            errorBuilder: (_, _, _) => Icon(
+              Icons.diamond_rounded,
+              size: size * 0.85,
+              color: fallbackColor,
+            ),
+          ),
+        ),
       ),
     );
   }
-}
-
-class _NeoMonogramPainter extends CustomPainter {
-  const _NeoMonogramPainter({
-    required this.primaryColor,
-    required this.secondaryColor,
-  });
-
-  final Color primaryColor;
-  final Color secondaryColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final double w = size.width;
-    final double h = size.height;
-
-    final Path outerPrism = Path()
-      ..moveTo(w * 0.14, h * 0.82)
-      ..lineTo(w * 0.44, h * 0.16)
-      ..lineTo(w * 0.62, h * 0.50)
-      ..lineTo(w * 0.86, h * 0.16)
-      ..lineTo(w * 0.86, h * 0.84)
-      ..lineTo(w * 0.66, h * 0.56)
-      ..lineTo(w * 0.50, h * 0.84)
-      ..lineTo(w * 0.34, h * 0.56)
-      ..close();
-
-    canvas.drawPath(
-      outerPrism,
-      Paint()
-        ..color = secondaryColor.withValues(alpha: 0.16)
-        ..style = PaintingStyle.fill,
-    );
-
-    final Paint strokePaint = Paint()
-      ..color = primaryColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.45
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(outerPrism, strokePaint);
-
-    // Inner amber facet spark
-    final Path innerDiamond = Path()
-      ..moveTo(w * 0.50, h * 0.36)
-      ..lineTo(w * 0.61, h * 0.52)
-      ..lineTo(w * 0.50, h * 0.68)
-      ..lineTo(w * 0.39, h * 0.52)
-      ..close();
-    canvas.drawPath(
-      innerDiamond,
-      Paint()
-        ..color = primaryColor
-        ..style = PaintingStyle.fill,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _NeoMonogramPainter oldDelegate) =>
-      oldDelegate.primaryColor != primaryColor ||
-      oldDelegate.secondaryColor != secondaryColor;
 }
 
 /// Shared 44px top navigation header with quiet back icon and centered brand/title.

@@ -683,8 +683,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 child: LayoutBuilder(
                   builder: (BuildContext context, BoxConstraints feedBounds) {
                     final double feedSidePad = feedBounds.maxWidth > 740
-                        ? (feedBounds.maxWidth - 740) / 2 + 18
-                        : 18;
+                        ? (feedBounds.maxWidth - 740) / 2 + 16
+                        : 16;
                     return AnimatedSwitcher(
                       duration: const Duration(milliseconds: 200),
                       child:

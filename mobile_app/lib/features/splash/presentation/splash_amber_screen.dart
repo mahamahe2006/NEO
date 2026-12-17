@@ -542,7 +542,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
                     const SizedBox(width: 40),
-                    const NeoBrandPill(),
+                    const NeoBrandPill(navigateToSplashOnTap: false),
                     _ThemeLightbulbButton(
                       isDark: themeMode == ThemeMode.dark,
                       onTap: () {

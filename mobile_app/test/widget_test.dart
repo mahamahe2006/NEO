@@ -18,6 +18,7 @@ import 'package:neo_ai/services/api/dio_client.dart';
 import 'package:neo_ai/services/authentication/auth_service.dart';
 import 'package:neo_ai/services/authentication/secure_storage_service.dart';
 import 'package:neo_ai/services/startup/startup_state_service.dart';
+import 'package:neo_ai/shared/widgets/neo_brand_pill.dart';
 import 'package:neo_ai/shared/widgets/neo_emblem_view.dart';
 
 class _InMemoryAuthService extends AuthService {
@@ -260,7 +261,8 @@ void main() {
       await tapAndWait(find.byTooltip('Go back'));
       expect(find.byType(ChatScreen), findsOneWidget);
 
-      // Tapping logo / NEO AI in ChatSidebar navigates to Voice Assistant (VoiceOrbScreen)
+      // Tapping logo / NEO AI in ChatSidebar navigates to Voice Assistant (VoiceOrbScreen),
+      // and tapping NEO AI pill in the Voice header returns to SplashAmberScreen.
       await tapAndWait(find.byTooltip('Open sidebar'));
       await tapAndWait(
         find.descendant(
@@ -269,6 +271,14 @@ void main() {
         ),
       );
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
+
+      await tapAndWait(
+        find.descendant(
+          of: find.byType(NeoBackHeader),
+          matching: find.text('NEO AI'),
+        ),
+      );
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
     },
   );
 

@@ -234,38 +234,45 @@ class _ChatInputBarState extends State<ChatInputBar> {
                   ),
                   const SizedBox(width: 6),
 
-                  // Multi-line Center Input Field (Enter sends automatically; Shift+Enter adds newline)
+                  // Multi-line Center Input Field (vertically centered with buttons; Enter submits)
                   Expanded(
-                    child: Focus(
-                      onKeyEvent: _handleInputKeyEvent,
-                      child: TextField(
-                        controller: widget.controller,
-                        focusNode: _effectiveFocusNode,
-                        enabled: !widget.isSending,
-                        minLines: 1,
-                        maxLines: 5,
-                        keyboardType: TextInputType.multiline,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: (_) => _triggerSubmitIfReady(),
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurface,
-                          height: 1.4,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: widget.isListening
-                              ? 'Listening...'
-                              : 'Ask NEO AI anything...',
-                          hintStyle: textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 10,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 42),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Focus(
+                          onKeyEvent: _handleInputKeyEvent,
+                          child: TextField(
+                            controller: widget.controller,
+                            focusNode: _effectiveFocusNode,
+                            enabled: !widget.isSending,
+                            minLines: 1,
+                            maxLines: 5,
+                            keyboardType: TextInputType.multiline,
+                            textInputAction: TextInputAction.send,
+                            textAlignVertical: TextAlignVertical.center,
+                            onSubmitted: (_) => _triggerSubmitIfReady(),
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: colorScheme.onSurface,
+                              height: 1.4,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: widget.isListening
+                                  ? 'Listening...'
+                                  : 'Ask NEO AI anything...',
+                              hintStyle: textTheme.bodyMedium?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 9,
+                              ),
+                            ),
                           ),
                         ),
                       ),

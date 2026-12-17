@@ -96,16 +96,20 @@ class _NeoEmblemViewState extends State<NeoEmblemView>
       ),
     );
 
-    if (widget.imageScale != 1.0) {
+    final double effectiveScale =
+        widget.imageScale != 1.0
+            ? widget.imageScale
+            : (widget.showBorder ? 1.14 : 1.0);
+    if (effectiveScale != 1.0) {
       artwork = Transform.scale(
-        scale: widget.imageScale,
+        scale: effectiveScale,
         child: artwork,
       );
     }
 
     if (widget.showBorder) {
       artwork = Padding(
-        padding: EdgeInsets.all(widget.size * 0.12),
+        padding: EdgeInsets.all(widget.size * 0.08),
         child: artwork,
       );
     }
