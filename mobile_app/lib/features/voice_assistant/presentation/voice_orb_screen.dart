@@ -11,7 +11,6 @@ import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../core/theme/theme_provider.dart';
-import '../../../services/api/api_config.dart';
 import '../../../services/api/chat_api_service.dart';
 import '../../../services/api/permission_service.dart';
 import '../../../services/authentication/auth_service.dart';
@@ -112,9 +111,8 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      unawaited(_handleAppBackgrounded());
-    } else if (state == AppLifecycleState.inactive ||
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       unawaited(_handleLifecycleInterrupt());
     } else if (state == AppLifecycleState.resumed) {
@@ -122,64 +120,34 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     }
   }
 
-  Future<void> _handleAppBackgrounded() async {
-    await _handleLifecycleInterrupt();
-    if (!mounted) {
-      return;
-    }
-    final bool alwaysOn = ref.read(alwaysOnVoiceProvider);
-    if (!alwaysOn ||
-        kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.android ||
-        _userStoppedSession ||
-        _micPermissionDenied) {
-      return;
-    }
-
-    final bool started = await ref
-        .read(phoneAutomationServiceProvider)
-        .startBackgroundVoiceService(
-          baseUrl: ApiConfig.baseUrl,
-          authToken: ref.read(authSessionProvider).token,
-          language: _activeResponseLang,
-        );
-    if (started && mounted) {
-      setState(() {
-        _statusOverride = 'Always-On active in background';
-      });
-    }
-  }
-
   Future<void> _handleAppResumed() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
-    final PhoneAutomationService phoneAuto = ref.read(
-      phoneAutomationServiceProvider,
-    );
-    final bool wasRunning = await phoneAuto.isBackgroundVoiceRunning();
-    if (wasRunning) {
-      await phoneAuto.stopBackgroundVoiceService();
-      if (mounted && ref.read(alwaysOnVoiceProvider) && !_userStoppedSession) {
-        setState(() {
-          _statusOverride = 'Back in NEO AI — listening again...';
-        });
-        _autoRelistenTimer?.cancel();
-        _autoRelistenTimer = Timer(const Duration(milliseconds: 350), () {
-          if (mounted &&
-              _handsFreeLoop &&
-              !_userStoppedSession &&
-              !_turnInFlight) {
-            unawaited(_beginListening());
-          }
-        });
-      }
+    if (mounted &&
+        ref.read(alwaysOnVoiceProvider) &&
+        !_userStoppedSession &&
+        !_micPermissionDenied) {
+      _autoRelistenTimer?.cancel();
+      _autoRelistenTimer = Timer(const Duration(milliseconds: 400), () {
+        if (mounted &&
+            _handsFreeLoop &&
+            !_userStoppedSession &&
+            !_turnInFlight &&
+            _voiceState != VoiceOrbState.listening) {
+          unawaited(_beginListening());
+        }
+      });
     }
   }
 
   Future<void> _toggleAlwaysOnMode() async {
     final bool next = !ref.read(alwaysOnVoiceProvider);
     ref.read(alwaysOnVoiceProvider.notifier).setEnabled(next);
+    if (next) {
+      _userStoppedSession = false;
+      ref.read(voiceManualStopProvider.notifier).setStopped(false);
+    }
 
     if (!next) {
       await ref.read(phoneAutomationServiceProvider).stopBackgroundVoiceService();
@@ -418,6 +386,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
     HapticFeedback.lightImpact();
     _userStoppedSession = false;
+    ref.read(voiceManualStopProvider.notifier).setStopped(false);
     await _beginListening();
   }
 
@@ -479,11 +448,13 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
     if (restartListening) {
       _userStoppedSession = false;
+      ref.read(voiceManualStopProvider.notifier).setStopped(false);
       await _beginListening();
       return;
     }
 
     _userStoppedSession = true;
+    ref.read(voiceManualStopProvider.notifier).setStopped(true);
     setState(() {
       _voiceState = VoiceOrbState.idle;
       _statusOverride = 'Ready to listen';
@@ -555,6 +526,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     _pausedTranscriptPrefix = '';
     _reviewController.clear();
     _userStoppedSession = false;
+    ref.read(voiceManualStopProvider.notifier).setStopped(false);
     setState(() {
       _transcript = '';
       _isReviewingTranscript = false;
@@ -895,6 +867,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
     if (_isStopPhrase(prompt)) {
       _userStoppedSession = true;
+      ref.read(voiceManualStopProvider.notifier).setStopped(true);
       await ref.read(voiceServiceProvider).stopListening();
       if (!mounted) {
         return;

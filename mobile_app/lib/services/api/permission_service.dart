@@ -40,6 +40,18 @@ class PermissionService {
     return MicPermissionResult.denied;
   }
 
+  /// Non-prompting check whether microphone permission is already granted.
+  Future<bool> hasMicrophonePermission() async {
+    if (kIsWeb) {
+      return false;
+    }
+    try {
+      return await Permission.microphone.isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Opens OS app settings so users can enable denied/permanently denied mic access.
   Future<bool> openSettings() async {
     if (_manager != null) {

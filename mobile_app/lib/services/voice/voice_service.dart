@@ -440,6 +440,20 @@ final alwaysOnVoiceProvider =
       AlwaysOnVoiceNotifier.new,
     );
 
+class VoiceManualStopNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setStopped(bool stopped) {
+    state = stopped;
+  }
+}
+
+final voiceManualStopProvider =
+    NotifierProvider<VoiceManualStopNotifier, bool>(
+      VoiceManualStopNotifier.new,
+    );
+
 final voiceServiceProvider = Provider<VoiceService>((Ref ref) {
   final VoiceService service =
       VoiceService(ref.watch(phoneAutomationServiceProvider));

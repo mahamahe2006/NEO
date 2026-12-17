@@ -21,6 +21,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.ContactsContract
@@ -30,6 +31,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -63,6 +65,7 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
         const val EXTRA_AUTH_TOKEN = "auth_token"
         const val EXTRA_LANGUAGE = "language"
 
+        private const val TAG = "NeoBgVoice"
         private const val CHANNEL_ID = "neo_bg_voice_channel"
         private const val NOTIFICATION_ID = 4102
 
@@ -96,6 +99,25 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
     private var overlayView: LinearLayout? = null
     private var overlayStatusText: TextView? = null
     private var overlayDotView: View? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private val listenWatchdogRunnable = Runnable {
+        if (isRunning && !isPaused && !isSpeaking && !turnInFlight && isListening) {
+            Log.w(TAG, "Listening watchdog reset — restarting recognizer")
+            stopListeningInternal()
+            scheduleListen(350L)
+        }
+    }
+
+    private val ttsWatchdogRunnable = Runnable {
+        if (isSpeaking) {
+            Log.w(TAG, "TTS watchdog cleared stuck speaking state")
+            isSpeaking = false
+            if (isRunning && !isPaused && !turnInFlight) {
+                scheduleListen(350L)
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -125,13 +147,16 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
         }
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.e(TAG, "RECORD_AUDIO not granted; stopping background service")
             stopSelf()
             return START_NOT_STICKY
         }
 
         val incomingUrl = intent?.getStringExtra(EXTRA_BASE_URL)?.trim().orEmpty()
-        if (incomingUrl.isNotEmpty()) {
+        if (incomingUrl.isNotEmpty() && !incomingUrl.contains("10.0.2.2")) {
             baseUrl = incomingUrl.trimEnd('/')
+        } else if (baseUrl.contains("10.0.2.2")) {
+            baseUrl = "http://127.0.0.1:5000"
         }
         val incomingToken = intent?.getStringExtra(EXTRA_AUTH_TOKEN)?.trim().orEmpty()
         if (incomingToken.isNotEmpty()) {
@@ -142,11 +167,13 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
             activeLanguage = incomingLang
         }
 
+        Log.i(TAG, "onStartCommand baseUrl=$baseUrl lang=$activeLanguage canDrawOverlays=${Settings.canDrawOverlays(this)}")
+        acquireWakeLockIfNeeded()
         isRunning = true
         isPaused = false
         startForegroundCompat("Listening across apps...")
         ensureOverlayBubble()
-        scheduleListen(350L)
+        scheduleListen(450L)
         return START_STICKY
     }
 
@@ -160,6 +187,7 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
 
                 override fun onDone(utteranceId: String?) {
                     mainHandler.post {
+                        mainHandler.removeCallbacks(ttsWatchdogRunnable)
                         isSpeaking = false
                         if (isRunning && !isPaused && !turnInFlight) {
                             val label = if (pendingAction != null) "Say Approve or Cancel" else "Listening..."
@@ -262,6 +290,9 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun updateUiState(statusText: String, dotColor: Int) {
+        if (overlayView == null && isRunning && Settings.canDrawOverlays(this)) {
+            ensureOverlayBubble()
+        }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (isRunning) {
             nm.notify(NOTIFICATION_ID, buildNotification(statusText))
@@ -271,6 +302,28 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
         if (bg is GradientDrawable) {
             bg.setColor(dotColor)
         }
+    }
+
+    private fun acquireWakeLockIfNeeded() {
+        try {
+            if (wakeLock?.isHeld == true) return
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:NeoBgVoice").apply {
+                setReferenceCounted(false)
+                acquire(10 * 60 * 1000L)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        } catch (_: Exception) {
+        }
+        wakeLock = null
     }
 
     private fun ensureOverlayBubble() {
@@ -433,21 +486,31 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
 
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
+                    Log.i(TAG, "onReadyForSpeech")
                     isListening = true
+                    mainHandler.removeCallbacks(listenWatchdogRunnable)
+                    mainHandler.postDelayed(listenWatchdogRunnable, 15000L)
                     val label = if (pendingAction != null) "Say Approve or Cancel" else "Listening..."
                     updateUiState(label, Color.parseColor("#E3A84B"))
                 }
 
-                override fun onBeginningOfSpeech() {}
+                override fun onBeginningOfSpeech() {
+                    Log.i(TAG, "onBeginningOfSpeech")
+                }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
+                    Log.i(TAG, "onEndOfSpeech")
                     isListening = false
                 }
 
                 override fun onError(error: Int) {
+                    Log.w(TAG, "onError code=$error")
+                    mainHandler.removeCallbacks(listenWatchdogRunnable)
                     isListening = false
-                    if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS &&
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                    ) {
                         isPaused = true
                         updateUiState("Mic permission needed", Color.parseColor("#CF6679"))
                         return
@@ -455,22 +518,29 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
                     if (isRunning && !isPaused && !isSpeaking && !turnInFlight) {
                         val delayMs = when (error) {
                             SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
-                            SpeechRecognizer.ERROR_CLIENT -> {
+                            SpeechRecognizer.ERROR_CLIENT,
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+                            SpeechRecognizer.ERROR_AUDIO -> {
                                 stopListeningInternal()
                                 1000L
                             }
                             SpeechRecognizer.ERROR_NO_MATCH,
                             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 500L
-                            else -> 650L
+                            else -> {
+                                stopListeningInternal()
+                                750L
+                            }
                         }
                         scheduleListen(delayMs)
                     }
                 }
 
                 override fun onResults(results: Bundle?) {
+                    mainHandler.removeCallbacks(listenWatchdogRunnable)
                     isListening = false
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val spoken = matches?.firstOrNull()?.trim().orEmpty()
+                    Log.i(TAG, "onResults spoken='$spoken'")
                     if (spoken.isEmpty()) {
                         scheduleListen(500L)
                         return
@@ -486,14 +556,20 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
                 if (activeLanguage.isNotEmpty() && activeLanguage != "auto") {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, activeLanguage)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, activeLanguage)
                 }
             }
+            Log.i(TAG, "startListening called (lang=$activeLanguage)")
             isListening = true
+            mainHandler.removeCallbacks(listenWatchdogRunnable)
+            mainHandler.postDelayed(listenWatchdogRunnable, 15000L)
             recognizer.startListening(intent)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "startListeningInternal failed: ${e.message}")
+            mainHandler.removeCallbacks(listenWatchdogRunnable)
             isListening = false
             scheduleListen(900L)
         }
@@ -501,6 +577,7 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
 
     private fun stopListeningInternal() {
         mainHandler.removeCallbacks(listenRunnable)
+        mainHandler.removeCallbacks(listenWatchdogRunnable)
         isListening = false
         try {
             speechRecognizer?.cancel()
@@ -599,49 +676,58 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun postAgentTurn(message: String): JSONObject? {
-        return try {
-            val endpoint = URL("$baseUrl/api/agent/turn")
-            val conn = (endpoint.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 8000
-                readTimeout = 35000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "application/json")
-                if (authToken.isNotEmpty()) {
-                    setRequestProperty("Authorization", "Bearer $authToken")
-                }
+        val candidates = linkedSetOf(
+            baseUrl,
+            "http://127.0.0.1:5000",
+            "http://10.143.160.219:5000",
+        )
+        val historyArr = JSONArray()
+        synchronized(history) {
+            for ((role, content) in history) {
+                historyArr.put(JSONObject().apply {
+                    put("role", role)
+                    put("content", content)
+                })
             }
-
-            val historyArr = JSONArray()
-            synchronized(history) {
-                for ((role, content) in history) {
-                    historyArr.put(JSONObject().apply {
-                        put("role", role)
-                        put("content", content)
-                    })
-                }
-            }
-
-            val body = JSONObject().apply {
-                put("message", message)
-                put("language", activeLanguage)
-                put("source", "voice_background")
-                put("history", historyArr)
-            }
-
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                writer.write(body.toString())
-                writer.flush()
-            }
-
-            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-            val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
-            conn.disconnect()
-            JSONObject(text)
-        } catch (_: Exception) {
-            null
         }
+        val body = JSONObject().apply {
+            put("message", message)
+            put("language", activeLanguage)
+            put("source", "voice_background")
+            put("history", historyArr)
+        }.toString()
+
+        for (candidate in candidates) {
+            val cleanBase = candidate.trim().trimEnd('/')
+            if (cleanBase.isEmpty() || cleanBase.contains("10.0.2.2")) continue
+            try {
+                val endpoint = URL("$cleanBase/api/agent/turn")
+                val conn = (endpoint.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 6000
+                    readTimeout = 35000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                    if (authToken.isNotEmpty()) {
+                        setRequestProperty("Authorization", "Bearer $authToken")
+                    }
+                }
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write(body)
+                    writer.flush()
+                }
+                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+                conn.disconnect()
+                baseUrl = cleanBase
+                Log.i(TAG, "postAgentTurn ok via $cleanBase")
+                return JSONObject(text)
+            } catch (e: Exception) {
+                Log.w(TAG, "postAgentTurn failed via $cleanBase: ${e.message}")
+            }
+        }
+        return null
     }
 
     private fun executeBackgroundAction(action: JSONObject): String {
@@ -992,17 +1078,24 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
         val clean = text.trim()
         if (clean.isEmpty() || !ttsReady) {
             isSpeaking = false
-            scheduleListen(500L)
+            scheduleListen(450L)
             return
         }
         stopListeningInternal()
         isSpeaking = true
+        mainHandler.removeCallbacks(ttsWatchdogRunnable)
+        mainHandler.postDelayed(ttsWatchdogRunnable, 12000L)
         val locale = Locale.forLanguageTag(langTag.ifEmpty { "en-IN" })
         tts?.language = locale
         val params = Bundle().apply {
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "neo_bg_tts")
         }
-        tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, params, "neo_bg_tts")
+        val res = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, params, "neo_bg_tts")
+        if (res != TextToSpeech.SUCCESS) {
+            mainHandler.removeCallbacks(ttsWatchdogRunnable)
+            isSpeaking = false
+            scheduleListen(450L)
+        }
     }
 
     private fun isApprovalPhrase(text: String): Boolean {
@@ -1020,12 +1113,15 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun stopSelfCleanly() {
+        Log.i(TAG, "stopSelfCleanly")
         isRunning = false
         isPaused = false
         isSpeaking = false
         turnInFlight = false
         pendingAction = null
+        mainHandler.removeCallbacks(ttsWatchdogRunnable)
         stopListeningInternal()
+        releaseWakeLock()
         try {
             tts?.stop()
         } catch (_: Exception) {
@@ -1041,7 +1137,9 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         isRunning = false
+        mainHandler.removeCallbacks(ttsWatchdogRunnable)
         stopListeningInternal()
+        releaseWakeLock()
         try {
             tts?.stop()
             tts?.shutdown()
