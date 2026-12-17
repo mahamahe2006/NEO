@@ -252,17 +252,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       }
 
       final int? sizeBytes = picked.lengthSync() ?? await picked.length();
-      final String ext = (picked.extension ?? '').toLowerCase();
+      String ext = (picked.extension ?? '').toLowerCase().trim();
+      if (ext.isEmpty && picked.name.contains('.')) {
+        ext = picked.name.split('.').last.toLowerCase().trim();
+      }
+      Uint8List? rawBytes;
       String? textExcerpt;
-      if (ext == 'txt') {
+      try {
+        if (sizeBytes == null || sizeBytes <= 4 * 1024 * 1024) {
+          rawBytes = await picked.readAsBytes();
+        }
+      } catch (_) {
+        rawBytes = null;
+      }
+      if (rawBytes != null &&
+          const <String>['txt', 'md', 'csv', 'json', 'log'].contains(ext)) {
         try {
-          final Uint8List rawBytes = await picked.readAsBytes();
           final String decoded = utf8
               .decode(rawBytes, allowMalformed: true)
               .trim();
           if (decoded.isNotEmpty) {
-            textExcerpt = decoded.length > 2400
-                ? '${decoded.substring(0, 2400)}...'
+            textExcerpt = decoded.length > 4000
+                ? '${decoded.substring(0, 4000)}...'
                 : decoded;
           }
         } catch (_) {
@@ -282,6 +293,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             extension: ext.isEmpty ? null : ext,
             sizeBytes: sizeBytes,
             path: picked.path,
+            bytes: rawBytes,
             textExcerpt: textExcerpt,
           ),
         );

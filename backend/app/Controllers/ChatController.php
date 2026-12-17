@@ -12,6 +12,7 @@ use NeoAi\Services\AiService;
 use NeoAi\Services\AssistantService;
 use NeoAi\Services\AuthService;
 use NeoAi\Services\ConversationService;
+use NeoAi\Services\DocumentExtractorService;
 use Throwable;
 
 /**
@@ -25,7 +26,8 @@ final class ChatController
         private readonly AssistantService $assistantService = new AssistantService(),
         private readonly AuthService $authService = new AuthService(),
         private readonly ConversationService $conversationService = new ConversationService(),
-        private readonly AgentAutomationService $automationService = new AgentAutomationService()
+        private readonly AgentAutomationService $automationService = new AgentAutomationService(),
+        private readonly DocumentExtractorService $documentExtractor = new DocumentExtractorService()
     ) {
     }
 
@@ -89,14 +91,33 @@ final class ChatController
             $preferredLang = is_string($rawLang) && trim($rawLang) !== '' ? trim($rawLang) : 'auto';
             $userId = $this->resolveOptionalUserId($request);
 
+            $attachmentInfo = $this->documentExtractor->buildAttachmentContext($request->body['attachments'] ?? []);
+            $documentContext = $attachmentInfo['context_text'];
+
+            if ($documentContext === '' && $attachmentInfo['unreadable_documents'] !== []) {
+                $docNames = implode(', ', $attachmentInfo['unreadable_documents']);
+                $noticeReply = "I received {$docNames}, but no selectable text could be extracted from it (it may be a scanned image or password-protected PDF). Please paste the key text or share a searchable PDF/TXT file so I can summarize it accurately.";
+                Response::json([
+                    'success' => true,
+                    'reply' => $noticeReply,
+                    'spoken_reply' => $noticeReply,
+                    'detected_lang' => 'en-IN',
+                    'action' => null,
+                    'requires_approval' => false,
+                    'audio_base64' => null,
+                ], 200);
+                return;
+            }
+
             $turn = $this->automationService->processConversationTurn(
                 $this->aiService,
                 $message,
                 $history,
                 $preferredLang,
                 $userId,
-                256,
-                0.7
+                $documentContext !== '' ? 420 : 256,
+                $documentContext !== '' ? 0.45 : 0.7,
+                $documentContext
             );
             $reply = (string) $turn['reply'];
 
@@ -135,6 +156,9 @@ final class ChatController
                 'requires_approval' => $turn['requires_approval'],
                 'audio_base64' => $turn['audio_base64'] ?? null,
             ];
+            if ($attachmentInfo['extracted_excerpts'] !== []) {
+                $payload['extracted_excerpts'] = $attachmentInfo['extracted_excerpts'];
+            }
             if ($persistedConversation !== null) {
                 $payload['conversation'] = $persistedConversation;
             }

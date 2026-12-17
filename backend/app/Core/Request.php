@@ -11,7 +11,7 @@ use JsonException;
  */
 final class Request
 {
-    private const MAX_BODY_BYTES = 1048576; // 1 MB
+    private const MAX_BODY_BYTES = 6291456; // 6 MB (supports base64 PDF/DOCX uploads)
 
     /**
      * @param array<string, string> $query

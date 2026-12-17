@@ -132,6 +132,7 @@ class ChatApiResponse {
     this.action,
     this.source,
     this.conversation,
+    this.extractedExcerpts = const <Map<String, String>>[],
     this.isTunnelError = false,
     this.isCancelled = false,
   });
@@ -144,6 +145,7 @@ class ChatApiResponse {
   final AgentActionModel? action;
   final String? source;
   final ChatConversation? conversation;
+  final List<Map<String, String>> extractedExcerpts;
   final bool isTunnelError;
   final bool isCancelled;
 }
@@ -333,6 +335,46 @@ class ChatApiService {
       'message': text,
       'history': history,
       'language': resolveRequestLanguage(text, preferred: _preferredLanguage),
+    };
+    if (conversationId != null && conversationId > 0) {
+      payload['conversation_id'] = conversationId;
+    }
+    return _postTurn(ApiConfig.chatPath, payload);
+  }
+
+  Future<ChatApiResponse> sendMessageWithAttachments(
+    String text, {
+    int? conversationId,
+    List<Map<String, String>> history = const <Map<String, String>>[],
+    List<ChatAttachment> attachments = const <ChatAttachment>[],
+  }) {
+    if (attachments.isEmpty) {
+      return sendMessage(
+        text,
+        conversationId: conversationId,
+        history: history,
+      );
+    }
+    final List<Map<String, dynamic>> serializedAttachments =
+        attachments.map((ChatAttachment file) {
+      final bool includeBytes =
+          file.bytes != null && file.bytes!.length <= 4 * 1024 * 1024;
+      return <String, dynamic>{
+        'name': file.name,
+        'kind': file.kind.name,
+        if (file.extension != null) 'extension': file.extension,
+        if (file.sizeBytes != null) 'size_bytes': file.sizeBytes,
+        if (file.textExcerpt != null && file.textExcerpt!.trim().isNotEmpty)
+          'text_excerpt': file.textExcerpt,
+        if (includeBytes) 'content_base64': base64Encode(file.bytes!),
+      };
+    }).toList();
+
+    final Map<String, dynamic> payload = <String, dynamic>{
+      'message': text,
+      'history': history,
+      'language': resolveRequestLanguage(text, preferred: _preferredLanguage),
+      'attachments': serializedAttachments,
     };
     if (conversationId != null && conversationId > 0) {
       payload['conversation_id'] = conversationId;
@@ -536,6 +578,20 @@ class ChatApiService {
         if (cleanMessage.isNotEmpty) {
           final dynamic rawAction = body['action'] ?? body['ui_action'];
           final dynamic rawConvo = body['conversation'];
+          final List<Map<String, String>> excerpts = <Map<String, String>>[];
+          final dynamic rawExcerpts = body['extracted_excerpts'];
+          if (rawExcerpts is List) {
+            for (final dynamic entry in rawExcerpts) {
+              if (entry is Map &&
+                  entry['name'] is String &&
+                  entry['excerpt'] is String) {
+                excerpts.add(<String, String>{
+                  'name': entry['name'] as String,
+                  'excerpt': entry['excerpt'] as String,
+                });
+              }
+            }
+          }
           return ChatApiResponse(
             success: true,
             message: cleanMessage,
@@ -549,6 +605,7 @@ class ChatApiService {
             conversation: rawConvo is Map<String, dynamic>
                 ? ChatConversation.fromJson(rawConvo)
                 : null,
+            extractedExcerpts: excerpts,
           );
         }
       }

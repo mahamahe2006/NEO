@@ -294,7 +294,7 @@ class ChatNotifier extends Notifier<ChatState> {
         .map(
           (ChatMessage m) => <String, String>{
             'role': m.role,
-            'content': m.content,
+            'content': _composeApiPrompt(m.content, m.attachments),
           },
         )
         .toList();
@@ -371,13 +371,21 @@ class ChatNotifier extends Notifier<ChatState> {
         apiPrompt,
         preferred: preferredThreadLang,
       );
-      ref.read(chatApiServiceProvider).setPreferredLanguage(requestLang);
+      final ChatApiService api = ref.read(chatApiServiceProvider);
+      api.setPreferredLanguage(requestLang);
 
-      reply = await ref.read(chatApiServiceProvider).sendMessage(
-            apiPrompt,
-            conversationId: resolvedId > 0 ? resolvedId : null,
-            history: history,
-          );
+      reply = attachments.isEmpty
+          ? await api.sendMessage(
+              apiPrompt,
+              conversationId: resolvedId > 0 ? resolvedId : null,
+              history: history,
+            )
+          : await api.sendMessageWithAttachments(
+              visibleText,
+              conversationId: resolvedId > 0 ? resolvedId : null,
+              history: history,
+              attachments: attachments,
+            );
 
       final String? explicitUserLang =
           ChatApiService.detectLanguageFromText(apiPrompt);
@@ -429,8 +437,38 @@ class ChatNotifier extends Notifier<ChatState> {
       );
 
       final int currentActiveId = state.activeConversationId ?? resolvedId;
+      final List<ChatMessage> enrichedMessages =
+          reply.extractedExcerpts.isEmpty || attachments.isEmpty
+              ? nextMessages
+              : nextMessages.map((ChatMessage m) {
+                  if (m.id != userMsg.id) return m;
+                  final List<ChatAttachment> updatedAttachments =
+                      m.attachments.map((ChatAttachment a) {
+                    final Map<String, String>? matched = reply.extractedExcerpts
+                        .cast<Map<String, String>?>()
+                        .firstWhere(
+                          (Map<String, String>? e) => e?['name'] == a.name,
+                          orElse: () => null,
+                        );
+                    if (matched == null || (matched['excerpt'] ?? '').isEmpty) {
+                      return a;
+                    }
+                    return ChatAttachment(
+                      id: a.id,
+                      name: a.name,
+                      kind: a.kind,
+                      extension: a.extension,
+                      sizeBytes: a.sizeBytes,
+                      path: a.path,
+                      bytes: a.bytes,
+                      textExcerpt: matched['excerpt'],
+                    );
+                  }).toList();
+                  return m.copyWith(attachments: updatedAttachments);
+                }).toList();
+
       final List<ChatMessage> completedMessages = <ChatMessage>[
-        ...nextMessages,
+        ...enrichedMessages,
         assistantMsg,
       ];
 

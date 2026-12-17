@@ -104,7 +104,8 @@ final class AgentAutomationService
         string $preferredLang = 'auto',
         ?int $userId = null,
         int $maxNewTokens = 220,
-        float $temperature = 0.6
+        float $temperature = 0.6,
+        string $documentContext = ''
     ): array {
         $action = $this->detectAction($message, $history);
         $recentReminders = [];
@@ -138,7 +139,7 @@ final class AgentAutomationService
                 'requires_approval' => !empty($action['requires_approval']),
                 'audio_base64' => null,
             ];
-        } elseif ($action === null && $userId !== null && $personalContext !== '' && $this->isPersonalInfoQuery($message) && $effectiveLang === 'en-IN') {
+        } elseif ($action === null && $documentContext === '' && $userId !== null && $personalContext !== '' && $this->isPersonalInfoQuery($message) && $effectiveLang === 'en-IN') {
             $aiResult = [
                 'reply' => $this->buildPersonalInfoReply($profileService, $userId, $message),
                 'detected_lang' => 'en-IN',
@@ -153,7 +154,8 @@ final class AgentAutomationService
                 $recentReminders,
                 $effectiveLang,
                 $personalContext,
-                $profileCapture
+                $profileCapture,
+                $documentContext
             );
             $sessionId = $userId !== null ? 'user_' . $userId : 'default_session';
 
@@ -1285,7 +1287,8 @@ final class AgentAutomationService
         array $recentReminders = [],
         string $effectiveLang = 'en-IN',
         string $personalContext = '',
-        ?string $profileCapture = null
+        ?string $profileCapture = null,
+        string $documentContext = ''
     ): string {
         $langInstruction = match ($effectiveLang) {
             'ta-IN' => 'Reply in Tamil.',
@@ -1308,6 +1311,12 @@ final class AgentAutomationService
         }
 
         if ($action === null) {
+            if ($documentContext !== '') {
+                return $contextPrefix
+                    . "Attached Document Content:\n{$documentContext}\n\n"
+                    . "User Request: \"{$userMessage}\"\n"
+                    . "{$langInstruction} Read the Attached Document Content above carefully and answer or summarize ONLY using the actual document details (no guesses or saying you cannot read documents). Keep the summary clear, structured, and accurate in 3-6 sentences.";
+            }
             $tanglishHint = $effectiveLang === 'tanglish'
                 ? 'The user is speaking Tanglish (Tamil in English letters, e.g. "nalla irukiya" = "how are you"). Respond warmly in natural Tanglish/English. '
                 : '';
