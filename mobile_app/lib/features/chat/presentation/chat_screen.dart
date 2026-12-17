@@ -206,6 +206,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         } else {
           _scaffoldKey.currentState?.openDrawer();
         }
+      } else if (targetRoute.startsWith('toggle_theme')) {
+        ref.read(themeModeProvider.notifier).setTheme(
+              targetRoute.endsWith('_dark') ? ThemeMode.dark : ThemeMode.light,
+            );
       } else if (targetRoute != AppRoutes.chat) {
         context.go(targetRoute);
       }
@@ -494,13 +498,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   Future<void> _approveChatAction(int messageId) async {
     final AutomationExecutionResult? exec =
         await ref.read(chatProvider.notifier).approveMessageAction(messageId);
-    if (!mounted || exec == null || !exec.requiresAccessibilitySetup) {
+    if (!mounted || exec == null) {
       return;
     }
-    await showEnableAccessibilityDialog(
-      context,
-      ref.read(phoneAutomationServiceProvider),
-    );
+    if (exec.requiresAccessibilitySetup) {
+      await showEnableAccessibilityDialog(
+        context,
+        ref.read(phoneAutomationServiceProvider),
+      );
+      return;
+    }
+    final String? targetRoute = exec.navigateRoute;
+    if (targetRoute != null) {
+      if (targetRoute.startsWith('toggle_theme')) {
+        ref.read(themeModeProvider.notifier).setTheme(
+              targetRoute.endsWith('_dark') ? ThemeMode.dark : ThemeMode.light,
+            );
+      } else if (targetRoute != AppRoutes.chat && targetRoute != 'open_history') {
+        context.go(targetRoute);
+      }
+    }
   }
 
   void _scrollToBottom() {

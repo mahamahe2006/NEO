@@ -499,6 +499,33 @@ final class AgentAutomationService
         $noEmojiMessage = $this->stripEmojis($message);
 
         if ($this->matchesAny($noEmojiMessage, [
+            '/\b(?:copy|get|find|fetch|take|share|send)\s+(?:the\s+|my\s+)?([a-z0-9+._-]{2,35}(?:\s+[a-z0-9+._-]{2,20})?)(?:\'s)?\s+(?:contact(?:\s+number)?|phone(?:\s+number)?|number)\b.*?\b(?:send|share|copy|to|whatsapp|chat|sms)\b.*?\b(?:to|with|for|on)\s+([a-z0-9+._-]{2,35}(?:\s+[a-z0-9+._-]{2,20})?)(?:\s+(?:chat|on\s+whatsapp|in\s+whatsapp|whatsapp|sms|number))?$/i',
+            '/\b(?:share|send)\s+(?:the\s+|my\s+)?([a-z0-9+._-]{2,35}(?:\s+[a-z0-9+._-]{2,20})?)(?:\'s)?\s+(?:contact(?:\s+number)?|phone(?:\s+number)?|number)\s+(?:to|with)\s+([a-z0-9+._-]{2,35}(?:\s+[a-z0-9+._-]{2,20})?)(?:\s+(?:chat|on\s+whatsapp|in\s+whatsapp|whatsapp|sms))?$/i',
+            '/^([a-z0-9+._-]{2,35}(?:\s+[a-z0-9+._-]{2,20})?)\s+(?:contact|number)\s+(?:copy\s+panni|eduthu|share\s+panni)?\s*([a-z0-9+._-]{2,35}(?:\s+[a-z0-9+._-]{2,20})?)\s*(?:ku|kku)\s+(?:send\s+pannu|anupu|share\s+pannu)$/i',
+        ], $m)) {
+            $sourceContact = trim($m[1], " \t\n\r\0\x0B.,!?");
+            $recipient = trim($m[2], " \t\n\r\0\x0B.,!?");
+            $recipient = trim(preg_replace('/\b(?:on\s+whatsapp|in\s+whatsapp|whatsapp|chat|sms|number)\b/i', '', $recipient) ?? $recipient, " \t\n\r\0\x0B.,!?");
+            $sourceContact = trim(preg_replace('/\b(?:the|my|copied|contact|phone|number)\b/i', '', $sourceContact) ?? $sourceContact, " \t\n\r\0\x0B.,!?");
+            if ($this->isValidTarget($sourceContact) && $this->isValidTarget($recipient)) {
+                $channel = str_contains(strtolower($noEmojiMessage), 'sms') ? 'sms' : 'whatsapp';
+                return [
+                    'name' => 'share_contact_number',
+                    'title' => "Copy & Send {$sourceContact} Contact",
+                    'subtitle' => "To {$recipient} via " . ucfirst($channel),
+                    'payload' => [
+                        'source_contact' => $sourceContact,
+                        'recipient' => $recipient,
+                        'channel' => $channel,
+                    ],
+                    'requires_approval' => true,
+                    'approval_status' => 'pending',
+                    'execution_status' => 'queued',
+                ];
+            }
+        }
+
+        if ($this->matchesAny($noEmojiMessage, [
             '/\b(?:google\s+meet|gmeet|meet\s+link)\b.*\b(?:whatsapp|send|sent|share)\b.*?\b(?:to|with)\s+(.+)$/i',
             '/\b(?:whatsapp|send|sent|share)\b.*\b(?:google\s+meet|gmeet|meet\s+link)\b.*?\b(?:to|with)\s+(.+)$/i',
             '/\b(?:google\s+meet|gmeet|meet\s+link)\b.*\b(?:share|send|sent)\b.*\bwhatsapp(?:\s+group)?(?:\s+(.+))?$/i',
@@ -673,6 +700,147 @@ final class AgentAutomationService
                     ],
                     'requires_approval' => false,
                     'approval_status' => 'approved',
+                    'execution_status' => 'queued',
+                ];
+            }
+        }
+
+        if ($this->matchesAny($noEmojiMessage, [
+            '/^(?:please\s+)?(?:switch\s+to|enable|turn\s+on|set)\s+(dark|light)\s+(?:mode|theme)$/i',
+            '/^(dark|light)\s+(?:mode|theme)$/i',
+        ], $m)) {
+            $theme = strtolower(trim($m[1]));
+            return [
+                'name' => 'navigate_app',
+                'title' => 'Switch to ' . ucfirst($theme) . ' Theme',
+                'subtitle' => 'App theme',
+                'payload' => ['route' => 'toggle_theme', 'theme' => $theme],
+                'requires_approval' => true,
+                'approval_status' => 'pending',
+                'execution_status' => 'queued',
+            ];
+        }
+
+        if ($this->matchesAny($noEmojiMessage, [
+            '/^(?:please\s+)?(scroll\s+down|scroll\s+up|swipe\s+left|swipe\s+right|go\s+down|go\s+up|go\s+back|press\s+back|back\s+page|previous\s+page|go\s+home|press\s+home|home\s+screen|recent\s+apps|open\s+recents|open\s+notifications|show\s+notifications|paste(?:\s+(?:here|copied|clipboard))?)$/i',
+        ], $m)) {
+            $cmd = strtolower(trim($m[1]));
+            $steps = match (true) {
+                str_contains($cmd, 'down') => [['action' => 'SCROLL', 'direction' => 'DOWN']],
+                str_contains($cmd, 'up') => [['action' => 'SCROLL', 'direction' => 'UP']],
+                str_contains($cmd, 'left') => [['action' => 'SCROLL', 'direction' => 'LEFT']],
+                str_contains($cmd, 'right') => [['action' => 'SCROLL', 'direction' => 'RIGHT']],
+                str_contains($cmd, 'back') || str_contains($cmd, 'previous') => [['action' => 'GLOBAL_BACK']],
+                str_contains($cmd, 'home') => [['action' => 'GLOBAL_HOME']],
+                str_contains($cmd, 'recent') => [['action' => 'GLOBAL_RECENTS']],
+                str_contains($cmd, 'notification') => [['action' => 'GLOBAL_NOTIFICATIONS']],
+                default => [['action' => 'PASTE_CLIPBOARD']],
+            };
+            return [
+                'name' => 'screen_ui_action',
+                'title' => 'Screen Action: ' . ucwords($cmd),
+                'subtitle' => 'Automate current screen',
+                'payload' => [
+                    'command' => $cmd,
+                    'steps' => $steps,
+                ],
+                'requires_approval' => true,
+                'approval_status' => 'pending',
+                'execution_status' => 'queued',
+            ];
+        }
+
+        if ($this->matchesAny($noEmojiMessage, [
+            '/^(?:please\s+)?(?:click|tap|press|select)\s+(?:on\s+|the\s+)?(.+)$/i',
+            '/^(?:please\s+)?(?:type|enter|write)\s+(.+?)\s+(?:in|into)\s+(.+)$/i',
+            '/^(?:please\s+)?(?:type|enter|write)\s+(.+)$/i',
+        ], $m)) {
+            $lowerMsg = strtolower($noEmojiMessage);
+            if (preg_match('/^(?:please\s+)?(?:click|tap|press|select)\s+(?:on\s+|the\s+)?(.+)$/i', $noEmojiMessage, $cm) === 1) {
+                $targetBtn = trim($cm[1], " \t\n\r\0\x0B.,!?");
+                if ($this->isValidTarget($targetBtn) && !in_array(strtolower($targetBtn), ['approve', 'cancel'], true)) {
+                    return [
+                        'name' => 'screen_ui_action',
+                        'title' => "Tap \"{$targetBtn}\"",
+                        'subtitle' => 'Click element on active screen',
+                        'payload' => [
+                            'steps' => [
+                                ['action' => 'CLICK_TEXT', 'target' => $targetBtn],
+                            ],
+                        ],
+                        'requires_approval' => true,
+                        'approval_status' => 'pending',
+                        'execution_status' => 'queued',
+                    ];
+                }
+            } elseif (preg_match('/^(?:please\s+)?(?:type|enter|write)\s+(.+?)\s+(?:in|into)\s+(.+)$/i', $noEmojiMessage, $tm) === 1) {
+                $value = trim($tm[1]);
+                $field = trim($tm[2], " \t\n\r\0\x0B.,!?");
+                return [
+                    'name' => 'screen_ui_action',
+                    'title' => "Type into {$field}",
+                    'subtitle' => $value,
+                    'payload' => [
+                        'steps' => [
+                            ['action' => 'INPUT_TEXT', 'label' => $field, 'value' => $value],
+                        ],
+                    ],
+                    'requires_approval' => true,
+                    'approval_status' => 'pending',
+                    'execution_status' => 'queued',
+                ];
+            } elseif (str_starts_with($lowerMsg, 'type ') || str_starts_with($lowerMsg, 'enter ') || str_starts_with($lowerMsg, 'write ')) {
+                $value = trim($m[1]);
+                return [
+                    'name' => 'screen_ui_action',
+                    'title' => 'Type Text on Screen',
+                    'subtitle' => $value,
+                    'payload' => [
+                        'steps' => [
+                            ['action' => 'INPUT_TEXT', 'label' => '', 'value' => $value],
+                        ],
+                    ],
+                    'requires_approval' => true,
+                    'approval_status' => 'pending',
+                    'execution_status' => 'queued',
+                ];
+            }
+        }
+
+        if ($this->matchesAny($noEmojiMessage, [
+            '/^(?:please\s+)?(?:open|launch|go\s+to)\s+(?:the\s+|my\s+)?([a-z0-9\s]{2,25}?)\s+(?:and|then)\s+(search|find|click|tap|press|open)\s+(.+)$/i',
+        ], $m)) {
+            $appTarget = strtolower(trim($m[1]));
+            $verb = strtolower(trim($m[2]));
+            $subTarget = trim($m[3], " \t\n\r\0\x0B.,!?");
+            $androidPkg = $this->resolveAndroidPackage($appTarget);
+            if ($appTarget !== '' && $subTarget !== '' && !in_array($appTarget, ['whatsapp'], true)) {
+                $steps = ($verb === 'search' || $verb === 'find')
+                    ? [
+                        ['action' => 'OPEN_APP', 'package_name' => $androidPkg !== '' ? $androidPkg : $appTarget],
+                        ['action' => 'WAIT_MS', 'ms' => 700],
+                        ['action' => 'CLICK_TEXT', 'target' => 'Search', 'optional' => true],
+                        ['action' => 'WAIT_MS', 'ms' => 450],
+                        ['action' => 'INPUT_TEXT', 'label' => 'Search', 'value' => $subTarget],
+                    ]
+                    : [
+                        ['action' => 'OPEN_APP', 'package_name' => $androidPkg !== '' ? $androidPkg : $appTarget],
+                        ['action' => 'WAIT_MS', 'ms' => 900],
+                        ['action' => 'CLICK_TEXT', 'target' => $subTarget],
+                    ];
+                return [
+                    'name' => 'PHONE_APP_AUTOMATION',
+                    'title' => ucwords($appTarget) . ' • ' . ucfirst($verb) . " {$subTarget}",
+                    'subtitle' => "Open {$appTarget} and {$verb} {$subTarget}",
+                    'payload' => [
+                        'type' => 'PHONE_APP_AUTOMATION',
+                        'target_app' => $appTarget,
+                        'package_name' => $androidPkg,
+                        'fields' => ['target' => $subTarget],
+                        'steps' => $steps,
+                    ],
+                    'requires_approval' => true,
+                    'approval_status' => 'pending',
                     'execution_status' => 'queued',
                 ];
             }
@@ -1118,6 +1286,8 @@ final class AgentAutomationService
             'gmeet' => 'Google Meet is ready. Say Approve to open.',
             'gmeet_whatsapp_share' => 'Ready to create a Google Meet link and share it on WhatsApp. Say Approve to run.',
             'open_phone_app' => 'Ready to open ' . ($action['payload']['target_app'] ?? 'app') . '. Say Approve to continue.',
+            'share_contact_number' => 'Ready to copy ' . ($action['payload']['source_contact'] ?? 'contact') . ' number and send to ' . ($action['payload']['recipient'] ?? 'recipient') . '. Say Approve to send.',
+            'screen_ui_action' => 'Ready to run ' . ($action['title'] ?? 'screen automation') . '. Say Approve to continue.',
             'call_phone' => 'Ready to call ' . ($action['payload']['recipient'] ?? '') . '. Please tap Approve to dial.',
             'send_sms' => 'Prepared your message to ' . ($action['payload']['recipient'] ?? '') . '. Tap Approve to send.',
             'trigger_webhook' => !empty($action['payload']['webhook_url'])

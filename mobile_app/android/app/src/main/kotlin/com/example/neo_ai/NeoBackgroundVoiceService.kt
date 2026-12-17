@@ -6,6 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -703,7 +705,39 @@ class NeoBackgroundVoiceService : Service(), TextToSpeech.OnInitListener {
                 }
             }
 
-            "phone_app_automation", "gmeet_whatsapp_share" -> {
+            "share_contact_number" -> {
+                val sourceContact = payload.optString("source_contact").trim()
+                val recipient = payload.optString("recipient").trim()
+                val channel = payload.optString("channel", "whatsapp").lowercase(Locale.ROOT)
+                val number = resolvePhoneNumber(sourceContact)
+                if (number == null) {
+                    "Contact $sourceContact not found."
+                } else {
+                    val shareText = "$sourceContact: $number"
+                    try {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Copied Contact", shareText))
+                    } catch (_: Exception) {
+                    }
+                    if (channel == "sms") {
+                        val recNum = resolvePhoneNumber(recipient) ?: recipient
+                        val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(recNum)}")).apply {
+                            putExtra("sms_body", shareText)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try {
+                            startActivity(smsIntent)
+                            "Copied $sourceContact number and prepared SMS to $recipient."
+                        } catch (_: Exception) {
+                            "Copied $sourceContact number, unable to open SMS."
+                        }
+                    } else {
+                        executeWhatsAppFromBackground(recipient, shareText)
+                    }
+                }
+            }
+
+            "phone_app_automation", "gmeet_whatsapp_share", "screen_ui_action" -> {
                 val a11y = NeoAccessibilityService.instance
                 if (a11y == null) {
                     "Please enable NEO AI Accessibility Service in Settings to automate across apps."
