@@ -74,6 +74,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   bool _turnInFlight = false;
   bool _submittedCurrentSpeech = false;
   int _speakingCycleId = 0;
+  int _requestSequence = 0;
   Timer? _idleResetTimer;
   Timer? _autoRelistenTimer;
 
@@ -691,16 +692,18 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
     _submittedCurrentSpeech = true;
     _turnInFlight = true;
+    final int requestId = ++_requestSequence;
     _idleResetTimer?.cancel();
     _autoRelistenTimer?.cancel();
 
     await ref.read(voiceServiceProvider).stopListening();
-    if (!mounted) {
+    if (!mounted || requestId != _requestSequence) {
       return;
     }
 
     setState(() {
       _transcript = prompt;
+      _replyText = '';
       _voiceState = VoiceOrbState.processing;
       _statusOverride = 'Thinking & preparing action...';
       _errorText = null;
@@ -732,10 +735,10 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
           source: 'voice',
         );
 
-    _turnInFlight = false;
-    if (!mounted) {
+    if (!mounted || requestId != _requestSequence) {
       return;
     }
+    _turnInFlight = false;
 
     if (!response.success) {
       setState(() {
@@ -1193,6 +1196,10 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     final String text = _commandController.text.trim();
     if (text.isEmpty || _turnInFlight) {
       return;
+    }
+    FocusScope.of(context).unfocus();
+    if (_voiceState == VoiceOrbState.speaking) {
+      unawaited(ref.read(voiceServiceProvider).stopSpeaking());
     }
     _stopAutoSendCountdown(lockEditing: false);
     _isReviewingTranscript = false;

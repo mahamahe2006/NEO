@@ -57,5 +57,5 @@ class ApiConfig {
 
   static const Duration connectTimeout = Duration(seconds: 8);
   static const Duration requestTimeout = Duration(seconds: 20);
-  static const Duration chatTimeout = Duration(seconds: 65);
+  static const Duration chatTimeout = Duration(seconds: 38);
 }

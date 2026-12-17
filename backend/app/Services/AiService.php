@@ -15,8 +15,11 @@ use NeoAi\Core\HttpException;
  */
 final class AiService
 {
-    private const DEFAULT_TIMEOUT_SECONDS = 60;
-    private const CONNECT_TIMEOUT_SECONDS = 10;
+    private const DEFAULT_TIMEOUT_SECONDS = 30;
+    private const CONNECT_TIMEOUT_SECONDS = 6;
+
+    /** @var array<string, bool> */
+    private static array $preferAgentProcessEndpoint = [];
 
     /**
      * Sends a prompt and optional conversation history to the configured AI service.
@@ -70,20 +73,10 @@ final class AiService
 
         $apiKey = trim(Env::get('AI_SERVICE_API_KEY', ''));
         $rawTimeout = Env::get('AI_SERVICE_TIMEOUT', (string) self::DEFAULT_TIMEOUT_SECONDS);
-        $timeout = ctype_digit($rawTimeout) && (int) $rawTimeout > 0
+        $configuredTimeout = ctype_digit($rawTimeout) && (int) $rawTimeout > 0
             ? (int) $rawTimeout
             : self::DEFAULT_TIMEOUT_SECONDS;
-
-        try {
-            $jsonPayload = json_encode([
-                'prompt' => $message,
-                'history' => array_values($history),
-                'max_new_tokens' => $maxNewTokens,
-                'temperature' => $temperature,
-            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            throw new HttpException('Failed to encode AI request payload.', 400);
-        }
+        $timeout = min($configuredTimeout, self::DEFAULT_TIMEOUT_SECONDS);
 
         $baseHeaders = [
             'Accept: application/json',
@@ -93,27 +86,45 @@ final class AiService
             $baseHeaders[] = 'X-API-Key: ' . $apiKey;
         }
 
-        $result = $this->executePost(
-            $baseUrl . '/generate',
-            $jsonPayload,
-            array_merge($baseHeaders, ['Content-Type: application/json']),
-            $timeout
-        );
+        $result = ['statusCode' => 404, 'body' => ''];
+        if (empty(self::$preferAgentProcessEndpoint[$baseUrl])) {
+            try {
+                $jsonPayload = json_encode([
+                    'prompt' => $message,
+                    'history' => array_values($history),
+                    'max_new_tokens' => $maxNewTokens,
+                    'temperature' => $temperature,
+                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
+                throw new HttpException('Failed to encode AI request payload.', 400);
+            }
+
+            $result = $this->executePost(
+                $baseUrl . '/generate',
+                $jsonPayload,
+                array_merge($baseHeaders, ['Content-Type: application/json']),
+                $timeout
+            );
+            if ($result['statusCode'] === 404) {
+                self::$preferAgentProcessEndpoint[$baseUrl] = true;
+            }
+        }
 
         // Fallback for Kaggle "NEO AI Inference Engine" notebooks exposing /api/agent/process.
         if ($result['statusCode'] === 404) {
-            $cleanUserMessage = ($rawMessage !== null && trim($rawMessage) !== '')
-                ? trim($rawMessage)
-                : $message;
-            $resolvedLang = $preferredLang !== '' ? $preferredLang : 'auto';
+            $groundedText = trim($message) !== ''
+                ? trim($message)
+                : trim((string) ($rawMessage ?? ''));
+            $resolvedLang = ($preferredLang !== '' && $preferredLang !== 'auto')
+                ? $preferredLang
+                : 'en-IN';
             $resolvedSession = $sessionId !== '' ? $sessionId : 'default_session';
 
             try {
                 $agentJsonPayload = json_encode([
-                    'message' => $cleanUserMessage,
-                    'text' => $cleanUserMessage,
-                    'command_text' => $cleanUserMessage,
-                    'prompt' => $cleanUserMessage,
+                    'text' => $groundedText,
+                    'message' => $groundedText,
+                    'prompt' => $groundedText,
                     'language' => $resolvedLang,
                     'context' => [
                         'company_id' => 'default_company',
@@ -143,7 +154,8 @@ final class AiService
                 $result = $this->executePost(
                     $baseUrl . '/api/agent/process',
                     [
-                        'message' => $cleanUserMessage,
+                        'text' => $groundedText,
+                        'message' => $groundedText,
                         'company_id' => 'default_company',
                         'session_id' => $resolvedSession,
                         'preferred_lang' => $resolvedLang,
@@ -179,6 +191,7 @@ final class AiService
 
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
+            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_POSTFIELDS => $postFields,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true,

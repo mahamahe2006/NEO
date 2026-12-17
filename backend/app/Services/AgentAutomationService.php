@@ -121,46 +121,79 @@ final class AgentAutomationService
         $personalContext = $userId !== null ? $profileService->buildPromptContext($userId) : '';
 
         $effectiveLang = $this->resolveLanguagePreference($message, $preferredLang);
-        $promptForModel = $this->buildModelPrompt(
-            $message,
-            $action,
-            $recentReminders,
-            $effectiveLang,
-            $personalContext,
-            $profileCapture
-        );
-        $sessionId = $userId !== null ? 'user_' . $userId : 'default_session';
 
-        try {
-            $aiResult = $aiService->generateAgentResult(
-                $promptForModel,
-                $history,
+        if ($profileCapture !== null) {
+            $aiResult = [
+                'reply' => $profileCapture,
+                'detected_lang' => $effectiveLang,
+                'remote_action' => null,
+                'requires_approval' => false,
+                'audio_base64' => null,
+            ];
+        } elseif ($action !== null && $action['name'] !== 'list_reminders' && $effectiveLang === 'en-IN') {
+            $aiResult = [
+                'reply' => $this->buildFallbackReply($action, $recentReminders),
+                'detected_lang' => 'en-IN',
+                'remote_action' => null,
+                'requires_approval' => !empty($action['requires_approval']),
+                'audio_base64' => null,
+            ];
+        } elseif ($action === null && $userId !== null && $personalContext !== '' && $this->isPersonalInfoQuery($message) && $effectiveLang === 'en-IN') {
+            $aiResult = [
+                'reply' => $this->buildPersonalInfoReply($profileService, $userId, $message),
+                'detected_lang' => 'en-IN',
+                'remote_action' => null,
+                'requires_approval' => false,
+                'audio_base64' => null,
+            ];
+        } else {
+            $promptForModel = $this->buildModelPrompt(
+                $message,
+                $action,
+                $recentReminders,
                 $effectiveLang,
-                $sessionId,
-                $maxNewTokens,
-                $temperature,
-                $message
+                $personalContext,
+                $profileCapture
             );
-        } catch (HttpException $exception) {
-            if ($profileCapture !== null) {
-                $aiResult = [
-                    'reply' => $profileCapture,
-                    'detected_lang' => $effectiveLang,
-                    'remote_action' => null,
-                    'requires_approval' => false,
-                    'audio_base64' => null,
-                ];
-            } elseif ($action === null && $personalContext !== '' && $this->isPersonalInfoQuery($message)) {
-                $aiResult = [
-                    'reply' => 'Here is your saved profile from the database: ' . $personalContext,
-                    'detected_lang' => $effectiveLang,
-                    'remote_action' => null,
-                    'requires_approval' => false,
-                    'audio_base64' => null,
-                ];
-            } elseif ($action === null) {
-                throw $exception;
-            } else {
+            $sessionId = $userId !== null ? 'user_' . $userId : 'default_session';
+
+            try {
+                $aiResult = $aiService->generateAgentResult(
+                    $promptForModel,
+                    $history,
+                    $effectiveLang,
+                    $sessionId,
+                    $maxNewTokens,
+                    $temperature,
+                    $message
+                );
+
+                // Prevent unexpected Devanagari Hindi / non-English script drift when user asked in English/Tanglish.
+                if (in_array($effectiveLang, ['en-IN', 'tanglish'], true)
+                    && preg_match('/[\x{0900}-\x{0D7F}]/u', (string) ($aiResult['reply'] ?? '')) === 1
+                ) {
+                    $strictEnglishPrompt = "Reply ONLY in clear English (ASCII letters, NO Hindi/Devanagari/Tamil/Telugu/Malayalam scripts). Answer concisely in 1-2 sentences: {$message}";
+                    $retryResult = $aiService->generateAgentResult(
+                        $strictEnglishPrompt,
+                        $history,
+                        'en-IN',
+                        $sessionId,
+                        $maxNewTokens,
+                        0.4,
+                        $message
+                    );
+                    if (preg_match('/[\x{0900}-\x{0D7F}]/u', (string) ($retryResult['reply'] ?? '')) !== 1) {
+                        $aiResult = $retryResult;
+                    } else {
+                        $aiResult['reply'] = $action !== null
+                            ? $this->buildFallbackReply($action, $recentReminders)
+                            : 'I can help with that—could you rephrase your question in English?';
+                    }
+                }
+            } catch (HttpException $exception) {
+                if ($action === null) {
+                    throw $exception;
+                }
                 $aiResult = [
                     'reply' => $this->buildFallbackReply($action, $recentReminders) . ' (AI tunnel offline — ran tool directly.)',
                     'detected_lang' => $effectiveLang,
@@ -652,7 +685,7 @@ final class AgentAutomationService
             $isGoTo = preg_match('/^(?:please\s+)?go\s+to\b/i', $message) === 1;
             $target = strtolower(trim($m[1], " \t\n\r\0\x0B.!?"));
             $target = preg_replace('/^(?:my|the)\s+/i', '', $target) ?? $target;
-            $target = preg_replace('/\s+(?:app|application|website|site|page)$/i', '', $target) ?? $target;
+            $target = preg_replace('/\s+(?:app|application|website|site|page|chats?|window|screen)$/i', '', $target) ?? $target;
             $target = trim($target);
 
             // Handle phrases like "whatsapp go to maha chat" -> extract "whatsapp".
@@ -1034,11 +1067,13 @@ final class AgentAutomationService
         }
 
         if ($action === null) {
+            $tanglishHint = $effectiveLang === 'tanglish'
+                ? 'The user is speaking Tanglish (Tamil in English letters, e.g. "nalla irukiya" = "how are you"). Respond warmly in natural Tanglish/English. '
+                : '';
             return $contextPrefix
-                . "User message: \"{$userMessage}\"\n"
-                . "{$langInstruction} Answer accurately using the user's MySQL Personal Info when relevant, keeping the reply concise in 1-2 short spoken sentences without markdown, JSON, or raw tags. "
-                . "If the user is asking to open an app/website, navigate in-app, search, open maps, play video, save/list a reminder, or call/SMS, append at the end: "
-                . '[[ACTION:{"name":"navigate_app|open_url|open_youtube|open_maps|web_search|create_reminder|list_reminders|call_phone|send_sms","target":"value"}]]';
+                . "Question: \"{$userMessage}\"\n"
+                . $tanglishHint
+                . "{$langInstruction} Answer the exact question directly using ONLY verified facts and the MySQL Personal Info when relevant, in 1-2 clear sentences without markdown, JSON, or raw tags.";
         }
 
         $name = (string) ($action['name'] ?? '');
@@ -1467,8 +1502,8 @@ final class AgentAutomationService
             return 'hi-IN';
         }
 
-        if (preg_match('/\b(?:tamil\s+la(?:\s+(?:pesu|sollu))?|epdi\s+iruk[a-z]*|eppadi\s+iruk[a-z]*|enna\s+pan[dr][a-z]*|sollunga|nallark[a-z]*)\b/i', $message) === 1) {
-            return 'ta-IN';
+        if (preg_match('/\b(?:tamil\s+la(?:\s+(?:pesu|sollu))?|nalla\s+iruk[a-z]*|nallairuk[a-z]*|epdi\s+iruk[a-z]*|eppadi\s+iruk[a-z]*|enna\s+pan[dr][a-z]*|saptiy[a-z]*|saptingal[a-z]*|sollunga|nallark[a-z]*)\b/i', $message) === 1) {
+            return 'tanglish';
         }
         if (preg_match('/\b(?:hindi\s+(?:me|mein)(?:\s+(?:bolo|batao))?|kaise\s+ho|kya\s+haal(?:\s+hai)?|bataiye)\b/i', $message) === 1) {
             return 'hi-IN';
@@ -1717,6 +1752,48 @@ final class AgentAutomationService
             '/\b(?:who\s+am\s+i|what\s+is\s+my\s+(?:name|email|phone|number|city|location|job|occupation|birthday|dob|bio|nickname)|where\s+do\s+i\s+live|what\s+do\s+you\s+know\s+about\s+me|my\s+(?:personal\s+info(?:rmation)?|profile|details|memories|notes))\b/i',
             $message
         ) === 1;
+    }
+
+    private function buildPersonalInfoReply(ProfileService $profileService, int $userId, string $message): string
+    {
+        try {
+            $data = $profileService->getPersonalInfo($userId);
+        } catch (Throwable) {
+            return 'Unable to fetch your personal profile from the database right now.';
+        }
+        $p = $data['profile'];
+        $lower = strtolower($message);
+
+        if (str_contains($lower, 'email')) {
+            return 'Your registered email is ' . ($p['email'] ?? 'not set') . '.';
+        }
+        if (str_contains($lower, 'phone') || str_contains($lower, 'number')) {
+            return !empty($p['phone'])
+                ? 'Your saved phone number is ' . $p['phone'] . '.'
+                : 'You have not saved a phone number in Personal Info yet.';
+        }
+        if (str_contains($lower, 'city') || str_contains($lower, 'live') || str_contains($lower, 'location')) {
+            return !empty($p['city'])
+                ? 'Your saved city is ' . $p['city'] . '.'
+                : 'You have not saved your city in Personal Info yet.';
+        }
+        if (str_contains($lower, 'name') || str_contains($lower, 'who am i')) {
+            $name = !empty($p['fullName']) ? $p['fullName'] : 'Guest';
+            $extra = !empty($p['nickname']) ? " (nickname: {$p['nickname']})" : '';
+            $city = !empty($p['city']) ? " from {$p['city']}" : '';
+            return "You are {$name}{$extra}{$city}.";
+        }
+
+        $fields = [];
+        if (!empty($p['fullName'])) $fields[] = "Name: {$p['fullName']}";
+        if (!empty($p['email'])) $fields[] = "Email: {$p['email']}";
+        if (!empty($p['phone'])) $fields[] = "Phone: {$p['phone']}";
+        if (!empty($p['city'])) $fields[] = "City: {$p['city']}";
+        if (!empty($p['occupation'])) $fields[] = "Occupation: {$p['occupation']}";
+        if (!empty($data['memories'])) {
+            $fields[] = count($data['memories']) . ' saved personal memories';
+        }
+        return 'Here is your saved MySQL profile: ' . implode(', ', $fields) . '.';
     }
 
     private function resolveAndroidPackage(string $targetApp): string

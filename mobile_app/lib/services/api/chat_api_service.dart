@@ -221,10 +221,10 @@ class ChatApiService {
     if (RegExp(r'[\u0900-\u097F]').hasMatch(trimmed)) return 'hi-IN';
 
     if (RegExp(
-      r'\b(?:tamil\s+la(?:\s+(?:pesu|sollu))?|epdi\s+iruk[a-z]*|eppadi\s+iruk[a-z]*|enna\s+pan[dr][a-z]*|sollunga|nallark[a-z]*)\b',
+      r'\b(?:tamil\s+la(?:\s+(?:pesu|sollu))?|nalla\s+iruk[a-z]*|nallairuk[a-z]*|epdi\s+iruk[a-z]*|eppadi\s+iruk[a-z]*|enna\s+pan[dr][a-z]*|saptiy[a-z]*|saptingal[a-z]*|sollunga|nallark[a-z]*)\b',
       caseSensitive: false,
     ).hasMatch(trimmed)) {
-      return 'ta-IN';
+      return 'tanglish';
     }
     if (RegExp(
       r'\b(?:hindi\s+(?:me|mein)(?:\s+(?:bolo|batao))?|kaise\s+ho|kya\s+haal(?:\s+hai)?|bataiye)\b',

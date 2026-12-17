@@ -170,9 +170,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     }
     setState(() => _isListeningMic = false);
 
-    final outcome = await ref
-        .read(chatProvider.notifier)
-        .sendTurn(raw, attachments: attached);
+    final Future<({ChatApiResponse reply, AutomationExecutionResult? execution})?>
+        pendingTurn = ref
+            .read(chatProvider.notifier)
+            .sendTurn(raw, attachments: attached);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+
+    final outcome = await pendingTurn;
     _scrollToBottom();
     if (!mounted || outcome == null) {
       return;
