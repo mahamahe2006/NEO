@@ -208,10 +208,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final TextTheme textTheme = Theme.of(context).textTheme;
     final Color accentText = NeoColors.accentTextFor(context);
     final bool emailValid = NeoValidators.isValidEmail(_emailController.text);
-    final StartupSessionState startupState = ref.watch(startupStateProvider);
-    final bool canGoBack =
-        GoRouter.maybeOf(context)?.canPop() == true ||
-        !startupState.hasCompletedOnboarding;
 
     return NeoScaffoldFrame(
       useWarmLightGradient: true,
@@ -414,13 +410,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ? Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        if (canGoBack)
-                          const NeoBackHeader(
-                            fallbackRoute: AppRoutes.welcome,
-                            showBrandPill: false,
-                          )
-                        else
-                          const SizedBox(height: NeoMetrics.iconButtonSize),
+                        const NeoBackHeader(
+                          fallbackRoute: AppRoutes.welcome,
+                          showBrandPill: false,
+                        ),
                         Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 24,
@@ -475,13 +468,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
-                            if (canGoBack)
-                              const NeoBackHeader(
-                                fallbackRoute: AppRoutes.welcome,
-                                showBrandPill: false,
-                              )
-                            else
-                              const SizedBox(height: NeoMetrics.iconButtonSize),
+                            const NeoBackHeader(
+                              fallbackRoute: AppRoutes.welcome,
+                              showBrandPill: false,
+                            ),
                             const SizedBox(height: NeoConstants.gutterMd),
                             emblemHero,
                             const SizedBox(height: NeoConstants.gutterMd),

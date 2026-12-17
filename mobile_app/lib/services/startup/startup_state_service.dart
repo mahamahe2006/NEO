@@ -72,22 +72,25 @@ final startupPreferencesStoreProvider = Provider<StartupPreferencesStore>(
 
 /// Non-sensitive onboarding and guest session flags.
 class StartupSessionState {
+  final bool hasCompletedOnboarding;
+  final bool isGuestMode;
+  final bool isLoaded;
+  final bool enteredFromFirstLaunchMorph;
+  final String? startupNotice;
+
   const StartupSessionState({
     this.hasCompletedOnboarding = false,
     this.isGuestMode = false,
     this.isLoaded = false,
+    this.enteredFromFirstLaunchMorph = false,
     this.startupNotice,
   });
-
-  final bool hasCompletedOnboarding;
-  final bool isGuestMode;
-  final bool isLoaded;
-  final String? startupNotice;
 
   StartupSessionState copyWith({
     bool? hasCompletedOnboarding,
     bool? isGuestMode,
     bool? isLoaded,
+    bool? enteredFromFirstLaunchMorph,
     String? startupNotice,
     bool clearNotice = false,
   }) {
@@ -96,6 +99,8 @@ class StartupSessionState {
           hasCompletedOnboarding ?? this.hasCompletedOnboarding,
       isGuestMode: isGuestMode ?? this.isGuestMode,
       isLoaded: isLoaded ?? this.isLoaded,
+      enteredFromFirstLaunchMorph:
+          enteredFromFirstLaunchMorph ?? this.enteredFromFirstLaunchMorph,
       startupNotice: clearNotice ? null : (startupNotice ?? this.startupNotice),
     );
   }
@@ -124,19 +129,25 @@ class StartupStateNotifier extends Notifier<StartupSessionState> {
   }
 
   Future<void> _readFromStore() async {
-    final String? rawOnboarding = await _store.read(onboardingCompletedKey);
-    final String? rawGuest = await _store.read(guestModeKey);
+    final List<String?> results = await Future.wait(<Future<String?>>[
+      _store.read(onboardingCompletedKey),
+      _store.read(guestModeKey),
+    ]);
     state = StartupSessionState(
-      hasCompletedOnboarding: rawOnboarding == 'true',
-      isGuestMode: rawGuest == 'true',
+      hasCompletedOnboarding: results[0] == 'true',
+      isGuestMode: results[1] == 'true',
       isLoaded: true,
     );
   }
 
-  Future<void> markOnboardingCompleted() async {
+  Future<void> markOnboardingCompleted({bool fromFirstLaunchMorph = false}) async {
     await ensureLoaded();
+    state = state.copyWith(
+      hasCompletedOnboarding: true,
+      isLoaded: true,
+      enteredFromFirstLaunchMorph: fromFirstLaunchMorph,
+    );
     await _store.write(onboardingCompletedKey, 'true');
-    state = state.copyWith(hasCompletedOnboarding: true, isLoaded: true);
   }
 
   Future<void> enterGuestMode() async {
@@ -188,10 +199,9 @@ class StartupStateNotifier extends Notifier<StartupSessionState> {
   }
 
   /// Resolves the next route after the Splash screen completes initialization:
-  /// 1. First install (`!hasCompletedOnboarding`) -> Morph (2) -> Welcome (3)
+  /// 1. First install (`!hasCompletedOnboarding`) -> Morph (Page 2) -> Welcome (Page 3)
   /// 2. Valid authenticated session -> ChatScreen (`/chat`)
-  /// 3. Guest session (`isGuestMode`) -> Speak / Voice Orb (`/voice`)
-  /// 4. Onboarding done, no valid session -> Login (`/login`)
+  /// 3. Guest or Signed Out (`hasCompletedOnboarding`) -> Welcome Screen (Page 3, `/welcome`) consistently
   Future<String> resolvePostSplashRoute(
     AuthSessionValidationResult validation, {
     bool firstLaunchIncludesMorph = true,
@@ -199,20 +209,21 @@ class StartupStateNotifier extends Notifier<StartupSessionState> {
     final StartupSessionState current = await ensureLoaded();
 
     if (!current.hasCompletedOnboarding) {
-      state = current.copyWith(clearNotice: true);
+      state = current.copyWith(
+        enteredFromFirstLaunchMorph: firstLaunchIncludesMorph,
+        clearNotice: true,
+      );
       return firstLaunchIncludesMorph ? AppRoutes.morph : AppRoutes.welcome;
     }
 
     if (validation.status == SessionValidationStatus.authenticated) {
       await _store.write(guestModeKey, 'false');
-      state = current.copyWith(isGuestMode: false, clearNotice: true);
+      state = current.copyWith(
+        isGuestMode: false,
+        enteredFromFirstLaunchMorph: false,
+        clearNotice: true,
+      );
       return AppRoutes.chat;
-    }
-
-    if (current.isGuestMode &&
-        validation.status == SessionValidationStatus.unauthenticated) {
-      state = current.copyWith(clearNotice: true);
-      return AppRoutes.voiceOrb;
     }
 
     if (validation.status == SessionValidationStatus.expired ||
@@ -220,13 +231,17 @@ class StartupStateNotifier extends Notifier<StartupSessionState> {
       await _store.write(guestModeKey, 'false');
       state = current.copyWith(
         isGuestMode: false,
+        enteredFromFirstLaunchMorph: false,
         startupNotice: validation.message,
       );
-      return AppRoutes.login;
+      return AppRoutes.welcome;
     }
 
-    state = current.copyWith(clearNotice: true);
-    return AppRoutes.login;
+    state = current.copyWith(
+      enteredFromFirstLaunchMorph: false,
+      clearNotice: true,
+    );
+    return AppRoutes.welcome;
   }
 }
 

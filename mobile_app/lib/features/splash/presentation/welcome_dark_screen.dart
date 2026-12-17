@@ -32,6 +32,8 @@ class WelcomeDarkScreen extends ConsumerWidget {
     final TextTheme textTheme = Theme.of(context).textTheme;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Color accentText = NeoColors.accentTextFor(context);
+    final StartupSessionState startupState = ref.watch(startupStateProvider);
+    final bool showBackToMorph = startupState.enteredFromFirstLaunchMorph;
 
     return NeoScaffoldFrame(
       useWarmLightGradient: true,
@@ -43,17 +45,20 @@ class WelcomeDarkScreen extends ConsumerWidget {
           final Widget headerChips = Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              NeoCircleIconButton(
-                icon: Icons.arrow_back_rounded,
-                tooltip: 'Back',
-                onPressed: () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go(AppRoutes.morph);
-                  }
-                },
-              ),
+              if (showBackToMorph)
+                NeoCircleIconButton(
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: 'Back',
+                  onPressed: () {
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go(AppRoutes.morph);
+                    }
+                  },
+                )
+              else
+                const SizedBox(width: 44, height: 44),
               const SizedBox(width: 44),
             ],
           );

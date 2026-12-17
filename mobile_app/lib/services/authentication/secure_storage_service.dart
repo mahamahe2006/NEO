@@ -40,16 +40,20 @@ class SecureStorageService {
 
   Future<({String token, String email, String fullName})?> readSession() async {
     try {
-      final String? token =
-          await _storage.read(key: _tokenKey).timeout(_storageTimeout);
+      final List<String?> results = await Future.wait(<Future<String?>>[
+        _storage.read(key: _tokenKey),
+        _storage.read(key: _emailKey),
+        _storage.read(key: _nameKey),
+      ]).timeout(_storageTimeout);
+      final String? token = results[0];
       if (token == null || token.isEmpty) {
         return null;
       }
-      final String email =
-          (await _storage.read(key: _emailKey).timeout(_storageTimeout)) ?? '';
-      final String fullName =
-          (await _storage.read(key: _nameKey).timeout(_storageTimeout)) ?? '';
-      return (token: token, email: email, fullName: fullName);
+      return (
+        token: token,
+        email: results[1] ?? '',
+        fullName: results[2] ?? '',
+      );
     } catch (_) {
       return null;
     }

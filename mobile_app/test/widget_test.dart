@@ -219,30 +219,17 @@ void main() {
 
       await tapAndWait(find.text('Try Voice Demo'));
 
-      // 6. Voice Orb in Guest Mode -> blocks keyboard Chat via Sign In prompt -> Authenticate -> Chat
+      // 6. Voice Orb in Guest Mode -> keyboard button opens Chat directly like before
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
       expect(find.byTooltip('Go back'), findsOneWidget);
       expect(find.text('Guest'), findsOneWidget);
-      expect(find.text('Tap to talk'), findsOneWidget);
+      expect(find.text("I'm ready. What would you like to do?"), findsOneWidget);
       final VoiceOrbStage orbStage = tester.widget<VoiceOrbStage>(
         find.byType(VoiceOrbStage),
       );
       expect(orbStage.size, greaterThanOrEqualTo(290));
 
       await tapAndWait(find.byTooltip('Switch to keyboard chat'));
-      expect(find.text('Sign in required'), findsOneWidget);
-      await tapAndWait(find.text('Sign In'));
-      expect(find.byType(LoginScreen), findsOneWidget);
-
-      await tester.enterText(
-        find.widgetWithText(TextField, 'you@example.com'),
-        'alex@studio.ai',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Enter your password'),
-        'NeoStrong1!',
-      );
-      await tapAndWait(find.text('Sign In'));
 
       expect(find.byType(ChatScreen), findsOneWidget);
       expect(

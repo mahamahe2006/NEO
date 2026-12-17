@@ -71,6 +71,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
   Timer? _enterDelayTimer;
   Timer? _navTimer;
   Timer? _autoRouteTimer;
+  Timer? _validationTimeoutTimer;
 
   Future<String>? _startupRouteFuture;
   String? _resolvedRoute;
@@ -133,21 +134,49 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
 
   Future<String> _resolveStartupDestination() async {
     try {
-      final StartupStateNotifier startup =
-          ref.read(startupStateProvider.notifier);
-      final AuthSessionNotifier authNotifier =
-          ref.read(authSessionProvider.notifier);
+      final StartupStateNotifier startup = ref.read(
+        startupStateProvider.notifier,
+      );
+      final AuthSessionNotifier authNotifier = ref.read(
+        authSessionProvider.notifier,
+      );
 
       await startup.ensureLoaded();
-      final AuthSessionValidationResult validation = await authNotifier
-          .restoreAndValidateSession()
-          .timeout(
-            const Duration(seconds: 4),
-            onTimeout: () => const AuthSessionValidationResult(
+      final Completer<AuthSessionValidationResult> completer =
+          Completer<AuthSessionValidationResult>();
+      _validationTimeoutTimer?.cancel();
+      _validationTimeoutTimer = Timer(const Duration(seconds: 4), () {
+        if (!completer.isCompleted) {
+          completer.complete(
+            const AuthSessionValidationResult(
               status: SessionValidationStatus.networkUnavailable,
               message: 'Session verification timed out. Please sign in.',
             ),
           );
+        }
+      });
+      unawaited(
+        authNotifier.restoreAndValidateSession().then((res) {
+          if (!completer.isCompleted) {
+            completer.complete(res);
+          }
+        }).catchError((_) {
+          if (!completer.isCompleted) {
+            completer.complete(
+              const AuthSessionValidationResult(
+                status: SessionValidationStatus.networkUnavailable,
+                message: 'Unable to verify your session. Please sign in.',
+              ),
+            );
+          }
+        }),
+      );
+
+      final AuthSessionValidationResult validation = await completer.future;
+      _validationTimeoutTimer?.cancel();
+      if (!mounted) {
+        return AppRoutes.welcome;
+      }
 
       final String route = await startup.resolvePostSplashRoute(validation);
       _resolvedRoute = route;
@@ -169,7 +198,8 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     if (!mounted || _hasTriggered || _isDragging || _isAutoLaunching) {
       return;
     }
-    final String target = _resolvedRoute ??
+    final String target =
+        _resolvedRoute ??
         await (_startupRouteFuture ?? Future<String>.value(AppRoutes.morph));
     if (!mounted || _hasTriggered || _isDragging || _isAutoLaunching) {
       return;
@@ -196,9 +226,8 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       AppRoutes.welcome => const WelcomeDarkScreen(),
       _ => const MorphDarkScreen(),
     };
-    Navigator.of(context).pushReplacement(
-      buildSplashMorphRevealRoute(destination),
-    );
+    Navigator.of(context)
+        .pushReplacement(buildSplashMorphRevealRoute(destination));
   }
 
   @override
@@ -218,6 +247,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     _enterDelayTimer?.cancel();
     _navTimer?.cancel();
     _autoRouteTimer?.cancel();
+    _validationTimeoutTimer?.cancel();
     _logo3dController.dispose();
     _enterUpController.dispose();
     _breatheController.dispose();
@@ -465,8 +495,9 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
         return;
       }
       unawaited(
-        (_startupRouteFuture ?? Future<String>.value(AppRoutes.morph))
-            .then((String target) {
+        (_startupRouteFuture ?? Future<String>.value(AppRoutes.morph)).then((
+          String target,
+        ) {
           if (mounted) {
             _navigateToRoute(target);
           }

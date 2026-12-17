@@ -291,7 +291,7 @@ void main() {
   }
 
   testWidgets(
-    'Fresh install shows Splash -> Morph (2) -> Welcome (3), and Try Voice Demo opens VoiceOrb in Guest Mode; relaunch skips 2 & 3 directly to VoiceOrb',
+    'First install shows Splash -> Morph (2, with Back) -> Welcome (3, with Back); Guest/Signed-out relaunch skips 2 directly to constant Welcome (3, no Back to Morph)',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(420, 884);
       tester.view.devicePixelRatio = 1.0;
@@ -308,16 +308,18 @@ void main() {
       );
       expect(find.byType(SplashAmberScreen), findsOneWidget);
 
-      // Automatic navigation after ~1.85s + 550ms transition -> Screen 2 (MorphDarkScreen)
+      // Automatic navigation after ~1.85s + 550ms transition -> Screen 2 (MorphDarkScreen) with Back button
       await tester.pump(const Duration(milliseconds: 1950));
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.byType(MorphDarkScreen), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
 
-      // Advance to Screen 3 (WelcomeDarkScreen)
+      // Advance to Screen 3 (WelcomeDarkScreen) -> first launch allows Back to Page 2 (Morph)
       await tester.tap(find.text('Next'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
       expect(find.text('Try Voice Demo'), findsOneWidget);
       expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
       expect(find.text('Replay'), findsNothing);
@@ -331,7 +333,13 @@ void main() {
       expect(await prefs.read(StartupStateNotifier.onboardingCompletedKey), 'true');
       expect(await prefs.read(StartupStateNotifier.guestModeKey), 'true');
 
-      // Reopen app in Guest Mode -> Splash shows first, then routes directly to VoiceOrb (skips 2 & 3!)
+      // Keyboard button on VoiceOrbScreen opens ChatScreen normally as before
+      await tester.tap(find.byTooltip('Switch to keyboard chat'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(ChatScreen), findsOneWidget);
+
+      // Reopen app in Guest Mode -> Splash shows first, then routes directly to constant Page 3 (WelcomeDarkScreen, no Back to Morph)
       await tester.pumpWidget(
         buildApp(prefsStore: prefs, storage: storage, authService: auth),
       );
@@ -340,14 +348,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1950));
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.byType(MorphDarkScreen), findsNothing);
-      expect(find.byType(WelcomeDarkScreen), findsNothing);
-      expect(find.byType(VoiceOrbScreen), findsOneWidget);
-      expect(find.text('Guest'), findsOneWidget);
+      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+      expect(find.byTooltip('Back'), findsNothing);
     },
   );
 
   testWidgets(
-    'Authenticated session skips onboarding on relaunch -> ChatScreen; Logout -> LoginScreen; next launch -> LoginScreen',
+    'Authenticated session skips onboarding on relaunch -> ChatScreen; Logout -> LoginScreen; next launch -> Splash -> constant Welcome (3)',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(420, 884);
       tester.view.devicePixelRatio = 1.0;
@@ -386,20 +393,21 @@ void main() {
       expect(await storage.readToken(), isNull);
       expect(await prefs.read(StartupStateNotifier.guestModeKey), 'false');
 
-      // Relaunch after logout -> Splash -> LoginScreen (never re-shows onboarding 2 & 3)
+      // Relaunch after logout -> Splash -> Welcome (Page 3 constant, no Back to Morph)
       await tester.pumpWidget(
         buildApp(prefsStore: prefs, storage: storage, authService: auth),
       );
       expect(find.byType(SplashAmberScreen), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 1950));
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.byType(LoginScreen), findsOneWidget);
-      expect(find.byType(WelcomeDarkScreen), findsNothing);
+      expect(find.byType(MorphDarkScreen), findsNothing);
+      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+      expect(find.byTooltip('Back'), findsNothing);
     },
   );
 
   testWidgets(
-    'Expired token (401) and backend unavailability never trust local token and route Splash -> Login with clear message',
+    'Expired token (401) and backend unavailability never trust local token and route Splash -> Welcome (3), surfacing notice on Sign In',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(420, 884);
       tester.view.devicePixelRatio = 1.0;
@@ -431,12 +439,16 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 1950));
       await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+      expect(await expiredStorage.readToken(), isNull);
+      await tester.tap(find.text('Sign In'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(LoginScreen), findsOneWidget);
       expect(
         find.text('Your session expired. Please sign in again.'),
         findsOneWidget,
       );
-      expect(await expiredStorage.readToken(), isNull);
 
       // Case 2: Backend unavailable during startup verification
       final _TestSecureStorageService offlineStorage =
@@ -462,6 +474,10 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 1950));
       await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+      await tester.tap(find.text('Sign In'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(LoginScreen), findsOneWidget);
       expect(
         find.text('Cannot connect to PHP backend. Please sign in.'),
@@ -500,6 +516,10 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 1950));
       await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(WelcomeDarkScreen), findsOneWidget);
+      await tester.tap(find.text('Try Voice Demo'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(VoiceOrbScreen), findsOneWidget);
 
       // 1. Safe general AI question works normally in Guest Mode

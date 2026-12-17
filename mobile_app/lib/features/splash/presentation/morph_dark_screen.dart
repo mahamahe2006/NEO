@@ -9,6 +9,7 @@ import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../services/neo_permission_manager.dart';
+import '../../../services/startup/startup_state_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_motion.dart';
@@ -59,6 +60,16 @@ class _MorphDarkScreenState extends ConsumerState<MorphDarkScreen>
     super.dispose();
   }
 
+  Future<void> _goToWelcome() async {
+    await ref
+        .read(startupStateProvider.notifier)
+        .markOnboardingCompleted(fromFirstLaunchMorph: true);
+    if (!mounted) {
+      return;
+    }
+    context.go(AppRoutes.welcome);
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
@@ -75,13 +86,23 @@ class _MorphDarkScreenState extends ConsumerState<MorphDarkScreen>
           final Widget headerRow = Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              const SizedBox(width: 44),
+              NeoCircleIconButton(
+                icon: Icons.arrow_back_rounded,
+                tooltip: 'Back',
+                onPressed: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go(AppRoutes.splashAmber);
+                  }
+                },
+              ),
               const NeoBrandPill(),
               Flexible(
                 child: NeoHeaderChipButton(
                   label: 'Next',
                   trailingIcon: Icons.arrow_forward_rounded,
-                  onPressed: () => context.go(AppRoutes.welcome),
+                  onPressed: _goToWelcome,
                 ),
               ),
             ],
@@ -128,7 +149,7 @@ class _MorphDarkScreenState extends ConsumerState<MorphDarkScreen>
                     size: orbSize,
                     morphContour: true,
                     showRippleRing: false,
-                    onTap: () => context.go(AppRoutes.welcome),
+                    onTap: _goToWelcome,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
@@ -304,7 +325,7 @@ class _MorphDarkScreenState extends ConsumerState<MorphDarkScreen>
                     label: 'Tap glass lens to expand',
                     trailingIcon: Icons.arrow_forward_rounded,
                     height: 50,
-                    onPressed: () => context.go(AppRoutes.welcome),
+                    onPressed: _goToWelcome,
                   ),
                 ),
                 const SizedBox(height: 12),

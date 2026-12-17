@@ -61,9 +61,11 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   bool _micPermissionDenied = false;
 
   bool _isReviewingTranscript = false;
+  bool _isEditingTranscript = false;
   bool _isListeningPaused = false;
-  bool _autoSendEnabled = true;
+  final bool _autoSendEnabled = true;
   bool _autoSendLocked = false;
+  String _preEditTranscript = '';
 
   AgentActionModel? _activeAction;
   String? _actionStatusText;
@@ -249,8 +251,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
           _transcript = captured;
           _isListeningPaused = true;
           _isReviewingTranscript = true;
+          _isEditingTranscript = false;
           _voiceState = VoiceOrbState.completed;
-          _statusOverride = 'Paused — tap Resume or Send when ready';
+          _statusOverride = 'I heard you say...';
         });
         return;
       }
@@ -260,14 +263,14 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         _voiceState == VoiceOrbState.speaking) {
       setState(() {
         _voiceState = VoiceOrbState.idle;
-        _statusOverride = 'Tap orb to talk';
+        _statusOverride = 'Ready to listen';
       });
     }
   }
 
   void _onReviewFocusChanged() {
-    if (_reviewFocusNode.hasFocus) {
-      _lockIntoEditMode();
+    if (_reviewFocusNode.hasFocus && !_isEditingTranscript) {
+      _startInlineEdit();
     }
   }
 
@@ -276,8 +279,10 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         mounted &&
         _autoSendEnabled &&
         !_autoSendLocked &&
+        !_isEditingTranscript &&
         _isReviewingTranscript &&
         !_isListeningPaused &&
+        !_submittedCurrentSpeech &&
         !_turnInFlight) {
       final String corrected = _reviewController.text.trim();
       if (corrected.isNotEmpty) {
@@ -296,19 +301,69 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     }
   }
 
-  void _lockIntoEditMode() {
+  void _startInlineEdit() {
     if (!mounted) {
       return;
     }
-    final bool wasCounting = _autoSendController.isAnimating;
     _stopAutoSendCountdown(lockEditing: true);
-    if (wasCounting || _statusOverride != 'Editing command — tap Send when ready') {
-      setState(() {
-        if (_isReviewingTranscript || _isListeningPaused) {
-          _statusOverride = 'Editing command — tap Send when ready';
-        }
-      });
+    setState(() {
+      _preEditTranscript = _reviewController.text;
+      _isEditingTranscript = true;
+      _statusOverride = 'I heard you say...';
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _isEditingTranscript) {
+        _reviewFocusNode.requestFocus();
+      }
+    });
+  }
+
+  void _saveInlineEdit() {
+    if (!mounted) {
+      return;
     }
+    final String trimmed = _reviewController.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() {
+        _statusOverride = "I couldn't hear you clearly. Please try again.";
+      });
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _transcript = trimmed;
+      _reviewController.text = trimmed;
+      _reviewController.selection = TextSelection.collapsed(
+        offset: trimmed.length,
+      );
+      _isEditingTranscript = false;
+      _isListeningPaused = false;
+      _autoSendLocked = false;
+      _statusOverride = 'I heard you say...';
+    });
+    if (_autoSendEnabled) {
+      _autoSendController.forward(from: 0.0);
+    }
+  }
+
+  void _cancelInlineEdit() {
+    if (!mounted) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final String restored = _preEditTranscript.trim().isNotEmpty
+        ? _preEditTranscript
+        : _transcript;
+    setState(() {
+      _transcript = restored;
+      _reviewController.text = restored;
+      _reviewController.selection = TextSelection.collapsed(
+        offset: restored.length,
+      );
+      _isEditingTranscript = false;
+      _autoSendLocked = true;
+      _statusOverride = 'I heard you say...';
+    });
   }
 
   @override
@@ -382,8 +437,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       setState(() {
         _isListeningPaused = false;
         _isReviewingTranscript = false;
+        _isEditingTranscript = false;
         _voiceState = VoiceOrbState.idle;
-        _statusOverride = "Didn't catch that — tap mic to try again";
+        _statusOverride = "I couldn't hear you clearly. Please try again.";
       });
       return;
     }
@@ -396,8 +452,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       );
       _isListeningPaused = true;
       _isReviewingTranscript = true;
+      _isEditingTranscript = false;
       _voiceState = VoiceOrbState.completed;
-      _statusOverride = 'Paused — tap Resume to keep talking or Send';
+      _statusOverride = 'I heard you say...';
     });
   }
 
@@ -428,7 +485,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     _userStoppedSession = true;
     setState(() {
       _voiceState = VoiceOrbState.idle;
-      _statusOverride = 'Stopped. Tap mic to talk';
+      _statusOverride = 'Ready to listen';
     });
   }
 
@@ -441,8 +498,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       setState(() {
         _isListeningPaused = false;
         _isReviewingTranscript = false;
+        _isEditingTranscript = false;
         _voiceState = VoiceOrbState.idle;
-        _statusOverride = "Didn't catch that — tap mic to try again";
+        _statusOverride = "I couldn't hear you clearly. Please try again.";
       });
       return;
     }
@@ -454,11 +512,10 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         offset: captured.length,
       );
       _isReviewingTranscript = true;
+      _isEditingTranscript = false;
       _isListeningPaused = fromManualPause;
       _voiceState = VoiceOrbState.completed;
-      _statusOverride = fromManualPause
-          ? 'Paused — edit or resume speaking'
-          : 'Review or edit your command';
+      _statusOverride = 'I heard you say...';
     });
 
     if (_autoSendEnabled && !fromManualPause && !_autoSendLocked) {
@@ -469,14 +526,20 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   Future<void> _confirmAndSendTranscript({
     bool continueHandsFree = false,
   }) async {
+    if (_submittedCurrentSpeech || _turnInFlight) {
+      return;
+    }
     HapticFeedback.lightImpact();
     _stopAutoSendCountdown(lockEditing: false);
     final String corrected = _reviewController.text.trim();
     if (corrected.isEmpty) {
       return;
     }
+    FocusScope.of(context).unfocus();
+    _submittedCurrentSpeech = true;
     setState(() {
       _isReviewingTranscript = false;
+      _isEditingTranscript = false;
       _isListeningPaused = false;
       _pausedTranscriptPrefix = '';
       _autoSendLocked = false;
@@ -487,12 +550,14 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   Future<void> _rerecordTranscript() async {
     HapticFeedback.lightImpact();
     _stopAutoSendCountdown(lockEditing: false);
+    FocusScope.of(context).unfocus();
     _pausedTranscriptPrefix = '';
     _reviewController.clear();
     _userStoppedSession = false;
     setState(() {
       _transcript = '';
       _isReviewingTranscript = false;
+      _isEditingTranscript = false;
       _isListeningPaused = false;
       _autoSendLocked = false;
     });
@@ -502,16 +567,24 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   void _clearTranscript() {
     HapticFeedback.lightImpact();
     _stopAutoSendCountdown(lockEditing: false);
+    if (_isEditingTranscript) {
+      _reviewController.clear();
+      setState(() {
+        _transcript = '';
+      });
+      return;
+    }
     unawaited(ref.read(voiceServiceProvider).cancelListening());
     _pausedTranscriptPrefix = '';
     _reviewController.clear();
     setState(() {
       _transcript = '';
       _isReviewingTranscript = false;
+      _isEditingTranscript = false;
       _isListeningPaused = false;
       _autoSendLocked = false;
       _voiceState = VoiceOrbState.idle;
-      _statusOverride = 'Tap orb to talk';
+      _statusOverride = 'Ready to listen';
     });
   }
 
@@ -540,10 +613,8 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
           setState(() {
             _micPermissionDenied = true;
             _voiceState = VoiceOrbState.idle;
-            _statusOverride = 'Microphone permission needed';
-            _errorText = perm == MicPermissionResult.permanentlyDenied
-                ? 'Microphone permission is permanently denied. Open Settings to enable it.'
-                : 'Microphone permission denied. Allow mic access or open Settings.';
+            _statusOverride = 'Microphone permission is needed to use voice.';
+            _errorText = 'Microphone permission is needed to use voice.';
           });
           return;
         }
@@ -560,6 +631,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       setState(() {
         _voiceState = VoiceOrbState.listening;
         _isReviewingTranscript = false;
+        _isEditingTranscript = false;
         _isListeningPaused = false;
         _autoSendLocked = appendToExisting;
         _transcript = prefix;
@@ -570,10 +642,8 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         _errorText = null;
         _isTunnelError = false;
         _statusOverride = keepPendingApproval
-            ? 'Listening for "Approve" or "Cancel"...'
-            : appendToExisting
-                ? 'Resuming speech...'
-                : 'Listening... Speak now';
+            ? 'Say "Approve" or "Cancel"'
+            : "I'm listening...";
         if (!keepPendingApproval && !appendToExisting) {
           _replyText = '';
           _activeAction = null;
@@ -628,7 +698,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
             } else {
               setState(() {
                 _voiceState = VoiceOrbState.idle;
-                _statusOverride = "Didn't catch that — tap mic to try again";
+                _statusOverride = "I couldn't hear you clearly. Please try again.";
               });
             }
           }
@@ -645,17 +715,21 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
               setState(() {
                 _voiceState = VoiceOrbState.idle;
                 _errorText = null;
-                _statusOverride = "Didn't catch that — tap mic to try again";
+                _statusOverride = "I couldn't hear you clearly. Please try again.";
               });
             }
             return;
           }
+          final bool isPerm = lower.contains('permission');
           setState(() {
             _voiceState = VoiceOrbState.idle;
-            _micPermissionDenied = lower.contains('permission');
-            _statusOverride = 'Tap orb to talk';
-            _errorText =
-                'Voice input unavailable ($message). You can type commands below.';
+            _micPermissionDenied = isPerm;
+            _statusOverride = isPerm
+                ? 'Microphone permission is needed to use voice.'
+                : "I couldn't hear you clearly. Please try again.";
+            _errorText = isPerm
+                ? 'Microphone permission is needed to use voice.'
+                : "I couldn't hear you clearly. Please try again.";
           });
         },
       );
@@ -663,7 +737,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       if (!started && mounted) {
         setState(() {
           _voiceState = VoiceOrbState.idle;
-          _statusOverride = 'Tap orb to talk';
+          _statusOverride = 'Ready to listen';
         });
       }
     } finally {
@@ -832,7 +906,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       _transcript = prompt;
       _replyText = '';
       _voiceState = VoiceOrbState.processing;
-      _statusOverride = 'Thinking & preparing action...';
+      _statusOverride = 'Sending your message...';
       _errorText = null;
       _isTunnelError = false;
       _activeAction = null;
@@ -851,7 +925,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         _guestAuthRequiredPrompt = true;
         _replyText = guestNotice;
         _voiceState = VoiceOrbState.speaking;
-        _statusOverride = 'Sign in required for personal actions';
+        _statusOverride = 'Sign in required';
       });
       await ref.read(voiceServiceProvider).playReplyAudio(
             guestNotice,
@@ -860,10 +934,16 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       if (mounted) {
         setState(() {
           _voiceState = VoiceOrbState.idle;
-          _statusOverride = 'Tap orb to talk';
+          _statusOverride = 'Ready to listen';
         });
       }
       return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _statusOverride = 'NEO AI is thinking...';
+      });
     }
 
     final List<Map<String, String>> recentHistory = _history.length > 10
@@ -894,9 +974,11 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     if (!response.success) {
       setState(() {
         _voiceState = VoiceOrbState.idle;
-        _statusOverride = 'Tap orb to talk';
-        _errorText = response.message;
+        _statusOverride = 'Something went wrong. Please try again.';
         _isTunnelError = response.isTunnelError;
+        _errorText = response.isTunnelError
+            ? response.message
+            : 'Something went wrong. Please try again.';
       });
       return;
     }
@@ -950,7 +1032,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       if (mounted && cycleId == _speakingCycleId) {
         setState(() {
           _voiceState = VoiceOrbState.idle;
-          _statusOverride = 'Tap orb to talk';
+          _statusOverride = 'Ready to listen';
         });
       }
       return;
@@ -960,7 +1042,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       _replyText = ChatApiService.cleanDisplayReply(response.message);
       _activeAction = action;
       _voiceState = VoiceOrbState.speaking;
-      _statusOverride = 'Speaking... (tap Stop or Interrupt)';
+      _statusOverride = "Here's your answer";
     });
 
     if (action != null && !action.requiresApproval) {
@@ -1012,7 +1094,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       if (targetRoute == 'open_history') {
         setState(() {
           _voiceState = VoiceOrbState.idle;
-          _statusOverride = 'Tap orb to talk';
+          _statusOverride = 'Ready to listen';
         });
         await _openSavedActionsSheet();
         return;
@@ -1075,7 +1157,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     if (allowContinueLoop && _handsFreeLoop && !_userStoppedSession) {
       setState(() {
         _voiceState = VoiceOrbState.completed;
-        _statusOverride = 'Listening again...';
+        _statusOverride = "I'm listening...";
       });
       _autoRelistenTimer = Timer(const Duration(milliseconds: 450), () {
         if (mounted && _handsFreeLoop && !_userStoppedSession && !_turnInFlight) {
@@ -1087,7 +1169,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
     setState(() {
       _voiceState = VoiceOrbState.completed;
-      _statusOverride = 'Ready';
+      _statusOverride = 'Ready to listen';
     });
 
     _idleResetTimer = Timer(const Duration(milliseconds: 1600), () {
@@ -1504,7 +1586,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                 );
           final String liveStatusLabel = _statusOverride ?? _voiceState.statusText;
 
-          final Widget centeredStatusPill = AnimatedSwitcher(
+          final Widget centeredStatusLabel = AnimatedSwitcher(
             duration: const Duration(milliseconds: 220),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
@@ -1520,30 +1602,15 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                 ),
               );
             },
-            child: Container(
+            child: Text(
+              liveStatusLabel,
               key: ValueKey<String>(liveStatusLabel),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 18,
-                vertical: 9,
-              ),
-              decoration: BoxDecoration(
-                color: colorScheme.surface,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: _voiceState == VoiceOrbState.idle
-                      ? colorScheme.outlineVariant.withValues(alpha: 0.55)
-                      : colorScheme.primary.withValues(alpha: 0.45),
-                ),
-              ),
-              child: Text(
-                liveStatusLabel,
-                textAlign: TextAlign.center,
-                style: textTheme.bodySmall?.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: _voiceState == VoiceOrbState.idle
-                      ? colorScheme.onSurfaceVariant
-                      : accentText,
-                ),
+              textAlign: TextAlign.center,
+              style: textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w500,
+                color: _voiceState == VoiceOrbState.idle
+                    ? colorScheme.onSurfaceVariant
+                    : accentText,
               ),
             ),
           );
@@ -1650,7 +1717,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                         color: NeoColors.warning,
                       ),
                       Text(
-                        'Microphone permission needed',
+                        'Microphone permission is needed to use voice.',
                         style: textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurface,
                           fontWeight: FontWeight.w500,
@@ -1700,7 +1767,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
               const SizedBox(height: NeoConstants.gutterSm),
               VoiceWaveform(state: _voiceState),
               const SizedBox(height: NeoConstants.gutterMd),
-              centeredStatusPill,
+              centeredStatusLabel,
               if (liveControlPills != null) ...<Widget>[
                 const SizedBox(height: NeoConstants.gutterSm),
                 liveControlPills,
@@ -1725,28 +1792,13 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                         isListening: _voiceState == VoiceOrbState.listening,
                         isPaused: _isListeningPaused,
                         isReviewing: _isReviewingTranscript,
-                        autoSendEnabled: _autoSendEnabled,
+                        isEditing: _isEditingTranscript,
                         isAutoSendActive: _autoSendController.isAnimating,
                         autoSendAnimation: _autoSendController,
                         hasText: _reviewController.text.trim().isNotEmpty,
-                        onToggleAutoSend: (bool value) {
-                          setState(() {
-                            _autoSendEnabled = value;
-                            if (!value) {
-                              _stopAutoSendCountdown(lockEditing: false);
-                            } else if (_isReviewingTranscript &&
-                                !_isListeningPaused &&
-                                !_autoSendLocked &&
-                                _reviewController.text.trim().isNotEmpty) {
-                              _autoSendController.forward(from: 0.0);
-                            }
-                          });
-                        },
-                        onInteractToEdit: _lockIntoEditMode,
-                        onRequestEditFocus: () {
-                          _lockIntoEditMode();
-                          _reviewFocusNode.requestFocus();
-                        },
+                        onStartEditing: _startInlineEdit,
+                        onSaveEditing: _saveInlineEdit,
+                        onCancelEditing: _cancelInlineEdit,
                         onSend: () => unawaited(_confirmAndSendTranscript()),
                         onResumeSpeaking: () => unawaited(_resumeSpeaking()),
                         onRerecord: () => unawaited(_rerecordTranscript()),
@@ -1938,17 +1990,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                     NeoCircleIconButton(
                       icon: Icons.keyboard_rounded,
                       tooltip: 'Switch to keyboard chat',
-                      onPressed: () {
-                        if (_isGuestSession) {
-                          unawaited(
-                            _showGuestSignInSheet(
-                              featureLabel: 'full chat workspace & saved history',
-                            ),
-                          );
-                          return;
-                        }
-                        context.go(AppRoutes.chat);
-                      },
+                      onPressed: () => context.go(AppRoutes.chat),
                     ),
                     SizedBox(
                       width: constraints.maxWidth < 260
@@ -2039,9 +2081,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
           final bool showGuestHeader =
               !isAuthenticated && startupState.isGuestMode;
           final Widget voiceHeader = NeoBackHeader(
-            fallbackRoute: startupState.hasCompletedOnboarding
-                ? AppRoutes.login
-                : AppRoutes.welcome,
+            fallbackRoute: AppRoutes.welcome,
             trailing: showGuestHeader
                 ? NeoHeaderChipButton(
                     label: 'Guest',
@@ -2052,6 +2092,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
           );
 
           return SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
               child: isLaptop

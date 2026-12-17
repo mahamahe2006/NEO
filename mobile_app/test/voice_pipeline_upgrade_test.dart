@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:neo_ai/core/theme/neo_theme.dart';
 import 'package:neo_ai/features/chat/presentation/chat_screen.dart';
 import 'package:neo_ai/features/voice_assistant/presentation/voice_orb_screen.dart';
+import 'package:neo_ai/features/voice_assistant/widgets/voice_orb_stage.dart';
 import 'package:neo_ai/features/voice_assistant/widgets/voice_transcript_review_card.dart';
 import 'package:neo_ai/services/api/chat_api_service.dart';
 import 'package:neo_ai/services/api/dio_client.dart';
@@ -144,11 +145,16 @@ void main() {
   });
 
   Widget wrapScreen({
+    Key? appKey,
     required _TestVoiceService voiceService,
     required _TestChatApiService chatApi,
     required _TestPermissionService permissionService,
+    ThemeMode themeMode = ThemeMode.dark,
+    Size viewportSize = const Size(420, 884),
+    EdgeInsets viewInsets = EdgeInsets.zero,
   }) {
     return ProviderScope(
+      key: appKey,
       overrides: [
         voiceServiceProvider.overrideWithValue(voiceService),
         chatApiServiceProvider.overrideWithValue(chatApi),
@@ -157,14 +163,20 @@ void main() {
       child: MaterialApp(
         theme: NeoTheme.lightTheme,
         darkTheme: NeoTheme.darkTheme,
-        themeMode: ThemeMode.dark,
-        home: const VoiceOrbScreen(),
+        themeMode: themeMode,
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: viewportSize,
+            viewInsets: viewInsets,
+          ),
+          child: const VoiceOrbScreen(),
+        ),
       ),
     );
   }
 
   testWidgets(
-      'Review & edit misheard transcript before sending; Auto 2.5s cancels on edit',
+      'Voice preview, inline edit (Save/Cancel), Speak again, 3s auto-send, manual Send & duplicate-send guard',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(420, 884);
     tester.view.devicePixelRatio = 1.0;
@@ -180,72 +192,104 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 200));
 
+    // Ready state uses natural human copy
+    expect(find.text("I'm ready. What would you like to do?"), findsOneWidget);
+
     // Tap start listening
     await tester.tap(find.byTooltip('Start voice assistant'));
     await tester.pump();
     expect(voice.startListeningCalls, 1);
 
-    // Emit partial + final misheard words -> MUST NOT auto-execute backend!
+    // Technical clutter labels must not exist
+    expect(find.text('Auto 3s'), findsNothing);
+    expect(find.text('Review & fix misheard words'), findsNothing);
+
+    // Emit partial + final misheard words -> preview card appears, no backend call yet
     voice.emitTranscript('Call');
     await tester.pump();
     expect(find.byType(VoiceTranscriptReviewCard), findsOneWidget);
     voice.emitTranscript('Call Rama', isFinal: true);
     await tester.pump();
 
-    // Auto 3s is active by default -> progress bar starts immediately,
-    // without calling backend at 0s
     expect(chat.sentPrompts, isEmpty);
-    expect(find.text('Auto 3s'), findsOneWidget);
+    expect(find.text('I heard you say...'), findsWidgets);
+    expect(find.textContaining('Sending in '), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('voice_transcript_preview')),
+      findsOneWidget,
+    );
+
+    // Tap recognized transcript preview -> pauses countdown & opens inline editor
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('voice_transcript_preview')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('voice_transcript_preview')),
+    );
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(
       find.byKey(const ValueKey<String>('voice_transcript_editor')),
       findsOneWidget,
     );
+    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
 
-    // Fix misheard "Call Rama" -> "Call Ram" (automatically cancels 3s countdown)
+    // Type edit then Cancel -> restores original "Call Rama" cleanly
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('voice_transcript_editor')),
+      'Temporary wrong text',
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(find.text('Call Rama'), findsOneWidget);
+    expect(chat.sentPrompts, isEmpty);
+
+    // Tap preview again -> fix "Call Rama" -> "Call Ram" and tap Save -> restarts 3s countdown
+    await tester.tap(
+      find.byKey(const ValueKey<String>('voice_transcript_preview')),
+    );
+    await tester.pump();
     await tester.enterText(
       find.byKey(const ValueKey<String>('voice_transcript_editor')),
       'Call Ram',
     );
     await tester.pump();
-    expect(find.byType(LinearProgressIndicator), findsNothing);
-
-    // Waiting > 3s after editing MUST NOT auto-send until user taps Send
-    await tester.pump(const Duration(seconds: 3));
-    expect(chat.sentPrompts, isEmpty);
-
-    await tester.ensureVisible(find.text('Send'));
-    await tester.tap(find.text('Send'));
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(chat.sentPrompts, <String>['Call Ram']);
-
-    // Next turn: Auto 3s is still active; tapping Edit cancels countdown cleanly
-    await tester.tap(find.byTooltip('Start voice assistant'));
-    await tester.pump();
-    voice.emitTranscript('Call Maha', isFinal: true);
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
     await tester.pump();
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Call Ram'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Edit'));
-    await tester.tap(find.text('Edit'));
+    // Rapid double-tap on Send + timer elapsed submits strictly once without duplicate calls
+    await tester.ensureVisible(find.text('Send'));
+    await tester.tap(find.text('Send'));
+    await tester.tap(find.text('Send'));
     await tester.pump();
-    expect(find.byType(LinearProgressIndicator), findsNothing);
-    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 3200));
+    expect(find.text('Send'), findsNothing);
     expect(chat.sentPrompts, <String>['Call Ram']);
 
-    // Re-record restarts listening cleanly
-    await tester.ensureVisible(find.text('Re-record'));
-    await tester.tap(find.text('Re-record'));
+    // Tap Speak again -> restarts listening cleanly; whitespace-only is never sent
+    await tester.tap(find.byTooltip('Start voice assistant'));
+    await tester.pump();
+    voice.emitTranscript('Call Priya', isFinal: true);
+    await tester.pump();
+    await tester.ensureVisible(find.text('Speak again'));
+    await tester.tap(find.text('Speak again'));
     await tester.pump();
     expect(voice.startListeningCalls, 3);
 
-    // Untouched for 3s -> automatically sends without manual Send!
+    // Leave recognized speech untouched for 3s -> automatically sends!
     voice.emitTranscript('Set alarm 7 AM', isFinal: true);
     await tester.pump();
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 3100));
     await tester.pump(const Duration(milliseconds: 150));
-    expect(chat.sentPrompts.last, 'Set alarm 7 AM');
+    expect(chat.sentPrompts, <String>['Call Ram', 'Set alarm 7 AM']);
   });
 
   testWidgets(
@@ -281,17 +325,14 @@ void main() {
     expect(chat.sentPrompts, isEmpty);
     expect(find.text('Resume'), findsOneWidget);
 
-    // Tap Resume -> appends new speech onto preserved prefix
+    // Tap Resume -> appends new speech onto preserved prefix cleanly
     await tester.ensureVisible(find.text('Resume'));
     await tester.tap(find.text('Resume'));
     await tester.pump();
     voice.emitTranscript('with Priya', isFinal: true);
     await tester.pump();
 
-    final TextFormField editor = tester.widget<TextFormField>(
-      find.byKey(const ValueKey<String>('voice_transcript_editor')),
-    );
-    expect(editor.controller?.text, 'Open Google Meet with Priya');
+    expect(find.text('Open Google Meet with Priya'), findsOneWidget);
   });
 
   testWidgets(
@@ -331,7 +372,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('voice_stop_tts_button')));
     await tester.pump();
     expect(voice.stopSpeakingCalls, 1);
-    expect(find.text('Stopped. Tap mic to talk'), findsOneWidget);
+    expect(find.text('Ready to listen'), findsOneWidget);
 
     // Speak again -> tap Speak Now barge-in -> stops TTS & starts mic immediately
     voice.speakCompleter = Completer<void>();
@@ -378,14 +419,14 @@ void main() {
     await tester.pump();
     expect(perm.openSettingsCalls, 1);
 
-    // Grant mic -> test error_no_match recovery
+    // Grant mic -> test error_no_match recovery shows friendly message
     perm.result = MicPermissionResult.granted;
     await tester.tap(find.byTooltip('Start voice assistant'));
     await tester.pump();
     voice.emitError('error_no_match');
     await tester.pump();
     expect(
-      find.text("Didn't catch that — tap mic to try again"),
+      find.text("I couldn't hear you clearly. Please try again."),
       findsOneWidget,
     );
 
@@ -475,5 +516,42 @@ void main() {
     await tester.pump(const Duration(milliseconds: 3100));
     await tester.pumpAndSettle();
     expect(chat.sentPrompts, <String>['Call Ram', 'Check weather today']);
+  });
+
+  testWidgets(
+      'Voice screen renders cleanly in Light & Dark themes on 360x640 with open keyboard and ignores empty transcripts',
+      (WidgetTester tester) async {
+    for (final ThemeMode mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final _TestVoiceService voice = _TestVoiceService();
+      final _TestChatApiService chat = _TestChatApiService();
+      final _TestPermissionService perm =
+          _TestPermissionService(result: MicPermissionResult.granted);
+
+      await tester.pumpWidget(
+        wrapScreen(
+          appKey: ValueKey<ThemeMode>(mode),
+          voiceService: voice,
+          chatApi: chat,
+          permissionService: perm,
+          themeMode: mode,
+          viewportSize: const Size(360, 640),
+          viewInsets: const EdgeInsets.only(bottom: 240),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byType(VoiceOrbStage));
+      await tester.pump();
+      // Empty / whitespace transcript must never submit
+      voice.emitTranscript('   ', isFinal: true);
+      await tester.pump();
+      expect(chat.sentPrompts, isEmpty);
+      expect(tester.takeException(), isNull);
+    }
   });
 }

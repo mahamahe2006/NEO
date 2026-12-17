@@ -7,11 +7,11 @@ import '../../../shared/widgets/neo_emblem_view.dart';
 
 /// Five animated voice interaction states matching the NEO AI Voice Orb design.
 enum VoiceOrbState {
-  idle('Idle', 'Tap to talk'),
-  listening('Listening', 'Listening...'),
-  processing('Processing', 'Processing...'),
-  speaking('Speaking', 'Speaking...'),
-  completed('Completed', 'Ready');
+  idle('Idle', "I'm ready. What would you like to do?"),
+  listening('Listening', "I'm listening..."),
+  processing('Processing', 'NEO AI is thinking...'),
+  speaking('Speaking', "Here's your answer"),
+  completed('Completed', 'Ready to listen');
 
   const VoiceOrbState(this.label, this.statusText);
   final String label;

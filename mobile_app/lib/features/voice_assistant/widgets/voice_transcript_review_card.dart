@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/theme/neo_colors.dart';
 
-/// Obsidian-and-Amber live speech transcript & post-utterance review card.
-///
-/// Streams live partial words while listening, then transitions into an editable
-/// [TextFormField] with 3s auto-send progress bar, Pause/Resume speech
-/// continuation, Edit focus lock, Re-record/Clear, and Send confirmation.
+/// Clean, human-friendly voice transcript card:
+/// - Streams live recognized words while listening ("I'm listening...")
+/// - Shows a simple tappable message preview ("I heard you say...") with a subtle
+///   3-second "Sending in X seconds..." indicator, "Speak again", and "Send"
+/// - Tapping the preview opens a lightweight inline editor with "Save" and "Cancel"
 class VoiceTranscriptReviewCard extends StatelessWidget {
   const VoiceTranscriptReviewCard({
     super.key,
@@ -16,13 +16,13 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
     required this.isListening,
     required this.isPaused,
     required this.isReviewing,
-    required this.autoSendEnabled,
+    required this.isEditing,
     required this.isAutoSendActive,
     required this.autoSendAnimation,
     required this.hasText,
-    required this.onToggleAutoSend,
-    required this.onInteractToEdit,
-    required this.onRequestEditFocus,
+    required this.onStartEditing,
+    required this.onSaveEditing,
+    required this.onCancelEditing,
     required this.onSend,
     required this.onResumeSpeaking,
     required this.onRerecord,
@@ -34,13 +34,13 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
   final bool isListening;
   final bool isPaused;
   final bool isReviewing;
-  final bool autoSendEnabled;
+  final bool isEditing;
   final bool isAutoSendActive;
   final Animation<double> autoSendAnimation;
   final bool hasText;
-  final ValueChanged<bool> onToggleAutoSend;
-  final VoidCallback onInteractToEdit;
-  final VoidCallback onRequestEditFocus;
+  final VoidCallback onStartEditing;
+  final VoidCallback onSaveEditing;
+  final VoidCallback onCancelEditing;
   final VoidCallback onSend;
   final VoidCallback onResumeSpeaking;
   final VoidCallback onRerecord;
@@ -48,28 +48,25 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme colorScheme = theme.colorScheme;
-    final TextTheme textTheme = theme.textTheme;
-    final Color accentText = NeoColors.accentTextFor(context);
-    final bool isDark = theme.brightness == Brightness.dark;
+    final NeoSemanticColors colors = NeoColors.of(context);
+    final TextTheme textTheme = Theme.of(context).textTheme;
 
-    final String statusLabel = isListening
-        ? 'Listening live...'
-        : isPaused
-            ? 'Paused — edit or resume'
-            : 'Review & fix misheard words';
+    final String headerLabel = isListening
+        ? "I'm listening..."
+        : isEditing
+            ? 'Edit what NEO AI heard'
+            : 'I heard you say...';
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(NeoSpacing.lg),
       decoration: BoxDecoration(
-        color: isDark ? NeoColors.darkSurfaceLow : colorScheme.surface,
-        borderRadius: BorderRadius.circular(NeoConstants.radiusLg),
+        color: colors.surfaceLow,
+        borderRadius: BorderRadius.circular(NeoRadii.lg),
         border: Border.all(
-          color: (isListening || isReviewing || isPaused)
-              ? colorScheme.primary.withValues(alpha: 0.45)
-              : colorScheme.outlineVariant.withValues(alpha: 0.55),
+          color: (isListening || isEditing)
+              ? colors.primary.withValues(alpha: NeoMetrics.borderAlphaDefault)
+              : colors.divider,
         ),
       ),
       child: Column(
@@ -81,75 +78,32 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
               Icon(
                 isListening
                     ? Icons.graphic_eq_rounded
-                    : isPaused
-                        ? Icons.pause_circle_outline_rounded
-                        : Icons.edit_note_rounded,
-                size: 17,
-                color: accentText,
+                    : isEditing
+                        ? Icons.edit_rounded
+                        : Icons.chat_bubble_outline_rounded,
+                size: 16,
+                color: colors.primaryText,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: NeoSpacing.sm),
               Expanded(
                 child: Text(
-                  statusLabel,
+                  headerLabel,
                   style: textTheme.labelMedium?.copyWith(
-                    color: accentText,
+                    color: colors.primaryText,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              Tooltip(
-                message: 'Auto-send after 3s when untouched',
-                child: InkWell(
-                  onTap: () => onToggleAutoSend(!autoSendEnabled),
-                  borderRadius: BorderRadius.circular(999),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: autoSendEnabled
-                          ? colorScheme.primary.withValues(alpha: 0.16)
-                          : colorScheme.surfaceContainerHighest.withValues(
-                              alpha: 0.5,
-                            ),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: autoSendEnabled
-                            ? colorScheme.primary.withValues(alpha: 0.6)
-                            : colorScheme.outlineVariant.withValues(alpha: 0.5),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          autoSendEnabled
-                              ? Icons.timer_rounded
-                              : Icons.timer_off_outlined,
-                          size: 13,
-                          color: autoSendEnabled
-                              ? accentText
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Auto 3s',
-                          style: textTheme.labelSmall?.copyWith(
-                            color: autoSendEnabled
-                                ? accentText
-                                : colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
+              if (!isListening && !isEditing && hasText)
+                Text(
+                  'Tap text to edit',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: colors.textTertiary,
                   ),
                 ),
-              ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: NeoSpacing.md),
           if (isListening)
             AnimatedBuilder(
               animation: controller,
@@ -158,26 +112,19 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
                 return Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
+                    horizontal: NeoSpacing.md,
+                    vertical: NeoSpacing.md,
                   ),
                   decoration: BoxDecoration(
-                    color: isDark
-                        ? NeoColors.darkSurfaceContainer
-                        : NeoColors.lightSurfaceLow,
-                    borderRadius: BorderRadius.circular(NeoConstants.radiusMd),
-                    border: Border.all(
-                      color: colorScheme.outlineVariant.withValues(alpha: 0.45),
-                    ),
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(NeoRadii.md),
                   ),
                   child: Text(
-                    liveWords.isEmpty
-                        ? 'Listening... speak naturally.'
-                        : liveWords,
-                    style: textTheme.bodyMedium?.copyWith(
+                    liveWords.isEmpty ? 'Speak naturally...' : liveWords,
+                    style: textTheme.bodyLarge?.copyWith(
                       color: liveWords.isEmpty
-                          ? colorScheme.onSurfaceVariant
-                          : colorScheme.onSurface,
+                          ? colors.textSecondary
+                          : colors.textPrimary,
                       fontStyle: liveWords.isEmpty
                           ? FontStyle.italic
                           : FontStyle.normal,
@@ -186,91 +133,134 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
                 );
               },
             )
-          else ...<Widget>[
+          else if (isEditing) ...<Widget>[
             TextFormField(
               key: const ValueKey<String>('voice_transcript_editor'),
               controller: controller,
               focusNode: focusNode,
+              autofocus: true,
               minLines: 1,
               maxLines: 4,
               textInputAction: TextInputAction.send,
-              onTap: onInteractToEdit,
-              onChanged: (_) => onInteractToEdit(),
               onFieldSubmitted: (_) {
                 if (controller.text.trim().isNotEmpty) {
                   onSend();
                 }
               },
-              style: textTheme.bodyMedium,
+              style: textTheme.bodyLarge,
               decoration: InputDecoration(
-                hintText: 'Edit your voice command...',
-                filled: true,
-                fillColor: isDark
-                    ? NeoColors.darkSurfaceContainer
-                    : NeoColors.lightSurfaceLow,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(NeoConstants.radiusMd),
-                  borderSide: BorderSide(
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-                  ),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(NeoConstants.radiusMd),
-                  borderSide: BorderSide(
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-                  ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(NeoConstants.radiusMd),
-                  borderSide: BorderSide(
-                    color: colorScheme.primary,
-                    width: 1.4,
-                  ),
-                ),
+                hintText: 'Type what you meant to say...',
                 suffixIcon: hasText
                     ? IconButton(
-                        tooltip: 'Clear transcript',
+                        tooltip: 'Clear text',
                         onPressed: onClear,
                         icon: Icon(
                           Icons.close_rounded,
                           size: 18,
-                          color: colorScheme.onSurfaceVariant,
+                          color: colors.textSecondary,
                         ),
                       )
                     : null,
               ),
             ),
+            const SizedBox(height: NeoSpacing.md),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                OutlinedButton(
+                  onPressed: onCancelEditing,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: NeoSpacing.lg,
+                      vertical: NeoSpacing.sm,
+                    ),
+                  ),
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: NeoSpacing.sm),
+                FilledButton(
+                  onPressed: hasText ? onSaveEditing : null,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: NeoSpacing.lg,
+                      vertical: NeoSpacing.sm,
+                    ),
+                  ),
+                  child: const Text('Save'),
+                ),
+              ],
+            ),
+          ] else ...<Widget>[
+            Material(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(NeoRadii.md),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey<String>('voice_transcript_preview'),
+                onTap: onStartEditing,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: NeoSpacing.md,
+                    vertical: NeoSpacing.md,
+                  ),
+                  child: AnimatedBuilder(
+                    animation: controller,
+                    builder: (BuildContext context, _) {
+                      final String previewText = controller.text.trim();
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              previewText,
+                              style: textTheme.bodyLarge?.copyWith(
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: NeoSpacing.sm),
+                          Icon(
+                            Icons.edit_outlined,
+                            size: 16,
+                            color: colors.textTertiary,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
             if (isAutoSendActive) ...<Widget>[
-              const SizedBox(height: 8),
+              const SizedBox(height: NeoSpacing.sm),
               AnimatedBuilder(
                 animation: autoSendAnimation,
                 builder: (BuildContext context, _) {
                   final int remainingSec =
                       (3 * (1.0 - autoSendAnimation.value)).ceil().clamp(1, 3);
+                  final String unit =
+                      remainingSec == 1 ? 'second' : 'seconds';
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(NeoRadii.pill),
                         child: LinearProgressIndicator(
                           value: (1.0 - autoSendAnimation.value).clamp(0.0, 1.0),
-                          minHeight: 4,
-                          backgroundColor: colorScheme.outlineVariant
-                              .withValues(alpha: 0.35),
+                          minHeight: 2.5,
+                          backgroundColor: colors.divider,
                           valueColor: AlwaysStoppedAnimation<Color>(
-                            colorScheme.primary,
+                            colors.primary,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: NeoSpacing.xs),
                       Text(
-                        'Auto-sending in ${remainingSec}s — tap text to edit',
+                        'Sending in $remainingSec $unit...',
                         style: textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                          color: colors.textTertiary,
                         ),
                       ),
                     ],
@@ -278,64 +268,46 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
                 },
               ),
             ],
-            const SizedBox(height: 10),
+            const SizedBox(height: NeoSpacing.md),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: NeoSpacing.sm,
+              runSpacing: NeoSpacing.sm,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
-                OutlinedButton.icon(
-                  onPressed: onRequestEditFocus,
-                  icon: const Icon(Icons.edit_rounded, size: 16),
-                  label: const Text('Edit'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colorScheme.onSurface,
-                    side: BorderSide(
-                      color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
                 if (isPaused)
                   OutlinedButton.icon(
                     onPressed: onResumeSpeaking,
-                    icon: Icon(Icons.mic_rounded, size: 16, color: accentText),
+                    icon: Icon(
+                      Icons.mic_rounded,
+                      size: 16,
+                      color: colors.primaryText,
+                    ),
                     label: Text(
                       'Resume',
-                      style: TextStyle(color: accentText),
+                      style: TextStyle(color: colors.primaryText),
                     ),
                     style: OutlinedButton.styleFrom(
-                      side: BorderSide(
-                        color: colorScheme.primary.withValues(alpha: 0.65),
-                      ),
+                      minimumSize: const Size(0, 40),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+                        horizontal: NeoSpacing.md,
+                        vertical: NeoSpacing.sm,
                       ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   ),
                 OutlinedButton.icon(
                   onPressed: onRerecord,
-                  icon: const Icon(Icons.refresh_rounded, size: 16),
-                  label: const Text('Re-record'),
+                  icon: Icon(
+                    Icons.mic_rounded,
+                    size: 16,
+                    color: colors.textSecondary,
+                  ),
+                  label: const Text('Speak again'),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: colorScheme.onSurfaceVariant,
-                    side: BorderSide(
-                      color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-                    ),
+                    minimumSize: const Size(0, 40),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                      horizontal: NeoSpacing.md,
+                      vertical: NeoSpacing.sm,
                     ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                 ),
                 FilledButton.icon(
@@ -343,14 +315,11 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
                   icon: const Icon(Icons.arrow_upward_rounded, size: 17),
                   label: const Text('Send'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: colorScheme.onPrimary,
+                    minimumSize: const Size(0, 40),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
+                      horizontal: NeoSpacing.lg,
+                      vertical: NeoSpacing.sm,
                     ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                 ),
               ],
