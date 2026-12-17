@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -104,9 +105,13 @@ class AutomationService {
             message: 'Missing target screen route.',
           );
         }
+        final String resolvedRoute = route == 'toggle_theme' &&
+                (action.payload['theme'] ?? '').toString().trim().isNotEmpty
+            ? 'toggle_theme_${action.payload['theme']}'
+            : route;
         return AutomationExecutionResult(
           executed: true,
-          navigateRoute: route,
+          navigateRoute: resolvedRoute,
           message: 'Opening ${action.title}...',
         );
 
@@ -201,6 +206,12 @@ class AutomationService {
 
       case 'open_phone_app':
         return _executeOpenPhoneApp(action);
+
+      case 'share_contact_number':
+        return _executeShareContactNumber(action);
+
+      case 'screen_ui_action':
+        return _executeScreenUiAction(action);
 
       case 'send_sms':
         if ((action.payload['channel'] ?? '').toString().toLowerCase() ==
@@ -899,6 +910,127 @@ class AutomationService {
     return (
       startMs: start.millisecondsSinceEpoch,
       endMs: end.millisecondsSinceEpoch,
+    );
+  }
+
+  Future<AutomationExecutionResult> _executeShareContactNumber(
+    AgentActionModel action,
+  ) async {
+    final String rawSource =
+        (action.payload['source_contact'] ?? '').toString().trim();
+    final String recipient =
+        (action.payload['recipient'] ?? '').toString().trim();
+    final String channel =
+        (action.payload['channel'] ?? 'whatsapp').toString().toLowerCase();
+
+    if (rawSource.isEmpty || recipient.isEmpty) {
+      return const AutomationExecutionResult(
+        executed: false,
+        message: 'Missing source contact or recipient.',
+      );
+    }
+
+    final match = await _actionHandler.lookupContactNumber(rawSource);
+    if (!match.granted) {
+      return AutomationExecutionResult(
+        executed: false,
+        message: match.errorMessage ?? 'Contacts permission is required.',
+      );
+    }
+    if (match.phoneNumber == null || match.phoneNumber!.trim().isEmpty) {
+      return AutomationExecutionResult(
+        executed: false,
+        message:
+            match.errorMessage ?? 'Could not find a phone number for "$rawSource".',
+      );
+    }
+
+    final String sourceName = (match.displayName ?? rawSource).trim();
+    final String phoneNumber = match.phoneNumber!.trim();
+    final String shareText = '$sourceName: $phoneNumber';
+
+    try {
+      await Clipboard.setData(ClipboardData(text: shareText));
+    } catch (_) {}
+
+    if (channel == 'sms') {
+      final recMatch = await _actionHandler.lookupContactNumber(recipient);
+      final String targetDigits = recMatch.phoneNumber ?? recipient;
+      final Uri smsUri = Uri.parse(
+        'sms:$targetDigits?body=${Uri.encodeComponent(shareText)}',
+      );
+      final bool launched = await launchUrl(
+        smsUri,
+        mode: LaunchMode.externalApplication,
+      );
+      return AutomationExecutionResult(
+        executed: launched,
+        message: launched
+            ? 'Copied $sourceName ($phoneNumber) and opened SMS to $recipient.'
+            : 'Copied $sourceName ($phoneNumber), could not open SMS.',
+      );
+    }
+
+    final AgentActionModel waAction = AgentActionModel(
+      id: action.id,
+      name: 'send_sms',
+      title: 'WhatsApp Auto-Send',
+      subtitle: 'To $recipient: $shareText',
+      payload: <String, dynamic>{
+        'recipient': recipient,
+        'message': shareText,
+        'channel': 'whatsapp',
+        'auto_send': true,
+      },
+      requiresApproval: false,
+      approvalStatus: 'approved',
+      executionStatus: 'queued',
+    );
+    return _executeWhatsAppChat(waAction);
+  }
+
+  Future<AutomationExecutionResult> _executeScreenUiAction(
+    AgentActionModel action,
+  ) async {
+    if (!_phoneAutomationService.isSupportedPlatform) {
+      return const AutomationExecutionResult(
+        executed: false,
+        message: 'Screen UI automation runs on Android devices.',
+      );
+    }
+    final bool enabled = await _phoneAutomationService.isAccessibilityEnabled();
+    if (!enabled) {
+      return const AutomationExecutionResult(
+        executed: false,
+        requiresAccessibilitySetup: true,
+        message:
+            'NEO AI Accessibility Service is disabled. Enable it in Settings to automate across screens.',
+      );
+    }
+
+    final List<Map<String, dynamic>> steps = action.automationSteps;
+    if (steps.isEmpty) {
+      return const AutomationExecutionResult(
+        executed: false,
+        message: 'No screen automation steps provided.',
+      );
+    }
+
+    final PhoneAutomationResult res = await _phoneAutomationService.runAutomation(
+      packageName: '',
+      steps: steps,
+    );
+    if (action.id != null) {
+      await _chatApiService.updateActionStatus(
+        action.id!,
+        approvalStatus: 'approved',
+        executionStatus: res.success ? 'succeeded' : 'failed',
+      );
+    }
+    return AutomationExecutionResult(
+      executed: res.success,
+      requiresAccessibilitySetup: res.needsAccessibility,
+      message: res.success ? '${action.title} completed.' : res.message,
     );
   }
 

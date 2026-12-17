@@ -1,10 +1,12 @@
 package com.example.neo_ai
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -350,6 +352,49 @@ class NeoAccessibilityService : AccessibilityService() {
                 )
             }
 
+            "SCROLL" -> {
+                val direction = (step["direction"] ?: step["target"] ?: "DOWN").toString().trim()
+                val ok = performScroll(direction)
+                mainHandler.postDelayed({
+                    runStepAt(steps, index + 1, if (ok) completedCount + 1 else completedCount, capturedValue, onComplete)
+                }, 450L)
+            }
+
+            "GLOBAL_BACK" -> {
+                val ok = performGlobalAction(GLOBAL_ACTION_BACK)
+                mainHandler.postDelayed({
+                    runStepAt(steps, index + 1, if (ok) completedCount + 1 else completedCount, capturedValue, onComplete)
+                }, 450L)
+            }
+
+            "GLOBAL_HOME" -> {
+                val ok = performGlobalAction(GLOBAL_ACTION_HOME)
+                mainHandler.postDelayed({
+                    runStepAt(steps, index + 1, if (ok) completedCount + 1 else completedCount, capturedValue, onComplete)
+                }, 450L)
+            }
+
+            "GLOBAL_RECENTS" -> {
+                val ok = performGlobalAction(GLOBAL_ACTION_RECENTS)
+                mainHandler.postDelayed({
+                    runStepAt(steps, index + 1, if (ok) completedCount + 1 else completedCount, capturedValue, onComplete)
+                }, 450L)
+            }
+
+            "GLOBAL_NOTIFICATIONS" -> {
+                val ok = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+                mainHandler.postDelayed({
+                    runStepAt(steps, index + 1, if (ok) completedCount + 1 else completedCount, capturedValue, onComplete)
+                }, 450L)
+            }
+
+            "PASTE_CLIPBOARD" -> {
+                val ok = pasteFromClipboard()
+                mainHandler.postDelayed({
+                    runStepAt(steps, index + 1, if (ok) completedCount + 1 else completedCount, capturedValue, onComplete)
+                }, 450L)
+            }
+
             else -> {
                 mainHandler.postDelayed({
                     runStepAt(steps, index + 1, completedCount, capturedValue, onComplete)
@@ -420,7 +465,65 @@ class NeoAccessibilityService : AccessibilityService() {
         return results
     }
 
+    private fun performScroll(direction: String): Boolean {
+        val dir = direction.trim().uppercase()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val dm = resources.displayMetrics
+            val cx = dm.widthPixels / 2f
+            val cy = dm.heightPixels / 2f
+            val path = Path()
+            when (dir) {
+                "UP" -> {
+                    path.moveTo(cx, dm.heightPixels * 0.30f)
+                    path.lineTo(cx, dm.heightPixels * 0.78f)
+                }
+                "LEFT" -> {
+                    path.moveTo(dm.widthPixels * 0.80f, cy)
+                    path.lineTo(dm.widthPixels * 0.20f, cy)
+                }
+                "RIGHT" -> {
+                    path.moveTo(dm.widthPixels * 0.20f, cy)
+                    path.lineTo(dm.widthPixels * 0.80f, cy)
+                }
+                else -> {
+                    path.moveTo(cx, dm.heightPixels * 0.75f)
+                    path.lineTo(cx, dm.heightPixels * 0.25f)
+                }
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, 320L))
+                .build()
+            if (dispatchGesture(gesture, null, null)) {
+                return true
+            }
+        }
+        val root = activeRootNode() ?: return false
+        val scrollable = findFirstNode(root) { it.isScrollable } ?: return false
+        val action = if (dir == "UP" || dir == "LEFT") {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        } else {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        }
+        return scrollable.performAction(action)
+    }
+
+    private fun pasteFromClipboard(): Boolean {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        val clip = clipboard.primaryClip ?: return false
+        if (clip.itemCount == 0) return false
+        val value = clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+        if (value.isEmpty()) return false
+        return setTextByHintOrLabel("", value)
+    }
+
     private fun matchesInputLabel(node: AccessibilityNodeInfo, label: String): Boolean {
+        val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+        if (label.equals("message", ignoreCase = true) && viewId.endsWith(":id/entry")) {
+            return true
+        }
+        if (label.equals("search", ignoreCase = true) && viewId.endsWith(":id/search_src_text")) {
+            return true
+        }
         val metadata = buildInputMetadata(node)
         return metadata.contains(label, ignoreCase = true)
     }

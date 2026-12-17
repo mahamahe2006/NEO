@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
+import '../../../core/theme/theme_provider.dart';
 import '../../../services/api/api_config.dart';
 import '../../../services/api/chat_api_service.dart';
 import '../../../services/api/permission_service.dart';
@@ -1099,7 +1100,11 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         await _openSavedActionsSheet();
         return;
       }
-      if (targetRoute != AppRoutes.voiceOrb) {
+      if (targetRoute.startsWith('toggle_theme')) {
+        ref.read(themeModeProvider.notifier).setTheme(
+              targetRoute.endsWith('_dark') ? ThemeMode.dark : ThemeMode.light,
+            );
+      } else if (targetRoute != AppRoutes.voiceOrb) {
         await Future<void>.delayed(const Duration(milliseconds: 350));
         if (mounted) {
           context.go(targetRoute);
@@ -1255,7 +1260,11 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         await _openSavedActionsSheet();
         return;
       }
-      if (targetRoute != AppRoutes.voiceOrb) {
+      if (targetRoute.startsWith('toggle_theme')) {
+        ref.read(themeModeProvider.notifier).setTheme(
+              targetRoute.endsWith('_dark') ? ThemeMode.dark : ThemeMode.light,
+            );
+      } else if (targetRoute != AppRoutes.voiceOrb) {
         await Future<void>.delayed(const Duration(milliseconds: 250));
         if (mounted) {
           context.go(targetRoute);
