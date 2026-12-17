@@ -6,7 +6,7 @@ import '../../../core/theme/neo_colors.dart';
 /// Obsidian-and-Amber live speech transcript & post-utterance review card.
 ///
 /// Streams live partial words while listening, then transitions into an editable
-/// [TextFormField] with optional 2.5s auto-send progress bar, Pause/Resume speech
+/// [TextFormField] with 3s auto-send progress bar, Pause/Resume speech
 /// continuation, Edit focus lock, Re-record/Clear, and Send confirmation.
 class VoiceTranscriptReviewCard extends StatelessWidget {
   const VoiceTranscriptReviewCard({
@@ -98,7 +98,7 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
                 ),
               ),
               Tooltip(
-                message: 'Auto-send after 2.5s when untouched',
+                message: 'Auto-send after 3s when untouched',
                 child: InkWell(
                   onTap: () => onToggleAutoSend(!autoSendEnabled),
                   borderRadius: BorderRadius.circular(999),
@@ -134,7 +134,7 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          'Auto 2.5s',
+                          'Auto 3s',
                           style: textTheme.labelSmall?.copyWith(
                             color: autoSendEnabled
                                 ? accentText
@@ -249,6 +249,8 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
               AnimatedBuilder(
                 animation: autoSendAnimation,
                 builder: (BuildContext context, _) {
+                  final int remainingSec =
+                      (3 * (1.0 - autoSendAnimation.value)).ceil().clamp(1, 3);
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
@@ -266,7 +268,7 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Auto-sending shortly — tap text to edit',
+                        'Auto-sending in ${remainingSec}s — tap text to edit',
                         style: textTheme.labelSmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),

@@ -92,16 +92,16 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
       }
 
-      // 1. Splash Screen – NEO AI Amber & Wabi Light theme toggle
+      // 1. Splash Screen – defaults to Light (white) theme & toggles to Dark
       expect(find.byType(SplashAmberScreen), findsOneWidget);
       expect(find.text('NEO AI'), findsOneWidget);
       expect(find.text('Tap orb to morph'), findsOneWidget);
-      expect(find.byTooltip('Switch to Light Theme'), findsOneWidget);
-
-      await tapAndWait(find.byTooltip('Switch to Light Theme'));
       expect(find.byTooltip('Switch to Dark Theme'), findsOneWidget);
+
       await tapAndWait(find.byTooltip('Switch to Dark Theme'));
       expect(find.byTooltip('Switch to Light Theme'), findsOneWidget);
+      await tapAndWait(find.byTooltip('Switch to Light Theme'));
+      expect(find.byTooltip('Switch to Dark Theme'), findsOneWidget);
 
       await tester.ensureVisible(find.byType(LiquidOrbCta));
       await tester.tap(find.byType(LiquidOrbCta));

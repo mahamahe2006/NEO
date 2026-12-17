@@ -44,21 +44,108 @@ class ChatScreen extends ConsumerStatefulWidget {
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends ConsumerState<ChatScreen> {
+class _ChatScreenState extends ConsumerState<ChatScreen>
+    with SingleTickerProviderStateMixin {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _inputController = TextEditingController();
   final FocusNode _inputFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
   final ImagePicker _imagePicker = ImagePicker();
 
+  late final AnimationController _voiceAutoSendController;
+
   final List<ChatAttachment> _pendingAttachments = <ChatAttachment>[];
   bool _desktopSidebarOpen = true;
   bool _isListeningMic = false;
-  bool _voiceSubmissionQueued = false;
+  bool _isVoicePendingAutoSend = false;
+  bool _isUpdatingVoiceText = false;
   int _attachmentCounter = 1;
 
   @override
+  void initState() {
+    super.initState();
+    _voiceAutoSendController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 3),
+    )..addStatusListener(_onVoiceAutoSendStatus);
+    _inputFocusNode.addListener(_onInputFocusChanged);
+    _inputController.addListener(_onInputControllerChanged);
+  }
+
+  void _onInputFocusChanged() {
+    if (_inputFocusNode.hasFocus && _isVoicePendingAutoSend) {
+      _cancelChatVoiceAutoSend();
+    }
+  }
+
+  void _onInputControllerChanged() {
+    if (_isUpdatingVoiceText || !_isVoicePendingAutoSend) {
+      return;
+    }
+    // User typed or modified the voice text manually -> cancel auto-send.
+    _cancelChatVoiceAutoSend();
+  }
+
+  void _onVoiceAutoSendStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed &&
+        mounted &&
+        _isVoicePendingAutoSend) {
+      final String pending = _inputController.text.trim();
+      setState(() => _isVoicePendingAutoSend = false);
+      if (pending.isNotEmpty) {
+        _inputController.clear();
+        unawaited(_handleSend(presetText: pending, fromVoice: true));
+      }
+    }
+  }
+
+  void _startChatVoiceAutoSend(String capturedText) {
+    final String trimmed = capturedText.trim();
+    if (trimmed.isEmpty) {
+      setState(() {
+        _isListeningMic = false;
+        _isVoicePendingAutoSend = false;
+      });
+      return;
+    }
+    _isUpdatingVoiceText = true;
+    _inputController.text = trimmed;
+    _inputController.selection = TextSelection.fromPosition(
+      TextPosition(offset: trimmed.length),
+    );
+    _isUpdatingVoiceText = false;
+
+    setState(() {
+      _isListeningMic = false;
+      _isVoicePendingAutoSend = true;
+    });
+    _voiceAutoSendController.forward(from: 0.0);
+  }
+
+  void _cancelChatVoiceAutoSend({bool clearText = false}) {
+    if (_voiceAutoSendController.isAnimating ||
+        _voiceAutoSendController.value > 0) {
+      _voiceAutoSendController.stop();
+      _voiceAutoSendController.reset();
+    }
+    if (clearText) {
+      _isUpdatingVoiceText = true;
+      _inputController.clear();
+      _isUpdatingVoiceText = false;
+    }
+    if (_isVoicePendingAutoSend && mounted) {
+      setState(() => _isVoicePendingAutoSend = false);
+    } else {
+      _isVoicePendingAutoSend = false;
+    }
+  }
+
+  @override
   void dispose() {
+    _inputFocusNode.removeListener(_onInputFocusChanged);
+    _inputController.removeListener(_onInputControllerChanged);
+    _voiceAutoSendController.removeStatusListener(_onVoiceAutoSendStatus);
+    _voiceAutoSendController.dispose();
     _inputController.dispose();
     _inputFocusNode.dispose();
     _scrollController.dispose();
@@ -66,6 +153,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Future<void> _handleSend({String? presetText, bool fromVoice = false}) async {
+    _cancelChatVoiceAutoSend();
     final String raw = presetText ?? _inputController.text;
     final List<ChatAttachment> attached = List<ChatAttachment>.from(
       _pendingAttachments,
@@ -313,16 +401,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
 
+    _cancelChatVoiceAutoSend();
+
     if (_isListeningMic) {
       await ref.read(voiceServiceProvider).stopListening();
       if (!mounted) {
         return;
       }
-      setState(() => _isListeningMic = false);
       final String captured = _inputController.text.trim();
-      if (captured.isNotEmpty && !_voiceSubmissionQueued) {
-        _voiceSubmissionQueued = true;
-        await _handleSend(presetText: captured, fromVoice: true);
+      if (captured.isNotEmpty) {
+        _startChatVoiceAutoSend(captured);
+      } else {
+        setState(() => _isListeningMic = false);
       }
       return;
     }
@@ -345,7 +435,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       }
     }
 
-    _voiceSubmissionQueued = false;
     setState(() => _isListeningMic = true);
 
     final bool started = await ref
@@ -353,17 +442,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         .startListening(
           locale: ref.read(voiceLocaleProvider),
           onTranscript: (String words, bool isFinal) {
-            if (!mounted) {
+            if (!mounted || !_isListeningMic) {
               return;
             }
+            _isUpdatingVoiceText = true;
             _inputController.text = words;
             _inputController.selection = TextSelection.fromPosition(
               TextPosition(offset: words.length),
             );
-            if (isFinal && words.trim().isNotEmpty && !_voiceSubmissionQueued) {
-              _voiceSubmissionQueued = true;
-              setState(() => _isListeningMic = false);
-              unawaited(_handleSend(presetText: words, fromVoice: true));
+            _isUpdatingVoiceText = false;
+
+            if (isFinal && words.trim().isNotEmpty) {
+              unawaited(ref.read(voiceServiceProvider).stopListening());
+              _startChatVoiceAutoSend(words);
             }
           },
           onStatus: (String status) {
@@ -372,11 +463,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             }
             if ((status == 'done' || status == 'notListening') &&
                 _isListeningMic) {
-              setState(() => _isListeningMic = false);
               final String text = _inputController.text.trim();
-              if (text.isNotEmpty && !_voiceSubmissionQueued) {
-                _voiceSubmissionQueued = true;
-                unawaited(_handleSend(presetText: text, fromVoice: true));
+              if (text.isNotEmpty) {
+                _startChatVoiceAutoSend(text);
+              } else {
+                setState(() => _isListeningMic = false);
               }
             }
           },
@@ -670,6 +761,119 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   },
                 ),
               ),
+
+              if (_isVoicePendingAutoSend)
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 860),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                      child: AnimatedBuilder(
+                        animation: _voiceAutoSendController,
+                        builder: (BuildContext context, _) {
+                          final int remainingSec =
+                              (3 * (1.0 - _voiceAutoSendController.value))
+                                  .ceil()
+                                  .clamp(1, 3);
+                          return Container(
+                            key: const ValueKey<String>(
+                              'chat_voice_autosend_banner',
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.surface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .primary
+                                    .withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                Row(
+                                  children: <Widget>[
+                                    Icon(
+                                      Icons.timer_rounded,
+                                      size: 16,
+                                      color: NeoColors.accentTextFor(context),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Auto-sending in ${remainingSec}s — tap input to edit',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurface,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () {
+                                        _cancelChatVoiceAutoSend();
+                                        _inputFocusNode.requestFocus();
+                                      },
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text('Edit'),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Cancel voice message',
+                                      onPressed: () =>
+                                          _cancelChatVoiceAutoSend(
+                                            clearText: true,
+                                          ),
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 16,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    value:
+                                        (1.0 - _voiceAutoSendController.value)
+                                            .clamp(0.0, 1.0),
+                                    minHeight: 3,
+                                    backgroundColor: Theme.of(context)
+                                        .colorScheme
+                                        .outlineVariant
+                                        .withValues(alpha: 0.35),
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      Theme.of(context).colorScheme.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
 
               // Unified Obsidian & Amber Message Input Bar
               Center(

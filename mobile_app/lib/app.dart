@@ -6,7 +6,7 @@ import 'core/routes/app_routes.dart';
 import 'core/theme/neo_theme.dart';
 import 'core/theme/theme_provider.dart';
 
-/// Root NEO AI application configured dark-first with Obsidian Amber theme and GoRouter.
+/// Root NEO AI application configured light-first with GoRouter.
 class NeoAiApp extends ConsumerWidget {
   const NeoAiApp({super.key});
 

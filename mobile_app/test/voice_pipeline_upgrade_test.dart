@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:neo_ai/core/theme/neo_theme.dart';
+import 'package:neo_ai/features/chat/presentation/chat_screen.dart';
 import 'package:neo_ai/features/voice_assistant/presentation/voice_orb_screen.dart';
 import 'package:neo_ai/features/voice_assistant/widgets/voice_transcript_review_card.dart';
 import 'package:neo_ai/services/api/chat_api_service.dart';
@@ -105,6 +106,20 @@ class _TestChatApiService extends ChatApiService {
       spokenReply: 'Executed $text',
     );
   }
+
+  @override
+  Future<ChatApiResponse> sendMessage(
+    String text, {
+    int? conversationId,
+    List<Map<String, String>> history = const <Map<String, String>>[],
+  }) async {
+    sentPrompts.add(text);
+    return ChatApiResponse(
+      success: true,
+      message: 'Chat reply: $text',
+      spokenReply: 'Chat reply $text',
+    );
+  }
 }
 
 class _TestPermissionService extends PermissionService {
@@ -177,42 +192,44 @@ void main() {
     voice.emitTranscript('Call Rama', isFinal: true);
     await tester.pump();
 
+    // Auto 3s is active by default -> progress bar starts immediately,
+    // without calling backend at 0s
     expect(chat.sentPrompts, isEmpty);
+    expect(find.text('Auto 3s'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('voice_transcript_editor')),
       findsOneWidget,
     );
 
-    // Fix misheard "Call Rama" -> "Call Ram" and Send
+    // Fix misheard "Call Rama" -> "Call Ram" (automatically cancels 3s countdown)
     await tester.enterText(
       find.byKey(const ValueKey<String>('voice_transcript_editor')),
       'Call Ram',
     );
     await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    // Waiting > 3s after editing MUST NOT auto-send until user taps Send
+    await tester.pump(const Duration(seconds: 3));
+    expect(chat.sentPrompts, isEmpty);
+
     await tester.ensureVisible(find.text('Send'));
     await tester.tap(find.text('Send'));
     await tester.pump(const Duration(milliseconds: 250));
-
     expect(chat.sentPrompts, <String>['Call Ram']);
 
-    // Enable Auto 2.5s toggle -> edits cancel countdown cleanly
+    // Next turn: Auto 3s is still active; tapping Edit cancels countdown cleanly
     await tester.tap(find.byTooltip('Start voice assistant'));
-    await tester.pump();
-    await tester.ensureVisible(find.text('Auto 2.5s'));
-    await tester.tap(find.text('Auto 2.5s'));
     await tester.pump();
     voice.emitTranscript('Call Maha', isFinal: true);
     await tester.pump();
-
-    // Progress bar is visible while counting down
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
-    // Tap Edit -> cancels countdown immediately
     await tester.ensureVisible(find.text('Edit'));
     await tester.tap(find.text('Edit'));
     await tester.pump();
     expect(find.byType(LinearProgressIndicator), findsNothing);
-
     await tester.pump(const Duration(seconds: 3));
     expect(chat.sentPrompts, <String>['Call Ram']);
 
@@ -222,10 +239,11 @@ void main() {
     await tester.pump();
     expect(voice.startListeningCalls, 3);
 
-    // Finish cleanly with Auto 2.5s active -> untouched auto-sends after 2.5s
+    // Untouched for 3s -> automatically sends without manual Send!
     voice.emitTranscript('Set alarm 7 AM', isFinal: true);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 2600));
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 3100));
     await tester.pump(const Duration(milliseconds: 150));
     expect(chat.sentPrompts.last, 'Set alarm 7 AM');
   });
@@ -381,5 +399,81 @@ void main() {
     await tester.pump();
     expect(voice.stopListeningCalls, greaterThanOrEqualTo(1));
     expect(voice.stopSpeakingCalls, greaterThanOrEqualTo(1));
+  });
+
+  testWidgets(
+      'ChatScreen mic waits 3s and auto-sends cleanly unless user taps Edit or edits text',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 884);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final _TestVoiceService voice = _TestVoiceService();
+    final _TestChatApiService chat = _TestChatApiService();
+    final _TestPermissionService perm =
+        _TestPermissionService(result: MicPermissionResult.granted);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          voiceServiceProvider.overrideWithValue(voice),
+          chatApiServiceProvider.overrideWithValue(chat),
+          permissionServiceProvider.overrideWithValue(perm),
+        ],
+        child: MaterialApp(
+          theme: NeoTheme.lightTheme,
+          darkTheme: NeoTheme.darkTheme,
+          themeMode: ThemeMode.light,
+          home: const ChatScreen(),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    // Tap Mic button -> emit final misheard transcript -> shows 3s banner
+    await tester.tap(find.byTooltip('Voice input'));
+    await tester.pump();
+    voice.emitTranscript('Call Rama', isFinal: true);
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey<String>('chat_voice_autosend_banner')),
+      findsOneWidget,
+    );
+    expect(chat.sentPrompts, isEmpty);
+
+    // Tap Edit -> cancels 3s auto-send so user can fix text before sending
+    await tester.tap(find.text('Edit'));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey<String>('chat_voice_autosend_banner')),
+      findsNothing,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Ask NEO AI anything...'),
+      'Call Ram',
+    );
+    await tester.pump(const Duration(seconds: 3));
+    expect(chat.sentPrompts, isEmpty);
+
+    await tester.tap(find.byTooltip('Send message'));
+    await tester.pumpAndSettle();
+    expect(chat.sentPrompts, <String>['Call Ram']);
+
+    // Clear focus, record again, leave untouched for 3s -> auto-sends!
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.tap(find.byTooltip('Voice input'));
+    await tester.pump();
+    voice.emitTranscript('Check weather today', isFinal: true);
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey<String>('chat_voice_autosend_banner')),
+      findsOneWidget,
+    );
+
+    await tester.pump(const Duration(milliseconds: 3100));
+    await tester.pumpAndSettle();
+    expect(chat.sentPrompts, <String>['Call Ram', 'Check weather today']);
   });
 }

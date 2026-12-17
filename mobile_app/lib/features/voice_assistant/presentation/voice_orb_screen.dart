@@ -59,7 +59,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
   bool _isReviewingTranscript = false;
   bool _isListeningPaused = false;
-  bool _autoSendEnabled = false;
+  bool _autoSendEnabled = true;
   bool _autoSendLocked = false;
 
   AgentActionModel? _activeAction;
@@ -83,7 +83,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     WidgetsBinding.instance.addObserver(this);
     _autoSendController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2500),
+      duration: const Duration(seconds: 3),
     )..addStatusListener(_onAutoSendAnimationStatus);
     _reviewFocusNode.addListener(_onReviewFocusChanged);
     _reviewController.addListener(() {

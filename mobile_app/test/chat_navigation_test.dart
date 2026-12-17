@@ -153,10 +153,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('AI reply: Plan my launch'), findsOneWidget);
 
-      // Toggle Dark -> Light via Chat top-bar lightbulb icon
-      await tester.tap(find.byTooltip('Switch to Light Theme'));
+      // Toggle Light -> Dark via Chat top-bar lightbulb icon
+      await tester.tap(find.byTooltip('Switch to Dark Theme'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Switch to Dark Theme'), findsOneWidget);
+      expect(find.byTooltip('Switch to Light Theme'), findsOneWidget);
 
       // Open Sidebar drawer
       await tester.tap(find.byTooltip('Open sidebar'));
