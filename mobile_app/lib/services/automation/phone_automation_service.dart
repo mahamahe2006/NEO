@@ -236,6 +236,80 @@ class PhoneAutomationService {
       return false;
     }
   }
+
+  Future<bool> canDrawOverlays() async {
+    if (!isSupportedPlatform) {
+      return false;
+    }
+    try {
+      final bool? allowed = await _channel.invokeMethod<bool>('canDrawOverlays');
+      return allowed == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openOverlaySettings() async {
+    if (!isSupportedPlatform) {
+      return false;
+    }
+    try {
+      final bool? opened =
+          await _channel.invokeMethod<bool>('openOverlaySettings');
+      return opened == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> startBackgroundVoiceService({
+    required String baseUrl,
+    String? authToken,
+    String language = 'en-IN',
+  }) async {
+    if (!isSupportedPlatform) {
+      return false;
+    }
+    try {
+      final bool? started = await _channel.invokeMethod<bool>(
+        'startBackgroundVoiceService',
+        <String, dynamic>{
+          'baseUrl': baseUrl.trim(),
+          'authToken': (authToken ?? '').trim(),
+          'language': language.trim(),
+        },
+      );
+      return started == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> stopBackgroundVoiceService() async {
+    if (!isSupportedPlatform) {
+      return false;
+    }
+    try {
+      final bool? stopped =
+          await _channel.invokeMethod<bool>('stopBackgroundVoiceService');
+      return stopped == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> isBackgroundVoiceRunning() async {
+    if (!isSupportedPlatform) {
+      return false;
+    }
+    try {
+      final bool? running =
+          await _channel.invokeMethod<bool>('isBackgroundVoiceRunning');
+      return running == true;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 final phoneAutomationServiceProvider = Provider<PhoneAutomationService>(

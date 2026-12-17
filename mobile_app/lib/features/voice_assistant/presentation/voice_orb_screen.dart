@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
+import '../../../services/api/api_config.dart';
 import '../../../services/api/chat_api_service.dart';
 import '../../../services/api/permission_service.dart';
 import '../../../services/authentication/auth_service.dart';
@@ -108,10 +109,122 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
+    if (state == AppLifecycleState.paused) {
+      unawaited(_handleAppBackgrounded());
+    } else if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       unawaited(_handleLifecycleInterrupt());
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(_handleAppResumed());
+    }
+  }
+
+  Future<void> _handleAppBackgrounded() async {
+    await _handleLifecycleInterrupt();
+    if (!mounted) {
+      return;
+    }
+    final bool alwaysOn = ref.read(alwaysOnVoiceProvider);
+    if (!alwaysOn ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android ||
+        _userStoppedSession ||
+        _micPermissionDenied) {
+      return;
+    }
+
+    final bool started = await ref
+        .read(phoneAutomationServiceProvider)
+        .startBackgroundVoiceService(
+          baseUrl: ApiConfig.baseUrl,
+          authToken: ref.read(authSessionProvider).token,
+          language: _activeResponseLang,
+        );
+    if (started && mounted) {
+      setState(() {
+        _statusOverride = 'Always-On active in background';
+      });
+    }
+  }
+
+  Future<void> _handleAppResumed() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    final PhoneAutomationService phoneAuto = ref.read(
+      phoneAutomationServiceProvider,
+    );
+    final bool wasRunning = await phoneAuto.isBackgroundVoiceRunning();
+    if (wasRunning) {
+      await phoneAuto.stopBackgroundVoiceService();
+      if (mounted && ref.read(alwaysOnVoiceProvider) && !_userStoppedSession) {
+        setState(() {
+          _statusOverride = 'Back in NEO AI — listening again...';
+        });
+        _autoRelistenTimer?.cancel();
+        _autoRelistenTimer = Timer(const Duration(milliseconds: 350), () {
+          if (mounted &&
+              _handsFreeLoop &&
+              !_userStoppedSession &&
+              !_turnInFlight) {
+            unawaited(_beginListening());
+          }
+        });
+      }
+    }
+  }
+
+  Future<void> _toggleAlwaysOnMode() async {
+    final bool next = !ref.read(alwaysOnVoiceProvider);
+    ref.read(alwaysOnVoiceProvider.notifier).setEnabled(next);
+
+    if (!next) {
+      await ref.read(phoneAutomationServiceProvider).stopBackgroundVoiceService();
+      if (mounted) {
+        setState(() {
+          _statusOverride = 'Always-On background voice OFF';
+        });
+      }
+      return;
+    }
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final PhoneAutomationService phoneAuto = ref.read(
+        phoneAutomationServiceProvider,
+      );
+      final bool overlayAllowed = await phoneAuto.canDrawOverlays();
+      if (!overlayAllowed && mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (BuildContext dialogContext) {
+            return AlertDialog(
+              title: const Text('Enable Floating NEO Pill'),
+              content: const Text(
+                'Always-On Voice keeps listening when you switch to WhatsApp, Chrome, or other apps. Allow "Display over other apps" to show the floating NEO pill on top of other tabs.',
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Notification Only'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop();
+                    unawaited(phoneAuto.openOverlaySettings());
+                  },
+                  child: const Text('Allow Overlay'),
+                ),
+              ],
+            );
+          },
+        );
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _statusOverride = 'Always-On active across apps & tabs';
+      });
     }
   }
 
@@ -168,7 +281,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         !_turnInFlight) {
       final String corrected = _reviewController.text.trim();
       if (corrected.isNotEmpty) {
-        unawaited(_confirmAndSendTranscript());
+        unawaited(_confirmAndSendTranscript(continueHandsFree: true));
       }
     }
   }
@@ -353,7 +466,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     }
   }
 
-  Future<void> _confirmAndSendTranscript() async {
+  Future<void> _confirmAndSendTranscript({
+    bool continueHandsFree = false,
+  }) async {
     HapticFeedback.lightImpact();
     _stopAutoSendCountdown(lockEditing: false);
     final String corrected = _reviewController.text.trim();
@@ -366,7 +481,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       _pausedTranscriptPrefix = '';
       _autoSendLocked = false;
     });
-    await _submitVoiceTurn(corrected, allowContinueLoop: false);
+    await _submitVoiceTurn(corrected, allowContinueLoop: continueHandsFree);
   }
 
   Future<void> _rerecordTranscript() async {
@@ -1367,6 +1482,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final Color accentText = NeoColors.accentTextFor(context);
+    final bool alwaysOnEnabled = ref.watch(alwaysOnVoiceProvider);
 
     return NeoScaffoldFrame(
       useWarmLightGradient: true,
@@ -1887,6 +2003,23 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                       width: constraints.maxWidth < 260
                           ? NeoConstants.gutterMd
                           : NeoConstants.gutterXl,
+                    ),
+                    NeoCircleIconButton(
+                      icon: alwaysOnEnabled
+                          ? Icons.sensors_rounded
+                          : Icons.sensors_off_rounded,
+                      tooltip: alwaysOnEnabled
+                          ? 'Always-On background voice: ON'
+                          : 'Always-On background voice: OFF',
+                      iconColor: alwaysOnEnabled
+                          ? accentText
+                          : colorScheme.onSurfaceVariant,
+                      onPressed: () => unawaited(_toggleAlwaysOnMode()),
+                    ),
+                    SizedBox(
+                      width: constraints.maxWidth < 260
+                          ? NeoConstants.gutterSm
+                          : NeoConstants.gutterMd,
                     ),
                     NeoCircleIconButton(
                       icon: Icons.history_rounded,

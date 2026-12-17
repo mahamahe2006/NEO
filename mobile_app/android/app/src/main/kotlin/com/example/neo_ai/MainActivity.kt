@@ -2,6 +2,8 @@ package com.example.neo_ai
 
 import android.content.Intent
 import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
 import android.provider.CalendarContract
 import android.provider.Settings
 import android.text.TextUtils
@@ -120,6 +122,64 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         result.success(playBase64Clip(base64Audio))
+                    }
+
+                    "canDrawOverlays" -> {
+                        val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            Settings.canDrawOverlays(this)
+                        } else {
+                            true
+                        }
+                        result.success(allowed)
+                    }
+
+                    "openOverlaySettings" -> {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    }
+
+                    "startBackgroundVoiceService" -> {
+                        val baseUrl = call.argument<String>("baseUrl")?.trim().orEmpty()
+                        val authToken = call.argument<String>("authToken")?.trim().orEmpty()
+                        val language = call.argument<String>("language")?.trim().orEmpty()
+                        val intent = Intent(this, NeoBackgroundVoiceService::class.java).apply {
+                            action = NeoBackgroundVoiceService.ACTION_START
+                            putExtra(NeoBackgroundVoiceService.EXTRA_BASE_URL, baseUrl)
+                            putExtra(NeoBackgroundVoiceService.EXTRA_AUTH_TOKEN, authToken)
+                            putExtra(NeoBackgroundVoiceService.EXTRA_LANGUAGE, language)
+                        }
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startForegroundService(intent)
+                            } else {
+                                startService(intent)
+                            }
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "stopBackgroundVoiceService" -> {
+                        val intent = Intent(this, NeoBackgroundVoiceService::class.java).apply {
+                            action = NeoBackgroundVoiceService.ACTION_STOP
+                        }
+                        try {
+                            stopService(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "isBackgroundVoiceRunning" -> {
+                        result.success(NeoBackgroundVoiceService.isRunning)
                     }
 
                     else -> result.notImplemented()

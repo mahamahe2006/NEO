@@ -422,6 +422,24 @@ final voiceLocaleProvider =
       VoiceLocaleNotifier.new,
     );
 
+class AlwaysOnVoiceNotifier extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void setEnabled(bool enabled) {
+    state = enabled;
+  }
+
+  void toggle() {
+    state = !state;
+  }
+}
+
+final alwaysOnVoiceProvider =
+    NotifierProvider<AlwaysOnVoiceNotifier, bool>(
+      AlwaysOnVoiceNotifier.new,
+    );
+
 final voiceServiceProvider = Provider<VoiceService>((Ref ref) {
   final VoiceService service =
       VoiceService(ref.watch(phoneAutomationServiceProvider));
