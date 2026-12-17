@@ -7,6 +7,7 @@ use NeoAi\Controllers\AuthController;
 use NeoAi\Controllers\ChatController;
 use NeoAi\Controllers\ConversationController;
 use NeoAi\Controllers\HealthController;
+use NeoAi\Controllers\ProfileController;
 use NeoAi\Core\Router;
 
 return static function (Router $router): void {
@@ -15,6 +16,7 @@ return static function (Router $router): void {
     $chatController = new ChatController();
     $agentController = new AgentController();
     $conversationController = new ConversationController();
+    $profileController = new ProfileController();
 
     $router->get('/', [$healthController, 'getRoot']);
     $router->get('/api/health', [$healthController, 'getHealth']);
@@ -23,6 +25,13 @@ return static function (Router $router): void {
     $router->post('/api/auth/login', [$authController, 'login']);
     $router->get('/api/auth/me', [$authController, 'me']);
     $router->post('/api/auth/forgot-password', [$authController, 'forgotPassword']);
+
+    $router->get('/api/profile', [$profileController, 'show']);
+    $router->post('/api/profile', [$profileController, 'update']);
+    $router->patch('/api/profile', [$profileController, 'update']);
+    $router->add('PUT', '/api/profile', [$profileController, 'update']);
+    $router->post('/api/profile/memories', [$profileController, 'addMemory']);
+    $router->delete('/api/profile/memories/{id}', [$profileController, 'deleteMemory']);
 
     $router->get('/api/conversations', [$conversationController, 'index']);
     $router->post('/api/conversations', [$conversationController, 'create']);

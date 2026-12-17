@@ -348,6 +348,26 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
     state = AuthSession(user: user, token: token);
   }
 
+  Future<void> updateUserFullName(String fullName) async {
+    final AuthUser? current = state.user;
+    final String? token = state.token;
+    final String clean = fullName.trim();
+    if (current == null || token == null || clean.isEmpty) {
+      return;
+    }
+    final AuthUser updated = AuthUser(
+      id: current.id,
+      fullName: clean,
+      email: current.email,
+    );
+    state = AuthSession(user: updated, token: token);
+    await ref.read(secureStorageProvider).saveSession(
+          token: token,
+          email: updated.email,
+          fullName: updated.fullName,
+        );
+  }
+
   Future<void> signOut() async {
     ref.read(dioClientProvider).setAuthToken(null);
     state = const AuthSession();

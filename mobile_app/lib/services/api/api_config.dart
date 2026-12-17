@@ -52,6 +52,8 @@ class ApiConfig {
   static const String signupPath = '/api/auth/signup';
   static const String mePath = '/api/auth/me';
   static const String forgotPasswordPath = '/api/auth/forgot-password';
+  static const String profilePath = '/api/profile';
+  static const String profileMemoriesPath = '/api/profile/memories';
 
   static const Duration connectTimeout = Duration(seconds: 8);
   static const Duration requestTimeout = Duration(seconds: 20);

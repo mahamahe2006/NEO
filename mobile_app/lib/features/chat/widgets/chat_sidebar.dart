@@ -316,42 +316,74 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
             ),
             child: Row(
               children: <Widget>[
-                const NeoEmblemView(
-                  size: 32,
-                  showBorder: false,
-                  featherEdges: true,
-                ),
-                const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      _closeIfDrawer();
+                      context.go(
                         authSession.isAuthenticated
-                            ? (authSession.user!.fullName.isNotEmpty
-                                ? authSession.user!.fullName
-                                : authSession.user!.firstName)
-                            : 'Guest Session',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelLarge?.copyWith(fontSize: 13),
+                            ? AppRoutes.profile
+                            : AppRoutes.login,
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: <Widget>[
+                          const NeoEmblemView(
+                            size: 32,
+                            showBorder: false,
+                            featherEdges: true,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  authSession.isAuthenticated
+                                      ? (authSession.user!.fullName.isNotEmpty
+                                          ? authSession.user!.fullName
+                                          : authSession.user!.firstName)
+                                      : 'Guest Session',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.labelLarge?.copyWith(fontSize: 13),
+                                ),
+                                Text(
+                                  authSession.isAuthenticated
+                                      ? authSession.user!.email
+                                      : 'Sign in to sync history',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.labelMedium?.copyWith(
+                                    fontSize: 11,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        authSession.isAuthenticated
-                            ? authSession.user!.email
-                            : 'Sign in to sync history',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelMedium?.copyWith(
-                          fontSize: 11,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-                if (authSession.isAuthenticated)
+                if (authSession.isAuthenticated) ...<Widget>[
+                  IconButton(
+                    tooltip: 'Personal Info',
+                    onPressed: () {
+                      _closeIfDrawer();
+                      context.go(AppRoutes.profile);
+                    },
+                    icon: Icon(
+                      Icons.badge_outlined,
+                      size: 19,
+                      color: accentText,
+                    ),
+                  ),
                   IconButton(
                     tooltip: 'Sign Out',
                     onPressed: () {
@@ -364,8 +396,8 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
                       size: 19,
                       color: colorScheme.error,
                     ),
-                  )
-                else
+                  ),
+                ] else
                   TextButton(
                     onPressed: () {
                       _closeIfDrawer();

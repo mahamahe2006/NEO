@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/authentication/presentation/login_screen.dart';
 import '../../features/authentication/presentation/signup_screen.dart';
 import '../../features/chat/presentation/chat_screen.dart';
+import '../../features/profile/presentation/personal_info_screen.dart';
 import '../../features/splash/presentation/morph_dark_screen.dart';
 import '../../features/splash/presentation/splash_amber_screen.dart';
 import '../../features/splash/presentation/welcome_dark_screen.dart';
@@ -22,6 +23,7 @@ class AppRoutes {
   static const String login = '/login';
   static const String signup = '/signup';
   static const String chat = '/chat';
+  static const String profile = '/profile';
 }
 
 final appRouterProvider = Provider<GoRouter>((Ref ref) {
@@ -62,6 +64,11 @@ final appRouterProvider = Provider<GoRouter>((Ref ref) {
         path: AppRoutes.chat,
         pageBuilder: (BuildContext context, GoRouterState state) =>
             _fadePage(state, const ChatScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.profile,
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _fadePage(state, const PersonalInfoScreen()),
       ),
     ],
   );

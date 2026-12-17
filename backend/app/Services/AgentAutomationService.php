@@ -114,8 +114,21 @@ final class AgentAutomationService
             $action['payload']['items'] = $recentReminders;
         }
 
+        $profileService = new ProfileService();
+        $profileCapture = ($userId !== null && $action === null)
+            ? $profileService->tryCapturePersonalInfoFromMessage($userId, $message)
+            : null;
+        $personalContext = $userId !== null ? $profileService->buildPromptContext($userId) : '';
+
         $effectiveLang = $this->resolveLanguagePreference($message, $preferredLang);
-        $promptForModel = $this->buildModelPrompt($message, $action, $recentReminders, $effectiveLang);
+        $promptForModel = $this->buildModelPrompt(
+            $message,
+            $action,
+            $recentReminders,
+            $effectiveLang,
+            $personalContext,
+            $profileCapture
+        );
         $sessionId = $userId !== null ? 'user_' . $userId : 'default_session';
 
         try {
@@ -129,16 +142,33 @@ final class AgentAutomationService
                 $message
             );
         } catch (HttpException $exception) {
-            if ($action === null) {
+            if ($profileCapture !== null) {
+                $aiResult = [
+                    'reply' => $profileCapture,
+                    'detected_lang' => $effectiveLang,
+                    'remote_action' => null,
+                    'requires_approval' => false,
+                    'audio_base64' => null,
+                ];
+            } elseif ($action === null && $personalContext !== '' && $this->isPersonalInfoQuery($message)) {
+                $aiResult = [
+                    'reply' => 'Here is your saved profile from the database: ' . $personalContext,
+                    'detected_lang' => $effectiveLang,
+                    'remote_action' => null,
+                    'requires_approval' => false,
+                    'audio_base64' => null,
+                ];
+            } elseif ($action === null) {
                 throw $exception;
+            } else {
+                $aiResult = [
+                    'reply' => $this->buildFallbackReply($action, $recentReminders) . ' (AI tunnel offline — ran tool directly.)',
+                    'detected_lang' => $effectiveLang,
+                    'remote_action' => null,
+                    'requires_approval' => !empty($action['requires_approval']),
+                    'audio_base64' => null,
+                ];
             }
-            $aiResult = [
-                'reply' => $this->buildFallbackReply($action, $recentReminders) . ' (AI tunnel offline — ran tool directly.)',
-                'detected_lang' => $effectiveLang,
-                'remote_action' => null,
-                'requires_approval' => !empty($action['requires_approval']),
-                'audio_base64' => null,
-            ];
         }
 
         $replyText = (string) $aiResult['reply'];
@@ -328,8 +358,8 @@ final class AgentAutomationService
         }
 
         if ($this->matchesAny($message, [
-            '/^(?:please\s+)?(?:open|go\s+to|navigate\s+to|switch\s+to|take\s+me\s+to|show)\s+(?:the\s+)?(chat(?:\s+screen)?|voice(?:\s+(?:mode|orb|assistant))?|home(?:\s+screen)?|welcome(?:\s+screen)?|login(?:\s+page)?|sign\s*in|sign\s*up|register|history|saved\s+(?:tasks|actions))$/i',
-            '/^(chat|voice|home|login|sign\s*in|sign\s*up|history)\s+(?:open\s+pannu|po|kaatu)$/i',
+            '/^(?:please\s+)?(?:open|go\s+to|navigate\s+to|switch\s+to|take\s+me\s+to|show)\s+(?:the\s+|my\s+)?(chat(?:\s+screen)?|voice(?:\s+(?:mode|orb|assistant))?|home(?:\s+screen)?|welcome(?:\s+screen)?|login(?:\s+page)?|sign\s*in|sign\s*up|register|history|saved\s+(?:tasks|actions)|(?:personal\s+info(?:rmation)?|profile|account\s+info|personal\s+details))$/i',
+            '/^(chat|voice|home|login|sign\s*in|sign\s*up|history|profile|personal\s+info)\s+(?:open\s+pannu|po|kaatu)$/i',
         ], $m)) {
             $target = strtolower(trim($m[1]));
             $routeInfo = match (true) {
@@ -338,6 +368,7 @@ final class AgentAutomationService
                 str_contains($target, 'login') || str_contains($target, 'sign in') => ['route' => '/login', 'title' => 'Open Sign In'],
                 str_contains($target, 'sign up') || str_contains($target, 'register') => ['route' => '/signup', 'title' => 'Open Sign Up'],
                 str_contains($target, 'history') || str_contains($target, 'saved') => ['route' => 'open_history', 'title' => 'Show Saved Actions'],
+                str_contains($target, 'profile') || str_contains($target, 'personal') || str_contains($target, 'account') => ['route' => '/profile', 'title' => 'Open Personal Info'],
                 default => ['route' => '/welcome', 'title' => 'Open Home'],
             };
 
@@ -978,7 +1009,9 @@ final class AgentAutomationService
         string $userMessage,
         ?array $action,
         array $recentReminders = [],
-        string $effectiveLang = 'en-IN'
+        string $effectiveLang = 'en-IN',
+        string $personalContext = '',
+        ?string $profileCapture = null
     ): string {
         $langInstruction = match ($effectiveLang) {
             'ta-IN' => 'Reply in Tamil.',
@@ -989,9 +1022,21 @@ final class AgentAutomationService
             default => 'Always reply strictly in clear English.',
         };
 
+        $contextPrefix = $personalContext !== ''
+            ? "Authenticated User Personal Info (from MySQL Database): {$personalContext}\n"
+            : '';
+
+        if ($profileCapture !== null) {
+            return $contextPrefix
+                . "User message: \"{$userMessage}\"\n"
+                . "Database Update Completed: {$profileCapture}\n"
+                . "{$langInstruction} Confirm clearly in 1 short spoken sentence that this personal info was saved to their database profile.";
+        }
+
         if ($action === null) {
-            return "User message: \"{$userMessage}\"\n"
-                . "{$langInstruction} Keep the reply concise in 1-2 short spoken sentences without markdown, JSON, or raw tags. "
+            return $contextPrefix
+                . "User message: \"{$userMessage}\"\n"
+                . "{$langInstruction} Answer accurately using the user's MySQL Personal Info when relevant, keeping the reply concise in 1-2 short spoken sentences without markdown, JSON, or raw tags. "
                 . "If the user is asking to open an app/website, navigate in-app, search, open maps, play video, save/list a reminder, or call/SMS, append at the end: "
                 . '[[ACTION:{"name":"navigate_app|open_url|open_youtube|open_maps|web_search|create_reminder|list_reminders|call_phone|send_sms","target":"value"}]]';
         }
@@ -1001,7 +1046,7 @@ final class AgentAutomationService
 
         if ($name === 'list_reminders') {
             if ($recentReminders === []) {
-                return "User asked: \"{$userMessage}\". Database result: 0 reminders saved right now. {$langInstruction} Reply in 1 short spoken sentence saying no reminders are saved yet.";
+                return $contextPrefix . "User asked: \"{$userMessage}\". Database result: 0 reminders saved right now. {$langInstruction} Reply in 1 short spoken sentence saying no reminders are saved yet.";
             }
             $titles = [];
             foreach (array_slice($recentReminders, 0, 5) as $item) {
@@ -1011,14 +1056,14 @@ final class AgentAutomationService
                 }
             }
             $joined = implode('; ', $titles);
-            return "User asked: \"{$userMessage}\". Saved reminders from database: {$joined}. {$langInstruction} Read these reminders concisely in 1-2 short spoken sentences without markdown bullets.";
+            return $contextPrefix . "User asked: \"{$userMessage}\". Saved reminders from database: {$joined}. {$langInstruction} Read these reminders concisely in 1-2 short spoken sentences without markdown bullets.";
         }
 
         $approvalNote = !empty($action['requires_approval'])
             ? 'Ask the user to tap Approve & Run to continue.'
             : 'Confirm it is ready/done.';
 
-        return "User command: \"{$userMessage}\". Tool action: {$name} ({$subtitle}). {$approvalNote} {$langInstruction} Respond naturally in 1-2 short spoken sentences without markdown, JSON, or emojis.";
+        return $contextPrefix . "User command: \"{$userMessage}\". Tool action: {$name} ({$subtitle}). {$approvalNote} {$langInstruction} Respond naturally in 1-2 short spoken sentences without markdown, JSON, or emojis.";
     }
 
     public function buildFallbackReply(array $action, array $recentReminders = []): string
@@ -1664,6 +1709,14 @@ final class AgentAutomationService
     {
         $clean = strtolower(trim($message, " \t\n\r\0\x0B.,!?"));
         return preg_match('/^(?:hi+|hello+|hey+|vanakkam|namaste|good\s+(?:morning|afternoon|evening)|how\s+are\s+you|வணக்கம்|नमस्ते|నమస్కారం|നമസ്കാരം)$/iu', $clean) === 1;
+    }
+
+    private function isPersonalInfoQuery(string $message): bool
+    {
+        return preg_match(
+            '/\b(?:who\s+am\s+i|what\s+is\s+my\s+(?:name|email|phone|number|city|location|job|occupation|birthday|dob|bio|nickname)|where\s+do\s+i\s+live|what\s+do\s+you\s+know\s+about\s+me|my\s+(?:personal\s+info(?:rmation)?|profile|details|memories|notes))\b/i',
+            $message
+        ) === 1;
     }
 
     private function resolveAndroidPackage(string $targetApp): string
