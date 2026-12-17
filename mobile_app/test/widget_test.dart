@@ -260,7 +260,7 @@ void main() {
       await tapAndWait(find.byTooltip('Go back'));
       expect(find.byType(ChatScreen), findsOneWidget);
 
-      // Tapping logo / NEO AI in ChatSidebar navigates to front page (SplashAmberScreen)
+      // Tapping logo / NEO AI in ChatSidebar navigates to Voice Assistant (VoiceOrbScreen)
       await tapAndWait(find.byTooltip('Open sidebar'));
       await tapAndWait(
         find.descendant(
@@ -268,7 +268,7 @@ void main() {
           matching: find.text('NEO AI'),
         ),
       );
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      expect(find.byType(VoiceOrbScreen), findsOneWidget);
     },
   );
 

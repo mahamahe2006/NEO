@@ -70,7 +70,6 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
 
   Timer? _enterDelayTimer;
   Timer? _navTimer;
-  Timer? _autoRouteTimer;
   Timer? _validationTimeoutTimer;
 
   Future<String>? _startupRouteFuture;
@@ -122,8 +121,9 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       }
     });
 
+    // Preload startup route cleanly in the background; Splash stays visible on
+    // every launch until the user taps or drags the liquid orb.
     _startupRouteFuture = _resolveStartupDestination();
-    _scheduleAutoRouteTimer();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -156,20 +156,23 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
         }
       });
       unawaited(
-        authNotifier.restoreAndValidateSession().then((res) {
-          if (!completer.isCompleted) {
-            completer.complete(res);
-          }
-        }).catchError((_) {
-          if (!completer.isCompleted) {
-            completer.complete(
-              const AuthSessionValidationResult(
-                status: SessionValidationStatus.networkUnavailable,
-                message: 'Unable to verify your session. Please sign in.',
-              ),
-            );
-          }
-        }),
+        authNotifier
+            .restoreAndValidateSession()
+            .then((res) {
+              if (!completer.isCompleted) {
+                completer.complete(res);
+              }
+            })
+            .catchError((_) {
+              if (!completer.isCompleted) {
+                completer.complete(
+                  const AuthSessionValidationResult(
+                    status: SessionValidationStatus.networkUnavailable,
+                    message: 'Unable to verify your session. Please sign in.',
+                  ),
+                );
+              }
+            }),
       );
 
       final AuthSessionValidationResult validation = await completer.future;
@@ -185,29 +188,6 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       _resolvedRoute = AppRoutes.welcome;
       return AppRoutes.welcome;
     }
-  }
-
-  void _scheduleAutoRouteTimer() {
-    _autoRouteTimer?.cancel();
-    _autoRouteTimer = Timer(const Duration(milliseconds: 1850), () {
-      unawaited(_handleAutoSplashComplete());
-    });
-  }
-
-  Future<void> _handleAutoSplashComplete() async {
-    if (!mounted || _hasTriggered || _isDragging || _isAutoLaunching) {
-      return;
-    }
-    final String target =
-        _resolvedRoute ??
-        await (_startupRouteFuture ?? Future<String>.value(AppRoutes.morph));
-    if (!mounted || _hasTriggered || _isDragging || _isAutoLaunching) {
-      return;
-    }
-    setState(() {
-      _hasTriggered = true;
-    });
-    _navigateToRoute(target);
   }
 
   void _navigateToRoute(String route) {
@@ -246,7 +226,6 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
   void dispose() {
     _enterDelayTimer?.cancel();
     _navTimer?.cancel();
-    _autoRouteTimer?.cancel();
     _validationTimeoutTimer?.cancel();
     _logo3dController.dispose();
     _enterUpController.dispose();
@@ -368,7 +347,6 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     if (_hasTriggered || _isAutoLaunching) {
       return;
     }
-    _autoRouteTimer?.cancel();
     _springController.stop();
     _measureBoundingBoxes();
     HapticFeedback.selectionClick();
@@ -467,7 +445,6 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     if (_hasTriggered) {
       return;
     }
-    _autoRouteTimer?.cancel();
     _measureBoundingBoxes();
     _springController.stop();
     _tapLaunchController.stop();
@@ -510,7 +487,6 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     if (_hasTriggered || _isAutoLaunching) {
       return;
     }
-    _autoRouteTimer?.cancel();
     _springController.stop();
     _measureBoundingBoxes();
     HapticFeedback.selectionClick();
@@ -571,7 +547,6 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
                       isDark: themeMode == ThemeMode.dark,
                       onTap: () {
                         ref.read(themeModeProvider.notifier).toggle();
-                        _scheduleAutoRouteTimer();
                       },
                     ),
                   ],

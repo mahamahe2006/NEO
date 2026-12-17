@@ -124,33 +124,46 @@ void main() {
       expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
       expect(find.byIcon(Icons.arrow_upward_rounded), findsNothing);
 
-      // Attach file via '+' button -> preview chip appears & Send arrow morphs in
+      // Attach file via '+' button -> preview chip appears & Send arrow appears beside constant Mic
       await tester.tap(find.byIcon(Icons.add_rounded));
       await tester.pumpAndSettle();
       expect(find.text('quarterly_report.pdf'), findsOneWidget);
+      expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
       expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
 
-      // Remove attachment via [x] -> reverts to Mic
+      // Remove attachment via [x] -> Mic stays constant & Send disappears
       await tester.tap(find.byTooltip('Remove quarterly_report.pdf'));
       await tester.pumpAndSettle();
       expect(find.text('quarterly_report.pdf'), findsNothing);
       expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_upward_rounded), findsNothing);
 
-      // Type text -> morphs to Send arrow -> Tap Send -> morphs to Stop
+      // Type text -> Mic stays constant AND Send arrow appears -> Press Enter -> auto-sends -> morphs to Stop
       await tester.enterText(
         find.widgetWithText(TextField, 'Ask NEO AI anything...'),
         'Summarize my schedule',
       );
       await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
       expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Send message'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
 
       await tester.tap(find.byTooltip('Stop generating'));
       await tester.pumpAndSettle();
       expect(stopCount, 1);
+
+      // Test soft keyboard Send action as well
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Ask NEO AI anything...'),
+        'Check mobile send action',
+      );
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
     },
   );
 

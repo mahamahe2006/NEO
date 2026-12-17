@@ -1,11 +1,11 @@
 {
-    "name": "neo_ai",
-    "short_name": "neo_ai",
+    "name": "NEO AI",
+    "short_name": "NEO AI",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FAF4EC",
+    "theme_color": "#D88A17",
+    "description": "NEO AI - Your personal intelligence platform.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

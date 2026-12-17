@@ -666,12 +666,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 color: colorScheme.outlineVariant.withValues(alpha: 0.45),
               ),
 
-              // Conversation Feed or Empty New Chat Welcome View
+              // Conversation Feed or Centered Empty New Chat Welcome View
               Expanded(
                 child: LayoutBuilder(
                   builder: (BuildContext context, BoxConstraints feedBounds) {
-                    final double feedSidePad = feedBounds.maxWidth > 820
-                        ? (feedBounds.maxWidth - 820) / 2 + 18
+                    final double feedSidePad = feedBounds.maxWidth > 740
+                        ? (feedBounds.maxWidth - 740) / 2 + 18
                         : 18;
                     return AnimatedSwitcher(
                       duration: const Duration(milliseconds: 200),
@@ -689,6 +689,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                               userName: authSession.isAuthenticated
                                   ? authSession.user!.firstName
                                   : null,
+                              composer: _buildComposerSection(chatState),
                               onPrefillPrompt: _prefillPrompt,
                               onQuickSend: (String prompt) =>
                                   _handleSend(presetText: prompt),
@@ -783,143 +784,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 ),
               ),
 
-              if (_isVoicePendingAutoSend)
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 860),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                      child: AnimatedBuilder(
-                        animation: _voiceAutoSendController,
-                        builder: (BuildContext context, _) {
-                          final int remainingSec =
-                              (3 * (1.0 - _voiceAutoSendController.value))
-                                  .ceil()
-                                  .clamp(1, 3);
-                          return Container(
-                            key: const ValueKey<String>(
-                              'chat_voice_autosend_banner',
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surface,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .primary
-                                    .withValues(alpha: 0.45),
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: <Widget>[
-                                Row(
-                                  children: <Widget>[
-                                    Icon(
-                                      Icons.timer_rounded,
-                                      size: 16,
-                                      color: NeoColors.accentTextFor(context),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        'Auto-sending in ${remainingSec}s — tap input to edit',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall
-                                            ?.copyWith(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .onSurface,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () {
-                                        _cancelChatVoiceAutoSend();
-                                        _inputFocusNode.requestFocus();
-                                      },
-                                      style: TextButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
-                                        ),
-                                        minimumSize: Size.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                      ),
-                                      child: const Text('Edit'),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Cancel voice message',
-                                      onPressed: () =>
-                                          _cancelChatVoiceAutoSend(
-                                            clearText: true,
-                                          ),
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 16,
-                                      ),
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: LinearProgressIndicator(
-                                    value:
-                                        (1.0 - _voiceAutoSendController.value)
-                                            .clamp(0.0, 1.0),
-                                    minHeight: 3,
-                                    backgroundColor: Theme.of(context)
-                                        .colorScheme
-                                        .outlineVariant
-                                        .withValues(alpha: 0.35),
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      Theme.of(context).colorScheme.primary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-
-              // Unified Obsidian & Amber Message Input Bar
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 860),
-                  child: ChatInputBar(
-                    controller: _inputController,
-                    focusNode: _inputFocusNode,
-                    isSending: chatState.isSending,
-                    isListening: _isListeningMic,
-                    attachments: _pendingAttachments,
-                    onRemoveAttachment: (String id) {
-                      setState(() {
-                        _pendingAttachments.removeWhere(
-                          (ChatAttachment a) => a.id == id,
-                        );
-                      });
-                    },
-                    onAddPressed: _handleComposerAddPressed,
-                    onSend: _handleSend,
-                    onVoicePressed: _toggleComposerMic,
-                    onStop: _stopGeneration,
-                  ),
-                ),
-              ),
+              if (chatState.activeMessages.isNotEmpty ||
+                  chatState.isLoadingConversation)
+                _buildComposerSection(chatState),
             ],
           ),
         ),
@@ -937,6 +804,143 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               ],
             )
           : chatMainWorkspace,
+    );
+  }
+
+  Widget _buildComposerSection(ChatState chatState) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (_isVoicePendingAutoSend)
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 740),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: AnimatedBuilder(
+                  animation: _voiceAutoSendController,
+                  builder: (BuildContext context, _) {
+                    final int remainingSec =
+                        (3 * (1.0 - _voiceAutoSendController.value))
+                            .ceil()
+                            .clamp(1, 3);
+                    return Container(
+                      key: const ValueKey<String>(
+                        'chat_voice_autosend_banner',
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .primary
+                              .withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Icon(
+                                Icons.timer_rounded,
+                                size: 16,
+                                color: NeoColors.accentTextFor(context),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Auto-sending in ${remainingSec}s — tap input to edit',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelSmall
+                                      ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurface,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  _cancelChatVoiceAutoSend();
+                                  _inputFocusNode.requestFocus();
+                                },
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: const Text('Edit'),
+                              ),
+                              IconButton(
+                                tooltip: 'Cancel voice message',
+                                onPressed: () =>
+                                    _cancelChatVoiceAutoSend(clearText: true),
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              value: (1.0 - _voiceAutoSendController.value)
+                                  .clamp(0.0, 1.0),
+                              minHeight: 3,
+                              backgroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .outlineVariant
+                                  .withValues(alpha: 0.35),
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 740),
+            child: ChatInputBar(
+              controller: _inputController,
+              focusNode: _inputFocusNode,
+              isSending: chatState.isSending,
+              isListening: _isListeningMic,
+              attachments: _pendingAttachments,
+              onRemoveAttachment: (String id) {
+                setState(() {
+                  _pendingAttachments.removeWhere(
+                    (ChatAttachment a) => a.id == id,
+                  );
+                });
+              },
+              onAddPressed: _handleComposerAddPressed,
+              onSend: _handleSend,
+              onVoicePressed: _toggleComposerMic,
+              onStop: _stopGeneration,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -967,12 +971,14 @@ class _ThemeLightButton extends StatelessWidget {
 class _NewChatWelcomeView extends StatelessWidget {
   const _NewChatWelcomeView({
     required this.userName,
+    required this.composer,
     required this.onPrefillPrompt,
     required this.onQuickSend,
     required this.onSummarizeFile,
   });
 
   final String? userName;
+  final Widget composer;
   final ValueChanged<String> onPrefillPrompt;
   final ValueChanged<String> onQuickSend;
   final VoidCallback onSummarizeFile;
@@ -1008,68 +1014,81 @@ class _NewChatWelcomeView extends StatelessWidget {
 
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        padding: const EdgeInsets.symmetric(vertical: 20),
         child: NeoEntranceFadeSlide(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              NeoEmblemView(
-                size: isLaptop ? 136 : 118,
-                imageScale: 1.0,
-                glowIntensity: 0.26,
-                showBorder: false,
-                featherEdges: false,
-                animateEntrance: true,
-              ),
-              const SizedBox(height: 16),
-              Text.rich(
-                TextSpan(
-                  text: userName != null ? 'Hi $userName, ' : 'How can ',
-                  style: textTheme.headlineMedium,
-                  children: <InlineSpan>[
-                    TextSpan(
-                      text: userName != null
-                          ? 'how can NEO help?'
-                          : 'NEO AI help?',
-                      style: textTheme.headlineMedium?.copyWith(
-                        fontStyle: FontStyle.italic,
-                        color: accentText,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    NeoEmblemView(
+                      size: isLaptop ? 128 : 112,
+                      imageScale: 1.0,
+                      glowIntensity: 0.26,
+                      showBorder: false,
+                      featherEdges: false,
+                      animateEntrance: true,
+                    ),
+                    const SizedBox(height: 16),
+                    Text.rich(
+                      TextSpan(
+                        text: userName != null ? 'Hi $userName, ' : 'How can ',
+                        style: textTheme.headlineMedium,
+                        children: <InlineSpan>[
+                          TextSpan(
+                            text: userName != null
+                                ? 'how can NEO help?'
+                                : 'NEO AI help?',
+                            style: textTheme.headlineMedium?.copyWith(
+                              fontStyle: FontStyle.italic,
+                              color: accentText,
+                            ),
+                          ),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Start a new conversation by typing or tapping the mic.',
+                      textAlign: TextAlign.center,
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
-                textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 8),
-              Text(
-                'Start a new conversation by typing or tapping the mic.',
-                textAlign: TextAlign.center,
-                style: textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 22),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: quickChips.map((chip) {
-                  return ActionChip(
-                    label: Text(
-                      chip.label,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurface,
-                        fontWeight: FontWeight.w500,
+              const SizedBox(height: 18),
+              composer,
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: quickChips.map((chip) {
+                    return ActionChip(
+                      label: Text(
+                        chip.label,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurface,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    backgroundColor: isDark
-                        ? NeoColors.darkSurfaceLow
-                        : colorScheme.surfaceContainerLow,
-                    side: BorderSide(color: chipBorder),
-                    shape: const StadiumBorder(),
-                    onPressed: chip.onTap,
-                  );
-                }).toList(),
+                      backgroundColor: isDark
+                          ? NeoColors.darkSurfaceLow
+                          : colorScheme.surfaceContainerLow,
+                      side: BorderSide(color: chipBorder),
+                      shape: const StadiumBorder(),
+                      onPressed: chip.onTap,
+                    );
+                  }).toList(),
+                ),
               ),
             ],
           ),

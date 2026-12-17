@@ -1613,7 +1613,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
         builder: (BuildContext context, BoxConstraints constraints) {
           final bool isLaptop = constraints.maxWidth >= 820;
           final double orbStageSize = isLaptop
-              ? math.min(356.0, math.max(296.0, constraints.maxHeight * 0.48))
+              ? math.min(320.0, math.max(240.0, constraints.maxHeight * 0.36))
               : math.min(
                   316.0,
                   math.min(
@@ -2132,87 +2132,44 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: isLaptop
-                  ? Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: <Widget>[
-                        voiceHeader,
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 16,
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: <Widget>[
-                              Expanded(
-                                flex: 6,
-                                child: Center(child: centeredHeroStage),
-                              ),
-                              const SizedBox(width: 36),
-                              Expanded(
-                                flex: 5,
-                                child: Center(
-                                  child: ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxWidth: 440),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(24),
-                                      decoration: BoxDecoration(
-                                        color: colorScheme.surface
-                                            .withValues(alpha: 0.72),
-                                        borderRadius: BorderRadius.circular(
-                                          NeoConstants.radiusXl,
-                                        ),
-                                        border: Border.all(
-                                          color: colorScheme.outlineVariant
-                                              .withValues(alpha: 0.55),
-                                        ),
-                                      ),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: <Widget>[
-                                          if (transcriptPanel != null) ...<Widget>[
-                                            transcriptPanel,
-                                            const SizedBox(
-                                              height: NeoConstants.gutterMd,
-                                            ),
-                                          ],
-                                          bottomControlsDock,
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  voiceHeader,
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: isLaptop ? 640 : double.infinity,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isLaptop ? 24 : 0,
+                          vertical: NeoConstants.gutterSm,
                         ),
-                        const SizedBox(height: 12),
-                      ],
-                    )
-                  : Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: <Widget>[
-                        voiceHeader,
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: NeoConstants.gutterSm,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              centeredHeroStage,
-                              if (transcriptPanel != null) ...<Widget>[
-                                const SizedBox(height: NeoConstants.gutterMd),
-                                transcriptPanel,
-                              ],
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: <Widget>[
+                            centeredHeroStage,
+                            if (transcriptPanel != null) ...<Widget>[
+                              const SizedBox(height: NeoConstants.gutterMd),
+                              transcriptPanel,
                             ],
-                          ),
+                          ],
                         ),
-                        bottomControlsDock,
-                      ],
+                      ),
                     ),
+                  ),
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: isLaptop ? 560 : double.infinity,
+                      ),
+                      child: bottomControlsDock,
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         },

@@ -123,12 +123,12 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
               children: <Widget>[
                 Expanded(
                   child: Tooltip(
-                    message: 'Go to front page',
+                    message: 'Go to Voice Assistant',
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
                       onTap: () {
                         _closeIfDrawer();
-                        context.go(AppRoutes.splashAmber);
+                        context.push(AppRoutes.voiceOrb);
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(

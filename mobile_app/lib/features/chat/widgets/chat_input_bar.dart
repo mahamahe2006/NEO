@@ -98,6 +98,30 @@ class _ChatInputBarState extends State<ChatInputBar> {
     }
   }
 
+  void _triggerSubmitIfReady() {
+    final bool canSend =
+        widget.controller.text.trim().isNotEmpty ||
+        widget.attachments.isNotEmpty;
+    if (!widget.isSending && canSend) {
+      HapticFeedback.lightImpact();
+      widget.onSend();
+    }
+  }
+
+  KeyEventResult _handleInputKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.enter ||
+            event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+      if (HardwareKeyboard.instance.isShiftPressed ||
+          HardwareKeyboard.instance.isControlPressed) {
+        return KeyEventResult.ignored;
+      }
+      _triggerSubmitIfReady();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
@@ -210,122 +234,120 @@ class _ChatInputBarState extends State<ChatInputBar> {
                   ),
                   const SizedBox(width: 6),
 
-                  // Multi-line Center Input Field
+                  // Multi-line Center Input Field (Enter sends automatically; Shift+Enter adds newline)
                   Expanded(
-                    child: TextField(
-                      controller: widget.controller,
-                      focusNode: _effectiveFocusNode,
-                      enabled: !widget.isSending,
-                      minLines: 1,
-                      maxLines: 5,
-                      keyboardType: TextInputType.multiline,
-                      textInputAction: TextInputAction.newline,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurface,
-                        height: 1.4,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: widget.isListening
-                            ? 'Listening...'
-                            : 'Ask NEO AI anything...',
-                        hintStyle: textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                    child: Focus(
+                      onKeyEvent: _handleInputKeyEvent,
+                      child: TextField(
+                        controller: widget.controller,
+                        focusNode: _effectiveFocusNode,
+                        enabled: !widget.isSending,
+                        minLines: 1,
+                        maxLines: 5,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _triggerSubmitIfReady(),
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurface,
+                          height: 1.4,
                         ),
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 10,
+                        decoration: InputDecoration(
+                          hintText: widget.isListening
+                              ? 'Listening...'
+                              : 'Ask NEO AI anything...',
+                          hintStyle: textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 10,
+                          ),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 6),
 
-                  // Right AnimatedSwitcher: Stop <-> Send (Up-Arrow) <-> Mic
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    switchInCurve: Curves.easeOutBack,
-                    switchOutCurve: Curves.easeIn,
-                    layoutBuilder:
-                        (Widget? currentChild, List<Widget> previousChildren) {
-                      return Stack(
-                        alignment: Alignment.center,
-                        children: <Widget>[
-                          ...previousChildren.map(
-                            (Widget old) => IgnorePointer(child: old),
-                          ),
-                          ?currentChild,
-                        ],
-                      );
-                    },
-                    transitionBuilder: (Widget child, Animation<double> anim) {
-                      return FadeTransition(
-                        opacity: anim,
-                        child: ScaleTransition(
-                          scale: Tween<double>(begin: 0.82, end: 1.0)
-                              .animate(anim),
-                          child: child,
-                        ),
-                      );
-                    },
-                    child: widget.isSending
-                        ? _ComposerActionCircle(
-                            key: const ValueKey<String>('stop'),
-                            tooltip: 'Stop generating',
-                            backgroundColor: isDark
-                                ? NeoColors.darkSurfaceHigh
-                                : colorScheme.surfaceContainerHigh,
-                            borderColor: accent.withValues(alpha: 0.75),
-                            iconColor: accent,
-                            icon: Icons.stop_rounded,
+                  // Right Controls: Stop while generating, otherwise constant Voice button + Send (Up-Arrow)
+                  if (widget.isSending)
+                    _ComposerActionCircle(
+                      key: const ValueKey<String>('stop'),
+                      tooltip: 'Stop generating',
+                      backgroundColor: isDark
+                          ? NeoColors.darkSurfaceHigh
+                          : colorScheme.surfaceContainerHigh,
+                      borderColor: accent.withValues(alpha: 0.75),
+                      iconColor: accent,
+                      icon: Icons.stop_rounded,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        widget.onStop?.call();
+                      },
+                    )
+                  else ...<Widget>[
+                    _ComposerActionCircle(
+                      key: ValueKey<String>(
+                        widget.isListening ? 'mic-live' : 'mic',
+                      ),
+                      tooltip: widget.isListening
+                          ? 'Stop voice input'
+                          : 'Voice input',
+                      backgroundColor: widget.isListening
+                          ? colorScheme.error
+                          : (canSend
+                              ? (isDark
+                                  ? NeoColors.darkSurfaceContainer
+                                  : colorScheme.surfaceContainerLow)
+                              : accent),
+                      iconColor: widget.isListening
+                          ? colorScheme.onError
+                          : (canSend ? accent : colorScheme.onPrimary),
+                      borderColor: !widget.isListening && canSend
+                          ? colorScheme.outlineVariant.withValues(alpha: 0.55)
+                          : null,
+                      glowColor: canSend && !widget.isListening
+                          ? null
+                          : (widget.isListening ? colorScheme.error : accent)
+                              .withValues(alpha: 0.38),
+                      icon: widget.isListening
+                          ? Icons.graphic_eq_rounded
+                          : Icons.mic_rounded,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        widget.onVoicePressed();
+                      },
+                    ),
+                    if (canSend)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: TweenAnimationBuilder<double>(
+                          key: const ValueKey<String>('send_pop'),
+                          tween: Tween<double>(begin: 0.72, end: 1.0),
+                          duration: const Duration(milliseconds: 140),
+                          curve: Curves.easeOutBack,
+                          builder: (BuildContext context, double scale, Widget? child) {
+                            return Transform.scale(scale: scale, child: child);
+                          },
+                          child: _ComposerActionCircle(
+                            key: const ValueKey<String>('send'),
+                            tooltip: 'Send message',
+                            backgroundColor: accent,
+                            iconColor: colorScheme.onPrimary,
+                            glowColor: accent.withValues(alpha: 0.30),
+                            icon: Icons.arrow_upward_rounded,
                             onTap: () {
                               HapticFeedback.lightImpact();
-                              widget.onStop?.call();
+                              widget.onSend();
                             },
-                          )
-                        : canSend
-                            ? _ComposerActionCircle(
-                                key: const ValueKey<String>('send'),
-                                tooltip: 'Send message',
-                                backgroundColor: accent,
-                                iconColor: colorScheme.onPrimary,
-                                glowColor: accent.withValues(alpha: 0.30),
-                                icon: Icons.arrow_upward_rounded,
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  widget.onSend();
-                                },
-                              )
-                            : _ComposerActionCircle(
-                                key: ValueKey<String>(
-                                  widget.isListening ? 'mic-live' : 'mic',
-                                ),
-                                tooltip: widget.isListening
-                                    ? 'Stop voice input'
-                                    : 'Voice input',
-                                backgroundColor: widget.isListening
-                                    ? colorScheme.error
-                                    : accent,
-                                iconColor: widget.isListening
-                                    ? colorScheme.onError
-                                    : colorScheme.onPrimary,
-                                glowColor: (widget.isListening
-                                        ? colorScheme.error
-                                        : accent)
-                                    .withValues(alpha: 0.38),
-                                icon: widget.isListening
-                                    ? Icons.graphic_eq_rounded
-                                    : Icons.mic_rounded,
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  widget.onVoicePressed();
-                                },
-                              ),
-                  ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ],
               ),
             ),

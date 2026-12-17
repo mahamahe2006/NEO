@@ -27,8 +27,18 @@ class AppRoutes {
 }
 
 final appRouterProvider = Provider<GoRouter>((Ref ref) {
+  bool splashVisitedOnLaunch = false;
   return GoRouter(
     initialLocation: AppRoutes.splashAmber,
+    redirect: (BuildContext context, GoRouterState state) {
+      if (!splashVisitedOnLaunch) {
+        if (state.matchedLocation != AppRoutes.splashAmber) {
+          return AppRoutes.splashAmber;
+        }
+        splashVisitedOnLaunch = true;
+      }
+      return null;
+    },
     routes: <RouteBase>[
       GoRoute(
         path: AppRoutes.splashAmber,
