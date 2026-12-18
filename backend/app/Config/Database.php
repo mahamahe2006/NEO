@@ -15,6 +15,7 @@ final class Database
 
     /**
      * Returns a shared PDO instance configured for safe MySQL access.
+     * Uses persistent pooling and auto-reconnects if idle TCP sockets drop (error 2006).
      */
     public static function connection(): PDO
     {
@@ -22,6 +23,28 @@ final class Database
             return self::$connection;
         }
 
+        self::$connection = self::createConnection();
+        try {
+            self::$connection->query('SELECT 1');
+        } catch (\Throwable) {
+            self::$connection = self::createConnection();
+        }
+
+        return self::$connection;
+    }
+
+    /**
+     * Forces a fresh MySQL connection after a dropped/idle socket error.
+     */
+    public static function reconnect(): PDO
+    {
+        self::$connection = null;
+        self::$connection = self::createConnection(persistent: false);
+        return self::$connection;
+    }
+
+    private static function createConnection(bool $persistent = true): PDO
+    {
         $host = Env::get('DB_HOST', 'localhost');
         $rawPort = Env::get('DB_PORT', '3306');
         $port = ctype_digit($rawPort) ? (int) $rawPort : 3306;
@@ -36,14 +59,13 @@ final class Database
             $dbName
         );
 
-        self::$connection = new PDO($dsn, $user, $password, [
+        return new PDO($dsn, $user, $password, [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
-            PDO::ATTR_TIMEOUT => 3,
+            PDO::ATTR_TIMEOUT => 4,
+            PDO::ATTR_PERSISTENT => $persistent,
         ]);
-
-        return self::$connection;
     }
 
     /**

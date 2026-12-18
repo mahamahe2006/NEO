@@ -637,6 +637,14 @@ class ChatApiService {
           isTunnelError: tunnelDown,
         );
       }
+      if (error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.sendTimeout) {
+        return ChatApiResponse(
+          success: false,
+          message:
+              'PHP backend at ${ApiConfig.baseUrl} is reachable, but the AI model took too long to reply. Please try again.',
+        );
+      }
       return ChatApiResponse(
         success: false,
         message:

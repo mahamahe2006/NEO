@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace NeoAi\Controllers;
 
+use NeoAi\Config\Database;
 use NeoAi\Core\HttpException;
 use NeoAi\Core\Request;
 use NeoAi\Core\Response;
@@ -136,7 +137,22 @@ final class ChatController
                         $reply
                     );
                 } catch (Throwable $exception) {
-                    error_log('[Auth Chat Persistence Skipped] ' . $exception->getMessage());
+                    if (str_contains($exception->getMessage(), '2006') ||
+                        str_contains(strtolower($exception->getMessage()), 'gone away')) {
+                        try {
+                            Database::reconnect();
+                            $persistedConversation = $this->conversationService->appendExchange(
+                                $userId,
+                                $conversationId,
+                                $message,
+                                $reply
+                            );
+                        } catch (Throwable $retryException) {
+                            error_log('[Auth Chat Persistence Skipped Retry] ' . $retryException->getMessage());
+                        }
+                    } else {
+                        error_log('[Auth Chat Persistence Skipped] ' . $exception->getMessage());
+                    }
                 }
             } else {
                 $this->automationService->persistConversationExchange(

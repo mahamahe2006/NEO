@@ -105,121 +105,300 @@ final class AiService
             ? $preferredLang
             : 'en-IN';
         $resolvedSession = $sessionId !== '' ? $sessionId : 'default_session';
-        $preferred = self::$preferredEndpoint[$baseUrl] ?? null;
+
+        $preferred = self::$preferredEndpoint[$baseUrl] ?? $this->readCachedEndpoint($baseUrl);
+        if ($preferred === null) {
+            $detected = $this->detectEndpointFromOpenApi($baseUrl, $baseHeaders);
+            if ($detected !== null) {
+                $preferred = $detected;
+                $this->writeCachedEndpoint($baseUrl, $detected);
+            }
+        }
 
         $result = ['statusCode' => 404, 'body' => ''];
-        if ($preferred === null || $preferred === 'generate') {
-            try {
-                $jsonPayload = json_encode([
-                    'prompt' => $message,
-                    'history' => $normalizedHistory,
-                    'max_new_tokens' => $maxNewTokens,
-                    'temperature' => $temperature,
-                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-            } catch (JsonException) {
-                throw new HttpException('Failed to encode AI request payload.', 400);
-            }
+        $modesToTry = $preferred !== null
+            ? array_values(array_unique([$preferred, 'chat', 'agent_process', 'generate']))
+            : ['chat', 'agent_process', 'generate'];
 
-            $result = $this->executePost(
-                $baseUrl . '/generate',
-                $jsonPayload,
-                array_merge($baseHeaders, ['Content-Type: application/json']),
-                $timeout
-            );
-            if ($result['statusCode'] !== 404) {
-                self::$preferredEndpoint[$baseUrl] = 'generate';
-            }
-        }
-
-        // Fallback 1: Kaggle FastAPI notebooks exposing /api/agent/process.
-        if ($result['statusCode'] === 404 && ($preferred === null || $preferred === 'agent_process')) {
-            try {
-                $agentJsonPayload = json_encode([
-                    'text' => $groundedText,
-                    'message' => $groundedText,
-                    'prompt' => $groundedText,
-                    'language' => $resolvedLang,
-                    'context' => [
-                        'company_id' => 'default_company',
-                        'session_id' => $resolvedSession,
-                        'history' => $normalizedHistory,
-                    ],
-                    'company_id' => 'default_company',
-                    'session_id' => $resolvedSession,
-                    'preferred_lang' => $resolvedLang,
-                    'history' => $normalizedHistory,
-                    'max_new_tokens' => $maxNewTokens,
-                    'temperature' => $temperature,
-                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-            } catch (JsonException) {
-                throw new HttpException('Failed to encode AI agent request payload.', 400);
-            }
-
-            $result = $this->executePost(
-                $baseUrl . '/api/agent/process',
-                $agentJsonPayload,
-                array_merge($baseHeaders, ['Content-Type: application/json']),
-                $timeout
-            );
-
-            // Fallback for older FastAPI notebooks expecting Form(...) multipart fields instead of JSON.
-            if ($result['statusCode'] === 422 || $result['statusCode'] === 415) {
-                $result = $this->executePost(
-                    $baseUrl . '/api/agent/process',
-                    [
-                        'text' => $groundedText,
-                        'message' => $groundedText,
-                        'company_id' => 'default_company',
-                        'session_id' => $resolvedSession,
-                        'preferred_lang' => $resolvedLang,
-                    ],
+        foreach ($modesToTry as $mode) {
+            $result = match ($mode) {
+                'chat' => $this->postChatEndpoint(
+                    $baseUrl,
                     $baseHeaders,
+                    $groundedText,
+                    $resolvedLang,
+                    $normalizedHistory,
+                    $maxNewTokens,
+                    $temperature,
                     $timeout
-                );
-            }
-            if ($result['statusCode'] !== 404) {
-                self::$preferredEndpoint[$baseUrl] = 'agent_process';
-            }
-        }
-
-        // Fallback 2: Kaggle Qwen/Qwen3 FastAPI notebooks exposing POST /chat (ChatRequest -> ChatResponse).
-        if ($result['statusCode'] === 404 && ($preferred === null || $preferred === 'chat')) {
-            $langRule = match ($resolvedLang) {
-                'ta-IN' => 'Reply naturally in Tamil.',
-                'ml-IN' => 'Reply naturally in Malayalam.',
-                'te-IN' => 'Reply naturally in Telugu.',
-                'hi-IN' => 'Reply naturally in Hindi.',
-                'tanglish' => 'Reply naturally in Tanglish.',
-                default => 'Always reply strictly in clear English.',
+                ),
+                'agent_process' => $this->postAgentProcessEndpoint(
+                    $baseUrl,
+                    $baseHeaders,
+                    $groundedText,
+                    $resolvedLang,
+                    $resolvedSession,
+                    $normalizedHistory,
+                    $maxNewTokens,
+                    $temperature,
+                    $timeout
+                ),
+                default => $this->postGenerateEndpoint(
+                    $baseUrl,
+                    $baseHeaders,
+                    $message,
+                    $normalizedHistory,
+                    $maxNewTokens,
+                    $temperature,
+                    $timeout
+                ),
             };
-            $systemPrompt = 'You are NEO AI, a helpful voice & chat assistant. ' . $langRule
-                . ' Respond in valid JSON matching: {"spoken_reply":"...","detected_lang":"' . $resolvedLang
-                . '","intent":"chat","ui_action":null,"requires_approval":false}';
 
-            try {
-                $chatJsonPayload = json_encode([
-                    'message' => $groundedText,
-                    'system_prompt' => $systemPrompt,
-                    'history' => $normalizedHistory,
-                    'max_new_tokens' => $maxNewTokens,
-                    'temperature' => $temperature,
-                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-            } catch (JsonException) {
-                throw new HttpException('Failed to encode AI chat request payload.', 400);
-            }
-
-            $result = $this->executePost(
-                $baseUrl . '/chat',
-                $chatJsonPayload,
-                array_merge($baseHeaders, ['Content-Type: application/json']),
-                $timeout
-            );
             if ($result['statusCode'] !== 404) {
-                self::$preferredEndpoint[$baseUrl] = 'chat';
+                $this->writeCachedEndpoint($baseUrl, $mode);
+                break;
             }
         }
 
         return $this->parseResponse($result['statusCode'], $result['body'], $resolvedLang);
+    }
+
+    /**
+     * @param array<int, string> $baseHeaders
+     * @param array<int, array{role: string, content: string}> $history
+     * @return array{statusCode: int, body: string}
+     */
+    private function postGenerateEndpoint(
+        string $baseUrl,
+        array $baseHeaders,
+        string $message,
+        array $history,
+        int $maxNewTokens,
+        float $temperature,
+        int $timeout
+    ): array {
+        try {
+            $jsonPayload = json_encode([
+                'prompt' => $message,
+                'history' => $history,
+                'max_new_tokens' => $maxNewTokens,
+                'temperature' => $temperature,
+            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new HttpException('Failed to encode AI request payload.', 400);
+        }
+
+        return $this->executePost(
+            $baseUrl . '/generate',
+            $jsonPayload,
+            array_merge($baseHeaders, ['Content-Type: application/json']),
+            $timeout
+        );
+    }
+
+    /**
+     * @param array<int, string> $baseHeaders
+     * @param array<int, array{role: string, content: string}> $history
+     * @return array{statusCode: int, body: string}
+     */
+    private function postAgentProcessEndpoint(
+        string $baseUrl,
+        array $baseHeaders,
+        string $groundedText,
+        string $resolvedLang,
+        string $resolvedSession,
+        array $history,
+        int $maxNewTokens,
+        float $temperature,
+        int $timeout
+    ): array {
+        try {
+            $agentJsonPayload = json_encode([
+                'text' => $groundedText,
+                'message' => $groundedText,
+                'prompt' => $groundedText,
+                'language' => $resolvedLang,
+                'context' => [
+                    'company_id' => 'default_company',
+                    'session_id' => $resolvedSession,
+                    'history' => $history,
+                ],
+                'company_id' => 'default_company',
+                'session_id' => $resolvedSession,
+                'preferred_lang' => $resolvedLang,
+                'history' => $history,
+                'max_new_tokens' => $maxNewTokens,
+                'temperature' => $temperature,
+            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new HttpException('Failed to encode AI agent request payload.', 400);
+        }
+
+        $result = $this->executePost(
+            $baseUrl . '/api/agent/process',
+            $agentJsonPayload,
+            array_merge($baseHeaders, ['Content-Type: application/json']),
+            $timeout
+        );
+
+        if ($result['statusCode'] === 422 || $result['statusCode'] === 415) {
+            $result = $this->executePost(
+                $baseUrl . '/api/agent/process',
+                [
+                    'text' => $groundedText,
+                    'message' => $groundedText,
+                    'company_id' => 'default_company',
+                    'session_id' => $resolvedSession,
+                    'preferred_lang' => $resolvedLang,
+                ],
+                $baseHeaders,
+                $timeout
+            );
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array<int, string> $baseHeaders
+     * @param array<int, array{role: string, content: string}> $history
+     * @return array{statusCode: int, body: string}
+     */
+    private function postChatEndpoint(
+        string $baseUrl,
+        array $baseHeaders,
+        string $groundedText,
+        string $resolvedLang,
+        array $history,
+        int $maxNewTokens,
+        float $temperature,
+        int $timeout
+    ): array {
+        $langRule = match ($resolvedLang) {
+            'ta-IN' => 'Reply naturally in Tamil.',
+            'ml-IN' => 'Reply naturally in Malayalam.',
+            'te-IN' => 'Reply naturally in Telugu.',
+            'hi-IN' => 'Reply naturally in Hindi.',
+            'tanglish' => 'Reply naturally in Tanglish.',
+            default => 'Always reply strictly in clear English.',
+        };
+        $systemPrompt = 'You are NEO AI, a helpful voice & chat assistant. ' . $langRule
+            . ' Respond in valid JSON matching: {"spoken_reply":"...","detected_lang":"' . $resolvedLang
+            . '","intent":"chat","ui_action":null,"requires_approval":false}';
+
+        try {
+            $chatJsonPayload = json_encode([
+                'message' => $groundedText,
+                'system_prompt' => $systemPrompt,
+                'history' => $history,
+                'max_new_tokens' => $maxNewTokens,
+                'temperature' => $temperature,
+            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new HttpException('Failed to encode AI chat request payload.', 400);
+        }
+
+        return $this->executePost(
+            $baseUrl . '/chat',
+            $chatJsonPayload,
+            array_merge($baseHeaders, ['Content-Type: application/json']),
+            $timeout
+        );
+    }
+
+    private function endpointCachePath(): string
+    {
+        return dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'ai_endpoints.json';
+    }
+
+    private function readCachedEndpoint(string $baseUrl): ?string
+    {
+        $path = $this->endpointCachePath();
+        if (!is_file($path) || !is_readable($path)) {
+            return null;
+        }
+        $raw = @file_get_contents($path);
+        if (!is_string($raw) || trim($raw) === '') {
+            return null;
+        }
+        try {
+            $map = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
+            if (is_array($map) && isset($map[$baseUrl]) && is_string($map[$baseUrl])) {
+                self::$preferredEndpoint[$baseUrl] = $map[$baseUrl];
+                return $map[$baseUrl];
+            }
+        } catch (JsonException) {
+        }
+        return null;
+    }
+
+    private function writeCachedEndpoint(string $baseUrl, string $mode): void
+    {
+        self::$preferredEndpoint[$baseUrl] = $mode;
+        $path = $this->endpointCachePath();
+        $dir = dirname($path);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        $map = [];
+        if (is_file($path) && is_readable($path)) {
+            $raw = @file_get_contents($path);
+            if (is_string($raw)) {
+                try {
+                    $decoded = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
+                    if (is_array($decoded)) {
+                        $map = $decoded;
+                    }
+                } catch (JsonException) {
+                }
+            }
+        }
+        $map[$baseUrl] = $mode;
+        try {
+            @file_put_contents($path, json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+        } catch (JsonException) {
+        }
+    }
+
+    /**
+     * @param array<int, string> $baseHeaders
+     */
+    private function detectEndpointFromOpenApi(string $baseUrl, array $baseHeaders): ?string
+    {
+        $ch = curl_init($baseUrl . '/openapi.json');
+        if ($ch === false) {
+            return null;
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
+            CURLOPT_HTTPHEADER => $baseHeaders,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 4,
+        ]);
+        CaBundle::applyCurlSslOptions($ch);
+        $raw = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($code !== 200 || !is_string($raw)) {
+            return null;
+        }
+        try {
+            $spec = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
+            $paths = is_array($spec['paths'] ?? null) ? $spec['paths'] : [];
+            if (isset($paths['/chat'])) {
+                return 'chat';
+            }
+            if (isset($paths['/api/agent/process'])) {
+                return 'agent_process';
+            }
+            if (isset($paths['/generate'])) {
+                return 'generate';
+            }
+        } catch (JsonException) {
+        }
+        return null;
     }
 
     /**
