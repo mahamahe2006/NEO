@@ -284,7 +284,7 @@ final class ProfileService
                 }
             } elseif (preg_match('/^(?:please\s+)?(?:my\s+(?:job|work|occupation|profession)\s+is|i\s+work\s+as(?:\s+an?)?)\s+([a-zA-Z0-9\s,&._-]{2,100})$/i', $trimmed, $m) === 1) {
                 $updatedField = ['col' => 'occupation', 'label' => 'Occupation', 'val' => trim($m[1], " \t\n\r\0\x0B.,")];
-            } elseif (preg_match('/^(?:please\s+)?(?:my\s+(?:birthday|dob|date\s+of\s+birth)\s+is)\s+([a-zA-Z0-9\s,/-]{3,40})$/i', $trimmed, $m) === 1) {
+            } elseif (preg_match('/^(?:please\s+)?(?:my\s+(?:birthday|dob|date\s+of\s+birth)\s+is)\s+([a-zA-Z0-9\s,\/-]{3,40})$/i', $trimmed, $m) === 1) {
                 $updatedField = ['col' => 'date_of_birth', 'label' => 'Date of Birth', 'val' => trim($m[1], " \t\n\r\0\x0B.,")];
             }
 

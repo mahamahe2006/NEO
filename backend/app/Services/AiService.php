@@ -11,15 +11,15 @@ use NeoAi\Core\HttpException;
 
 /**
  * HTTP client communicating with the Kaggle-hosted FastAPI inference service.
- * Supports both JSON `/generate` and multipart `/api/agent/process` endpoints.
+ * Supports `/generate`, `/api/agent/process`, and `/chat` FastAPI endpoints.
  */
 final class AiService
 {
     private const DEFAULT_TIMEOUT_SECONDS = 30;
     private const CONNECT_TIMEOUT_SECONDS = 6;
 
-    /** @var array<string, bool> */
-    private static array $preferAgentProcessEndpoint = [];
+    /** @var array<string, string> */
+    private static array $preferredEndpoint = [];
 
     /**
      * Sends a prompt and optional conversation history to the configured AI service.
@@ -86,12 +86,33 @@ final class AiService
             $baseHeaders[] = 'X-API-Key: ' . $apiKey;
         }
 
+        $normalizedHistory = [];
+        foreach ($history as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $role = isset($item['role']) && is_string($item['role']) ? trim($item['role']) : '';
+            $content = isset($item['content']) && is_string($item['content']) ? trim($item['content']) : '';
+            if ($role !== '' && $content !== '') {
+                $normalizedHistory[] = ['role' => $role, 'content' => $content];
+            }
+        }
+
+        $groundedText = trim($message) !== ''
+            ? trim($message)
+            : trim((string) ($rawMessage ?? ''));
+        $resolvedLang = ($preferredLang !== '' && $preferredLang !== 'auto')
+            ? $preferredLang
+            : 'en-IN';
+        $resolvedSession = $sessionId !== '' ? $sessionId : 'default_session';
+        $preferred = self::$preferredEndpoint[$baseUrl] ?? null;
+
         $result = ['statusCode' => 404, 'body' => ''];
-        if (empty(self::$preferAgentProcessEndpoint[$baseUrl])) {
+        if ($preferred === null || $preferred === 'generate') {
             try {
                 $jsonPayload = json_encode([
                     'prompt' => $message,
-                    'history' => array_values($history),
+                    'history' => $normalizedHistory,
                     'max_new_tokens' => $maxNewTokens,
                     'temperature' => $temperature,
                 ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
@@ -105,21 +126,13 @@ final class AiService
                 array_merge($baseHeaders, ['Content-Type: application/json']),
                 $timeout
             );
-            if ($result['statusCode'] === 404) {
-                self::$preferAgentProcessEndpoint[$baseUrl] = true;
+            if ($result['statusCode'] !== 404) {
+                self::$preferredEndpoint[$baseUrl] = 'generate';
             }
         }
 
-        // Fallback for Kaggle "NEO AI Inference Engine" notebooks exposing /api/agent/process.
-        if ($result['statusCode'] === 404) {
-            $groundedText = trim($message) !== ''
-                ? trim($message)
-                : trim((string) ($rawMessage ?? ''));
-            $resolvedLang = ($preferredLang !== '' && $preferredLang !== 'auto')
-                ? $preferredLang
-                : 'en-IN';
-            $resolvedSession = $sessionId !== '' ? $sessionId : 'default_session';
-
+        // Fallback 1: Kaggle FastAPI notebooks exposing /api/agent/process.
+        if ($result['statusCode'] === 404 && ($preferred === null || $preferred === 'agent_process')) {
             try {
                 $agentJsonPayload = json_encode([
                     'text' => $groundedText,
@@ -129,12 +142,12 @@ final class AiService
                     'context' => [
                         'company_id' => 'default_company',
                         'session_id' => $resolvedSession,
-                        'history' => array_values($history),
+                        'history' => $normalizedHistory,
                     ],
                     'company_id' => 'default_company',
                     'session_id' => $resolvedSession,
                     'preferred_lang' => $resolvedLang,
-                    'history' => array_values($history),
+                    'history' => $normalizedHistory,
                     'max_new_tokens' => $maxNewTokens,
                     'temperature' => $temperature,
                 ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
@@ -164,9 +177,49 @@ final class AiService
                     $timeout
                 );
             }
+            if ($result['statusCode'] !== 404) {
+                self::$preferredEndpoint[$baseUrl] = 'agent_process';
+            }
         }
 
-        return $this->parseResponse($result['statusCode'], $result['body']);
+        // Fallback 2: Kaggle Qwen/Qwen3 FastAPI notebooks exposing POST /chat (ChatRequest -> ChatResponse).
+        if ($result['statusCode'] === 404 && ($preferred === null || $preferred === 'chat')) {
+            $langRule = match ($resolvedLang) {
+                'ta-IN' => 'Reply naturally in Tamil.',
+                'ml-IN' => 'Reply naturally in Malayalam.',
+                'te-IN' => 'Reply naturally in Telugu.',
+                'hi-IN' => 'Reply naturally in Hindi.',
+                'tanglish' => 'Reply naturally in Tanglish.',
+                default => 'Always reply strictly in clear English.',
+            };
+            $systemPrompt = 'You are NEO AI, a helpful voice & chat assistant. ' . $langRule
+                . ' Respond in valid JSON matching: {"spoken_reply":"...","detected_lang":"' . $resolvedLang
+                . '","intent":"chat","ui_action":null,"requires_approval":false}';
+
+            try {
+                $chatJsonPayload = json_encode([
+                    'message' => $groundedText,
+                    'system_prompt' => $systemPrompt,
+                    'history' => $normalizedHistory,
+                    'max_new_tokens' => $maxNewTokens,
+                    'temperature' => $temperature,
+                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
+                throw new HttpException('Failed to encode AI chat request payload.', 400);
+            }
+
+            $result = $this->executePost(
+                $baseUrl . '/chat',
+                $chatJsonPayload,
+                array_merge($baseHeaders, ['Content-Type: application/json']),
+                $timeout
+            );
+            if ($result['statusCode'] !== 404) {
+                self::$preferredEndpoint[$baseUrl] = 'chat';
+            }
+        }
+
+        return $this->parseResponse($result['statusCode'], $result['body'], $resolvedLang);
     }
 
     /**
@@ -235,7 +288,7 @@ final class AiService
      *   audio_base64: ?string
      * }
      */
-    private function parseResponse(int $statusCode, string $rawResponse): array
+    private function parseResponse(int $statusCode, string $rawResponse, string $fallbackLang = 'en-IN'): array
     {
         if ($statusCode === 401 || $statusCode === 403) {
             throw new HttpException(
@@ -283,13 +336,43 @@ final class AiService
             );
         }
 
+        // Unwrap Kaggle ChatResponse (`{"raw_reply": "...", "parsed": {...}}`) into a flat candidate map.
+        $payload = $decoded;
+        if (array_key_exists('raw_reply', $decoded) || array_key_exists('parsed', $decoded)) {
+            if (isset($decoded['parsed']) && is_array($decoded['parsed'])) {
+                $payload = $decoded['parsed'];
+            } else {
+                $payload = [];
+            }
+
+            if (empty($payload['spoken_reply']) && isset($decoded['raw_reply']) && is_string($decoded['raw_reply'])) {
+                $rawText = preg_replace('/<think>[\s\S]*?<\/think>/i', '', $decoded['raw_reply']) ?? $decoded['raw_reply'];
+                $rawText = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', trim($rawText)) ?? trim($rawText);
+                if (str_starts_with($rawText, '{')) {
+                    try {
+                        $inner = json_decode($rawText, true, 512, JSON_THROW_ON_ERROR);
+                        if (is_array($inner)) {
+                            $payload = array_merge($payload, $inner);
+                        }
+                    } catch (JsonException) {
+                    }
+                }
+                if (empty($payload['spoken_reply']) && $rawText !== '') {
+                    $payload['reply'] = $rawText;
+                }
+            }
+        }
+
         $replyText = null;
-        foreach (['spoken_reply', 'reply', 'assistant_reply', 'response', 'answer', 'output', 'text', 'message'] as $key) {
-            if (isset($decoded[$key]) && is_string($decoded[$key]) && trim($decoded[$key]) !== '') {
-                $candidate = preg_replace('/<think>[\s\S]*?<\/think>/i', '', $decoded[$key]) ?? $decoded[$key];
+        foreach (['spoken_reply', 'reply', 'assistant_reply', 'response', 'answer', 'output', 'text', 'message', 'raw_reply'] as $key) {
+            $sourceMap = array_key_exists($key, $payload) ? $payload : $decoded;
+            if (isset($sourceMap[$key]) && is_string($sourceMap[$key]) && trim($sourceMap[$key]) !== '') {
+                $candidate = preg_replace('/<think>[\s\S]*?<\/think>/i', '', $sourceMap[$key]) ?? $sourceMap[$key];
+                $candidate = preg_replace('/<think>[\s\S]*$/i', '', $candidate) ?? $candidate;
+                $candidate = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', trim($candidate)) ?? trim($candidate);
                 $candidate = preg_replace('/^\s*"?spoken_reply"?\s*:\s*/i', '', $candidate) ?? $candidate;
                 $candidate = trim($candidate);
-                if ($candidate !== '') {
+                if ($candidate !== '' && $candidate !== '...') {
                     $replyText = $candidate;
                     break;
                 }
@@ -302,11 +385,11 @@ final class AiService
 
         return [
             'reply' => $replyText,
-            'detected_lang' => isset($decoded['detected_lang']) && is_string($decoded['detected_lang']) && $decoded['detected_lang'] !== ''
-                ? $decoded['detected_lang']
-                : 'en-IN',
-            'remote_action' => $decoded['ui_action'] ?? null,
-            'requires_approval' => !empty($decoded['requires_approval']),
+            'detected_lang' => isset($payload['detected_lang']) && is_string($payload['detected_lang']) && $payload['detected_lang'] !== ''
+                ? $payload['detected_lang']
+                : ($fallbackLang !== '' ? $fallbackLang : 'en-IN'),
+            'remote_action' => $payload['ui_action'] ?? ($decoded['ui_action'] ?? null),
+            'requires_approval' => !empty($payload['requires_approval'] ?? ($decoded['requires_approval'] ?? false)),
             'audio_base64' => isset($decoded['audio_base64']) && is_string($decoded['audio_base64']) && $decoded['audio_base64'] !== ''
                 ? $decoded['audio_base64']
                 : null,
