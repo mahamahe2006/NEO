@@ -15,7 +15,8 @@ use NeoAi\Core\HttpException;
  */
 final class AiService
 {
-    private const DEFAULT_TIMEOUT_SECONDS = 30;
+    private const DEFAULT_TIMEOUT_SECONDS = 45;
+    private const MAX_TIMEOUT_SECONDS = 90;
     private const CONNECT_TIMEOUT_SECONDS = 6;
 
     /** @var array<string, string> */
@@ -76,7 +77,7 @@ final class AiService
         $configuredTimeout = ctype_digit($rawTimeout) && (int) $rawTimeout > 0
             ? (int) $rawTimeout
             : self::DEFAULT_TIMEOUT_SECONDS;
-        $timeout = min($configuredTimeout, self::DEFAULT_TIMEOUT_SECONDS);
+        $timeout = min($configuredTimeout, self::MAX_TIMEOUT_SECONDS);
 
         $baseHeaders = [
             'Accept: application/json',
