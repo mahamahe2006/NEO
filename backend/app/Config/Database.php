@@ -15,7 +15,7 @@ final class Database
 
     /**
      * Returns a shared PDO instance configured for safe MySQL access.
-     * Uses persistent pooling and auto-reconnects if idle TCP sockets drop (error 2006).
+     * Uses persistent pooling across requests and supports Database::reconnect() on dropped sockets.
      */
     public static function connection(): PDO
     {
@@ -24,12 +24,6 @@ final class Database
         }
 
         self::$connection = self::createConnection();
-        try {
-            self::$connection->query('SELECT 1');
-        } catch (\Throwable) {
-            self::$connection = self::createConnection();
-        }
-
         return self::$connection;
     }
 

@@ -1557,22 +1557,34 @@ final class AgentAutomationService
             return ['ok' => false, 'status' => 500, 'message' => 'PHP curl extension missing.'];
         }
 
-        $ch = curl_init($cleanUrl . '/health');
-        if ($ch === false) {
-            return ['ok' => false, 'status' => 500, 'message' => 'Unable to test AI service health.'];
-        }
+        $httpCode = 0;
+        $curlErr = '';
+        $raw = false;
+        foreach (['/health', '/', '/openapi.json'] as $healthPath) {
+            $ch = curl_init($cleanUrl . $healthPath);
+            if ($ch === false) {
+                return ['ok' => false, 'status' => 500, 'message' => 'Unable to test AI service health.'];
+            }
 
-        curl_setopt_array($ch, [
-            CURLOPT_HTTPHEADER => ['Accept: application/json', 'Bypass-Tunnel-Reminder: true'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 6,
-            CURLOPT_TIMEOUT => 10,
-        ]);
-        CaBundle::applyCurlSslOptions($ch);
-        $raw = curl_exec($ch);
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr = curl_error($ch);
-        curl_close($ch);
+            curl_setopt_array($ch, [
+                CURLOPT_HTTPHEADER => ['Accept: application/json', 'Bypass-Tunnel-Reminder: true'],
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 6,
+                CURLOPT_TIMEOUT => 10,
+            ]);
+            CaBundle::applyCurlSslOptions($ch);
+            $raw = curl_exec($ch);
+            $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErr = curl_error($ch);
+            curl_close($ch);
+
+            if ($raw !== false && $httpCode >= 200 && $httpCode < 300) {
+                break;
+            }
+            if ($httpCode !== 404) {
+                break;
+            }
+        }
 
         if ($raw === false || $httpCode < 200 || $httpCode >= 300) {
             $detail = $curlErr !== '' ? $curlErr : "HTTP {$httpCode}";
