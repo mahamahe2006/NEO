@@ -6,6 +6,7 @@ import '../../features/authentication/presentation/login_screen.dart';
 import '../../features/authentication/presentation/signup_screen.dart';
 import '../../features/chat/presentation/chat_screen.dart';
 import '../../features/profile/presentation/personal_info_screen.dart';
+import '../../features/splash/presentation/launch_reveal_screen.dart';
 import '../../features/splash/presentation/morph_dark_screen.dart';
 import '../../features/splash/presentation/splash_amber_screen.dart';
 import '../../features/splash/presentation/welcome_dark_screen.dart';
@@ -17,6 +18,7 @@ import '../../shared/widgets/neo_motion.dart';
 class AppRoutes {
   AppRoutes._();
 
+  static const String launchReveal = '/launch';
   static const String splashAmber = '/splash';
   static const String morph = '/morph';
   static const String welcome = '/welcome';
@@ -28,15 +30,15 @@ class AppRoutes {
 }
 
 final appRouterProvider = Provider<GoRouter>((Ref ref) {
-  bool splashVisitedOnLaunch = false;
+  bool launchRevealVisitedOnBoot = false;
   return GoRouter(
-    initialLocation: AppRoutes.splashAmber,
+    initialLocation: AppRoutes.launchReveal,
     redirect: (BuildContext context, GoRouterState state) {
-      if (!splashVisitedOnLaunch) {
-        if (state.matchedLocation != AppRoutes.splashAmber) {
-          return AppRoutes.splashAmber;
+      if (!launchRevealVisitedOnBoot) {
+        if (state.matchedLocation != AppRoutes.launchReveal) {
+          return AppRoutes.launchReveal;
         }
-        splashVisitedOnLaunch = true;
+        launchRevealVisitedOnBoot = true;
       } else if (state.matchedLocation == AppRoutes.profile) {
         final AuthSession auth = ref.read(authSessionProvider);
         if (!auth.isRestoring && !auth.isAuthenticated) {
@@ -47,9 +49,19 @@ final appRouterProvider = Provider<GoRouter>((Ref ref) {
     },
     routes: <RouteBase>[
       GoRoute(
-        path: AppRoutes.splashAmber,
+        path: AppRoutes.launchReveal,
         pageBuilder: (BuildContext context, GoRouterState state) =>
-            _neoPage(state, const SplashAmberScreen(), useSlide: false),
+            _neoPage(state, const LaunchRevealScreen(), useSlide: false),
+      ),
+      GoRoute(
+        path: AppRoutes.splashAmber,
+        pageBuilder: (BuildContext context, GoRouterState state) => _neoPage(
+          state,
+          const SplashAmberScreen(),
+          useSlide: false,
+          transitionDuration: const Duration(milliseconds: 320),
+          curve: NeoMotion.entranceCurve,
+        ),
       ),
       GoRoute(
         path: AppRoutes.morph,
@@ -61,8 +73,13 @@ final appRouterProvider = Provider<GoRouter>((Ref ref) {
       ),
       GoRoute(
         path: AppRoutes.welcome,
-        pageBuilder: (BuildContext context, GoRouterState state) =>
-            _neoPage(state, const WelcomeDarkScreen(), useSlide: false),
+        pageBuilder: (BuildContext context, GoRouterState state) => _neoPage(
+          state,
+          const WelcomeDarkScreen(),
+          useSlide: false,
+          transitionDuration: const Duration(milliseconds: 340),
+          curve: NeoMotion.entranceCurve,
+        ),
       ),
       GoRoute(
         path: AppRoutes.voiceOrb,
@@ -81,8 +98,13 @@ final appRouterProvider = Provider<GoRouter>((Ref ref) {
       ),
       GoRoute(
         path: AppRoutes.chat,
-        pageBuilder: (BuildContext context, GoRouterState state) =>
-            _neoPage(state, const ChatScreen(), useSlide: false),
+        pageBuilder: (BuildContext context, GoRouterState state) => _neoPage(
+          state,
+          const ChatScreen(),
+          useSlide: false,
+          transitionDuration: const Duration(milliseconds: 340),
+          curve: NeoMotion.entranceCurve,
+        ),
       ),
       GoRoute(
         path: AppRoutes.profile,

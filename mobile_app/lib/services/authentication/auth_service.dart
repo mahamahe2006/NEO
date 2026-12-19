@@ -39,7 +39,8 @@ class AuthUser {
         : (rawId is String ? int.tryParse(rawId) ?? 0 : 0);
     return AuthUser(
       id: id,
-      fullName: (json['fullName'] as String?) ??
+      fullName:
+          (json['fullName'] as String?) ??
           (json['name'] as String?) ??
           fallbackName,
       email: (json['email'] as String?) ?? fallbackEmail,
@@ -95,11 +96,7 @@ class AuthSessionValidationResult {
 
 /// Active client-side authentication state synced with SecureStorageService.
 class AuthSession {
-  const AuthSession({
-    this.user,
-    this.token,
-    this.isRestoring = false,
-  });
+  const AuthSession({this.user, this.token, this.isRestoring = false});
 
   final AuthUser? user;
   final String? token;
@@ -113,10 +110,7 @@ class AuthSession {
 /// verification, backend logout revocation, and password reset calls.
 /// Never fabricates authentication when the backend rejects or is unreachable.
 class AuthService {
-  AuthService({
-    required this.dioClient,
-    required this.storage,
-  });
+  AuthService({required this.dioClient, required this.storage});
 
   final DioClient dioClient;
   final SecureStorageService storage;
@@ -281,8 +275,9 @@ class AuthService {
 
   Future<AuthUser?> fetchCurrentUser() async {
     try {
-      final Response<dynamic> response =
-          await dioClient.client.get<dynamic>(ApiConfig.mePath);
+      final Response<dynamic> response = await dioClient.client.get<dynamic>(
+        ApiConfig.mePath,
+      );
       final dynamic data = response.data;
       if (response.statusCode == 200 &&
           data is Map<String, dynamic> &&
@@ -417,15 +412,15 @@ class AuthService {
   /// Never deletes refresh credentials on transient network outages.
   Future<AuthSessionValidationResult> validateSavedSession() async {
     final PersistedAuthSession? saved = await storage.readFullSession();
-    if (saved == null ||
-        (saved.token.isEmpty && saved.refreshToken.isEmpty)) {
+    if (saved == null || (saved.token.isEmpty && saved.refreshToken.isEmpty)) {
       dioClient.setAuthToken(null);
       return const AuthSessionValidationResult(
         status: SessionValidationStatus.unauthenticated,
       );
     }
 
-    final bool locallyExpiredOrMissing = saved.token.isEmpty ||
+    final bool locallyExpiredOrMissing =
+        saved.token.isEmpty ||
         (saved.accessTokenExpiresAt != null &&
             saved.accessTokenExpiresAt!.isBefore(
               DateTime.now().toUtc().add(const Duration(seconds: 30)),
@@ -437,8 +432,9 @@ class AuthService {
 
     dioClient.setAuthToken(saved.token);
     try {
-      final Response<dynamic> response =
-          await dioClient.client.get<dynamic>(ApiConfig.mePath);
+      final Response<dynamic> response = await dioClient.client.get<dynamic>(
+        ApiConfig.mePath,
+      );
       final dynamic data = response.data;
       if (response.statusCode == 200 &&
           data is Map<String, dynamic> &&
@@ -552,7 +548,8 @@ class AuthService {
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
         return AuthApiResult(
           success: true,
-          message: (data['message'] as String?) ??
+          message:
+              (data['message'] as String?) ??
               'Password reset instructions sent if the account exists.',
         );
       }
@@ -612,6 +609,7 @@ final authServiceProvider = Provider<AuthService>((Ref ref) {
 /// Reactive authentication session state persisted across app restarts.
 class AuthSessionNotifier extends Notifier<AuthSession> {
   Future<AuthSessionValidationResult>? _inFlightValidation;
+  AuthSessionValidationResult? _lastValidationResult;
   int _sessionEpoch = 0;
 
   @override
@@ -623,11 +621,9 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
 
   Future<String?> _handleDio401Refresh() async {
     final int epochAtStart = _sessionEpoch;
-    final AuthSessionValidationResult result =
-        await ref.read(authServiceProvider).refreshSession();
-    if (!ref.mounted) {
-      return null;
-    }
+    final AuthSessionValidationResult result = await ref
+        .read(authServiceProvider)
+        .refreshSession();
     if (epochAtStart != _sessionEpoch) {
       return state.isAuthenticated ? state.token : null;
     }
@@ -655,12 +651,9 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
     await restoreAndValidateSession();
   }
 
-  Future<AuthSessionValidationResult> restoreAndValidateSession() async {
-    if (!ref.mounted) {
-      return const AuthSessionValidationResult(
-        status: SessionValidationStatus.unauthenticated,
-      );
-    }
+  Future<AuthSessionValidationResult> restoreAndValidateSession({
+    bool force = false,
+  }) async {
     if (state.isAuthenticated && !state.isRestoring) {
       return AuthSessionValidationResult(
         status: SessionValidationStatus.authenticated,
@@ -668,6 +661,12 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
         token: state.token,
         hasSavedSession: true,
       );
+    }
+    if (!force && _lastValidationResult != null) {
+      return _lastValidationResult!;
+    }
+    if (force) {
+      _lastValidationResult = null;
     }
     _inFlightValidation ??= _performValidation();
     try {
@@ -679,11 +678,6 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
 
   Future<AuthSessionValidationResult> _performValidation() async {
     final int epochAtStart = _sessionEpoch;
-    if (!ref.mounted) {
-      return const AuthSessionValidationResult(
-        status: SessionValidationStatus.unauthenticated,
-      );
-    }
     if (state.isAuthenticated && !state.isRestoring) {
       return AuthSessionValidationResult(
         status: SessionValidationStatus.authenticated,
@@ -693,12 +687,9 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
       );
     }
 
-    final AuthService service = ref.read(authServiceProvider);
-    final AuthSessionValidationResult result =
-        await service.validateSavedSession();
-    if (!ref.mounted) {
-      return result;
-    }
+    final AuthSessionValidationResult result = await ref
+        .read(authServiceProvider)
+        .validateSavedSession();
 
     // If user signed in or signed out while background validation was in flight,
     // never overwrite the newer session state.
@@ -719,6 +710,7 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
     if (result.status == SessionValidationStatus.authenticated &&
         result.user != null &&
         result.token != null) {
+      _lastValidationResult = result;
       state = AuthSession(
         token: result.token,
         user: result.user,
@@ -728,12 +720,19 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
     }
 
     // Never trust a local token if remote backend verification did not succeed.
+    _lastValidationResult = result;
     state = const AuthSession(isRestoring: false);
     return result;
   }
 
   void setSession({required AuthUser user, required String token}) {
     _sessionEpoch++;
+    _lastValidationResult = AuthSessionValidationResult(
+      status: SessionValidationStatus.authenticated,
+      user: user,
+      token: token,
+      hasSavedSession: true,
+    );
     ref.read(dioClientProvider).setAuthToken(token);
     state = AuthSession(user: user, token: token, isRestoring: false);
   }
@@ -768,15 +767,14 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
 
   Future<void> signOut() async {
     _sessionEpoch++;
-    final AuthService service = ref.read(authServiceProvider);
-    if (ref.mounted) {
-      state = const AuthSession(isRestoring: false);
-    }
-    await service.logout();
+    _lastValidationResult = const AuthSessionValidationResult(
+      status: SessionValidationStatus.unauthenticated,
+    );
+    state = const AuthSession(isRestoring: false);
+    await ref.read(authServiceProvider).logout();
   }
 }
 
-final authSessionProvider =
-    NotifierProvider<AuthSessionNotifier, AuthSession>(
+final authSessionProvider = NotifierProvider<AuthSessionNotifier, AuthSession>(
   AuthSessionNotifier.new,
 );

@@ -341,7 +341,7 @@ class _WelcomeStartupNoticeBannerState
     final StartupStateNotifier startupNotifier =
         ref.read(startupStateProvider.notifier);
     final AuthSessionValidationResult result =
-        await authNotifier.restoreAndValidateSession();
+        await authNotifier.restoreAndValidateSession(force: true);
     if (result.status == SessionValidationStatus.authenticated) {
       await startupNotifier.onAuthenticated();
       router.go(AppRoutes.chat);

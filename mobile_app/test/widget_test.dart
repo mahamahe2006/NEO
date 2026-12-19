@@ -8,8 +8,10 @@ import 'package:neo_ai/features/authentication/presentation/login_screen.dart';
 import 'package:neo_ai/features/authentication/presentation/signup_screen.dart';
 import 'package:neo_ai/features/chat/presentation/chat_screen.dart';
 import 'package:neo_ai/features/chat/widgets/chat_sidebar.dart';
+import 'package:neo_ai/features/splash/presentation/launch_reveal_screen.dart';
 import 'package:neo_ai/features/splash/presentation/splash_amber_screen.dart';
 import 'package:neo_ai/features/splash/presentation/welcome_dark_screen.dart';
+import 'package:neo_ai/features/splash/widgets/liquid_orb_cta.dart';
 import 'package:neo_ai/features/voice_assistant/presentation/voice_orb_screen.dart';
 import 'package:neo_ai/features/voice_assistant/widgets/voice_orb_stage.dart';
 import 'package:neo_ai/services/api/dio_client.dart';
@@ -109,11 +111,19 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
       }
 
-      // 1. Single-logo 2-second Splash -> automatic smooth handoff to WelcomeDarkScreen
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      // 1. 2-second LaunchRevealScreen -> old SplashAmberScreen (logo + ball) -> tap orb -> WelcomeDarkScreen
+      expect(find.byType(LaunchRevealScreen), findsOneWidget);
       expect(find.bySemanticsLabel('NEO AI logo'), findsOneWidget);
 
       await tester.pump(const Duration(milliseconds: 2050));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      expect(find.byType(LiquidOrbCta), findsOneWidget);
+
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 860));
+      await tester.pump(const Duration(milliseconds: 960));
       await tester.pump(const Duration(milliseconds: 350));
 
       // 2. Welcome Dark -> verify enlarged emblem + Sign In / Sign Up + Try Voice Demo
@@ -285,8 +295,14 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
       }
 
-      // Navigate 2s Splash -> Welcome -> Sign Up
+      // Navigate 2s LaunchReveal -> SplashAmberScreen -> tap orb -> Welcome -> Sign Up
       await tester.pump(const Duration(milliseconds: 2050));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 860));
+      await tester.pump(const Duration(milliseconds: 960));
       await tester.pump(const Duration(milliseconds: 350));
       await tapAndWait(find.text('Sign Up'));
       expect(find.byType(SignUpScreen), findsOneWidget);

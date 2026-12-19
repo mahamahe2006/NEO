@@ -7,8 +7,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:neo_ai/app.dart';
 import 'package:neo_ai/core/theme/neo_colors.dart';
 import 'package:neo_ai/core/theme/neo_theme.dart';
+import 'package:neo_ai/features/splash/presentation/launch_reveal_screen.dart';
 import 'package:neo_ai/features/splash/presentation/splash_amber_screen.dart';
 import 'package:neo_ai/features/splash/presentation/welcome_dark_screen.dart';
+import 'package:neo_ai/features/splash/widgets/liquid_orb_cta.dart';
 import 'package:neo_ai/services/api/dio_client.dart';
 import 'package:neo_ai/services/authentication/auth_service.dart';
 import 'package:neo_ai/services/authentication/secure_storage_service.dart';
@@ -114,7 +116,7 @@ void main() {
   );
 
   testWidgets(
-    'SplashAmberScreen renders golden logo on #FAF4EC and honors 900ms reduced-motion handoff',
+    'LaunchRevealScreen renders golden logo on #FAF4EC and hands off after 900ms reduced-motion into SplashAmberScreen',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(420, 884);
       tester.view.devicePixelRatio = 1.0;
@@ -131,19 +133,27 @@ void main() {
             authServiceProvider.overrideWithValue(_FastMockAuthService()),
           ],
           child: MediaQuery(
-            data: const MediaQueryData(disableAnimations: true),
+            data: const MediaQueryData(
+              size: Size(420, 884),
+              disableAnimations: true,
+            ),
             child: const NeoAiApp(),
           ),
         ),
       );
 
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      expect(find.byType(LaunchRevealScreen), findsOneWidget);
       final Scaffold splashScaffold =
           tester.widget<Scaffold>(find.byType(Scaffold).first);
       expect(splashScaffold.backgroundColor, NeoColors.lightBackground);
-      expect(find.text('Restoring your session...'), findsNothing);
 
       await tester.pump(const Duration(milliseconds: 950));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      expect(find.byType(LiquidOrbCta), findsOneWidget);
+
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump(const Duration(milliseconds: 1000));
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
     },

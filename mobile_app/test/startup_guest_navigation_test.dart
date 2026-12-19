@@ -9,8 +9,10 @@ import 'package:neo_ai/app.dart';
 import 'package:neo_ai/features/authentication/presentation/login_screen.dart';
 import 'package:neo_ai/features/chat/presentation/chat_screen.dart';
 import 'package:neo_ai/features/chat/widgets/chat_sidebar.dart';
+import 'package:neo_ai/features/splash/presentation/launch_reveal_screen.dart';
 import 'package:neo_ai/features/splash/presentation/splash_amber_screen.dart';
 import 'package:neo_ai/features/splash/presentation/welcome_dark_screen.dart';
+import 'package:neo_ai/features/splash/widgets/liquid_orb_cta.dart';
 import 'package:neo_ai/features/voice_assistant/presentation/voice_orb_screen.dart';
 import 'package:neo_ai/services/api/chat_api_service.dart';
 import 'package:neo_ai/services/api/dio_client.dart';
@@ -301,16 +303,36 @@ void main() {
       final _TestSecureStorageService storage = _TestSecureStorageService();
       final _TestAuthService auth = _TestAuthService(testStorage: storage);
 
-      // First install launch -> Splash comes up and auto-navigates at 2s directly to WelcomeDarkScreen
+      Future<void> passBootToDestination() async {
+        expect(find.byType(LaunchRevealScreen), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 2050));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(SplashAmberScreen), findsOneWidget);
+        expect(find.byType(LiquidOrbCta), findsOneWidget);
+        await tester.tap(find.byType(LiquidOrbCta));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 860));
+        await tester.pump(const Duration(milliseconds: 960));
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      // First install launch -> 2s LaunchRevealScreen -> old SplashAmberScreen -> tap orb -> WelcomeDarkScreen
       await tester.pumpWidget(
         buildApp(prefsStore: prefs, storage: storage, authService: auth),
       );
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      expect(find.byType(LaunchRevealScreen), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 1100));
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      expect(find.byType(LaunchRevealScreen), findsOneWidget);
 
       await tester.pump(const Duration(milliseconds: 950));
       await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 860));
+      await tester.pump(const Duration(milliseconds: 960));
+      await tester.pump(const Duration(milliseconds: 350));
+
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       expect(find.byTooltip('Back'), findsNothing);
       expect(find.text('Try Voice Demo'), findsOneWidget);
@@ -332,14 +354,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(ChatScreen), findsOneWidget);
 
-      // Reopen app in Guest Mode -> 2s Splash routes automatically to WelcomeDarkScreen
+      // Reopen app in Guest Mode -> 2s LaunchReveal -> SplashAmberScreen -> tap orb -> WelcomeDarkScreen
       await tester.pumpWidget(
         buildApp(prefsStore: prefs, storage: storage, authService: auth),
       );
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 2050));
-      await tester.pump(const Duration(milliseconds: 350));
+      await passBootToDestination();
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       expect(find.byTooltip('Back'), findsNothing);
     },
@@ -365,12 +384,18 @@ void main() {
         password: 'NeoStrong1!',
       );
 
-      // Launch with valid session -> 2s Splash -> ChatScreen automatically
+      // Launch with valid session -> 2s LaunchReveal -> SplashAmberScreen -> tap orb -> ChatScreen directly
       await tester.pumpWidget(
         buildApp(prefsStore: prefs, storage: storage, authService: auth),
       );
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      expect(find.byType(LaunchRevealScreen), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 2050));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 860));
+      await tester.pump(const Duration(milliseconds: 960));
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(ChatScreen), findsOneWidget);
 
@@ -385,12 +410,18 @@ void main() {
       expect(await storage.readToken(), isNull);
       expect(await prefs.read(StartupStateNotifier.guestModeKey), 'false');
 
-      // Relaunch after logout -> 2s Splash -> WelcomeDarkScreen automatically
+      // Relaunch after logout -> 2s LaunchReveal -> SplashAmberScreen -> tap orb -> WelcomeDarkScreen
       await tester.pumpWidget(
         buildApp(prefsStore: prefs, storage: storage, authService: auth),
       );
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      expect(find.byType(LaunchRevealScreen), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 2050));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 860));
+      await tester.pump(const Duration(milliseconds: 960));
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       expect(find.byTooltip('Back'), findsNothing);
@@ -430,6 +461,12 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 2050));
       await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 860));
+      await tester.pump(const Duration(milliseconds: 960));
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       expect(await expiredStorage.readToken(), isNull);
       await tester.tap(find.text('Sign In'));
@@ -464,6 +501,12 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 2050));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 860));
+      await tester.pump(const Duration(milliseconds: 960));
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       await tester.tap(find.text('Sign In'));
@@ -506,6 +549,12 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 2050));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 860));
+      await tester.pump(const Duration(milliseconds: 960));
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       await tester.tap(find.text('Try Voice Demo'));
