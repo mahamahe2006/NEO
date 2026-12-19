@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/neo_constants.dart';
 import '../../core/theme/neo_colors.dart';
+import 'neo_motion.dart';
 
 /// Rounded labeled text input matching the Stitch Login & Sign Up fields.
 class NeoTextField extends StatelessWidget {
@@ -93,24 +94,38 @@ class NeoTextField extends StatelessWidget {
               color: hasError ? colors.error : colors.textSecondary,
             ),
             suffixIcon: suffixWidget ??
-                (showValidBadge
-                    ? Icon(
-                        Icons.check_circle_rounded,
-                        size: 18,
-                        color: colors.success,
-                      )
-                    : null),
+                AnimatedSwitcher(
+                  duration: NeoMotion.effectiveDuration(
+                    context,
+                    NeoMotion.iconTransition,
+                  ),
+                  child: showValidBadge
+                      ? Icon(
+                          Icons.check_circle_rounded,
+                          key: const ValueKey<String>('valid'),
+                          size: 18,
+                          color: colors.success,
+                        )
+                      : const SizedBox.shrink(key: ValueKey<String>('empty')),
+                ),
           ),
         ),
-        if (hasError) ...<Widget>[
-          const SizedBox(height: 5),
-          Text(
-            errorText!,
-            style: textTheme.labelMedium?.copyWith(
-              color: colors.error,
-            ),
-          ),
-        ],
+        AnimatedSize(
+          duration: NeoMotion.effectiveDuration(context, NeoMotion.stateChange),
+          curve: NeoMotion.entranceCurve,
+          alignment: Alignment.topLeft,
+          child: hasError
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text(
+                    errorText!,
+                    style: textTheme.labelMedium?.copyWith(
+                      color: colors.error,
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
       ],
     );
   }

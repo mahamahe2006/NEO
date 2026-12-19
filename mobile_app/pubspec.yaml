@@ -70,6 +70,7 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
+    - assets/images/neo_launch_logo.png
     - assets/images/neo_emblem.png
     - assets/images/neo_emblem_light.png
     - assets/images/neo_glass_orb.png

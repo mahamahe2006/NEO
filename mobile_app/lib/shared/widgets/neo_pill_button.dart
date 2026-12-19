@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/neo_colors.dart';
+import 'neo_motion.dart';
 
-/// Primary warm amber-gold pill button with tactile press feedback and optional loading indicator.
-class NeoPrimaryPillButton extends StatefulWidget {
+/// Primary warm amber-gold pill button with unified tactile feedback and smooth loading swap.
+class NeoPrimaryPillButton extends StatelessWidget {
   const NeoPrimaryPillButton({
     super.key,
     required this.label,
@@ -22,42 +23,30 @@ class NeoPrimaryPillButton extends StatefulWidget {
   final double height;
 
   @override
-  State<NeoPrimaryPillButton> createState() => _NeoPrimaryPillButtonState();
-}
-
-class _NeoPrimaryPillButtonState extends State<NeoPrimaryPillButton> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
 
-    return Listener(
-      onPointerDown: (_) {
-        if (!widget.isLoading && widget.onPressed != null) {
-          setState(() => _pressed = true);
-        }
-      },
-      onPointerUp: (_) => setState(() => _pressed = false),
-      onPointerCancel: (_) => setState(() => _pressed = false),
-      child: AnimatedScale(
-        scale: _pressed ? 0.975 : 1.0,
-        duration: const Duration(milliseconds: 140),
-        curve: _pressed ? Curves.easeOutCubic : Curves.easeOutBack,
-        child: SizedBox(
-          width: double.infinity,
-          height: widget.height,
-          child: FilledButton(
-            onPressed: widget.isLoading ? null : widget.onPressed,
-            style: FilledButton.styleFrom(
-              backgroundColor: colorScheme.primary,
-              foregroundColor: colorScheme.onPrimary,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              shape: const StadiumBorder(),
-            ),
-            child: widget.isLoading
+    return NeoTactileScale(
+      enabled: !isLoading && onPressed != null,
+      child: SizedBox(
+        width: double.infinity,
+        height: height,
+        child: FilledButton(
+          onPressed: isLoading ? null : onPressed,
+          style: FilledButton.styleFrom(
+            backgroundColor: colorScheme.primary,
+            foregroundColor: colorScheme.onPrimary,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            shape: const StadiumBorder(),
+          ),
+          child: AnimatedSwitcher(
+            duration: NeoMotion.effectiveDuration(context, NeoMotion.stateChange),
+            switchInCurve: NeoMotion.entranceCurve,
+            switchOutCurve: NeoMotion.exitCurve,
+            child: isLoading
                 ? SizedBox(
+                    key: const ValueKey<String>('loading'),
                     width: 20,
                     height: 20,
                     child: CircularProgressIndicator(
@@ -66,18 +55,19 @@ class _NeoPrimaryPillButtonState extends State<NeoPrimaryPillButton> {
                     ),
                   )
                 : Row(
+                    key: ValueKey<String>(label),
                     mainAxisAlignment: MainAxisAlignment.center,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      if (widget.leadingIcon != null) ...<Widget>[
-                        widget.leadingIcon!,
+                      if (leadingIcon != null) ...<Widget>[
+                        leadingIcon!,
                         const SizedBox(width: 8),
                       ],
                       Flexible(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            widget.label,
+                            label,
                             maxLines: 1,
                             style: textTheme.labelLarge?.copyWith(
                               color: colorScheme.onPrimary,
@@ -85,10 +75,10 @@ class _NeoPrimaryPillButtonState extends State<NeoPrimaryPillButton> {
                           ),
                         ),
                       ),
-                      if (widget.trailingIcon != null) ...<Widget>[
+                      if (trailingIcon != null) ...<Widget>[
                         const SizedBox(width: 6),
                         Icon(
-                          widget.trailingIcon,
+                          trailingIcon,
                           size: 18,
                           color: colorScheme.onPrimary,
                         ),
@@ -102,8 +92,8 @@ class _NeoPrimaryPillButtonState extends State<NeoPrimaryPillButton> {
   }
 }
 
-/// Secondary obsidian pill button with tactile press feedback.
-class NeoSecondaryPillButton extends StatefulWidget {
+/// Secondary obsidian pill button with unified tactile press feedback.
+class NeoSecondaryPillButton extends StatelessWidget {
   const NeoSecondaryPillButton({
     super.key,
     required this.label,
@@ -124,68 +114,50 @@ class NeoSecondaryPillButton extends StatefulWidget {
   final Color? borderColor;
 
   @override
-  State<NeoSecondaryPillButton> createState() => _NeoSecondaryPillButtonState();
-}
-
-class _NeoSecondaryPillButtonState extends State<NeoSecondaryPillButton> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final Color effectiveBg =
-        widget.backgroundColor ?? colorScheme.surfaceContainerLow;
-    final Color effectiveFg = widget.foregroundColor ?? colorScheme.onSurface;
-    final Color effectiveBorder = widget.borderColor ??
+        backgroundColor ?? colorScheme.surfaceContainerLow;
+    final Color effectiveFg = foregroundColor ?? colorScheme.onSurface;
+    final Color effectiveBorder = borderColor ??
         colorScheme.outlineVariant.withValues(alpha: 0.65);
 
-    return Listener(
-      onPointerDown: (_) {
-        if (widget.onPressed != null) {
-          setState(() => _pressed = true);
-        }
-      },
-      onPointerUp: (_) => setState(() => _pressed = false),
-      onPointerCancel: (_) => setState(() => _pressed = false),
-      child: AnimatedScale(
-        scale: _pressed ? 0.975 : 1.0,
-        duration: const Duration(milliseconds: 140),
-        curve: _pressed ? Curves.easeOutCubic : Curves.easeOutBack,
-        child: SizedBox(
-          width: double.infinity,
-          height: widget.height,
-          child: OutlinedButton(
-            onPressed: widget.onPressed,
-            style: OutlinedButton.styleFrom(
-              backgroundColor: effectiveBg,
-              foregroundColor: effectiveFg,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              side: BorderSide(color: effectiveBorder),
-              shape: const StadiumBorder(),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (widget.leadingIcon != null) ...<Widget>[
-                  widget.leadingIcon!,
-                  const SizedBox(width: 8),
-                ],
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      widget.label,
-                      maxLines: 1,
-                      style: textTheme.labelLarge?.copyWith(
-                        color: effectiveFg,
-                      ),
+    return NeoTactileScale(
+      enabled: onPressed != null,
+      child: SizedBox(
+        width: double.infinity,
+        height: height,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            backgroundColor: effectiveBg,
+            foregroundColor: effectiveFg,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            side: BorderSide(color: effectiveBorder),
+            shape: const StadiumBorder(),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (leadingIcon != null) ...<Widget>[
+                leadingIcon!,
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: textTheme.labelLarge?.copyWith(
+                      color: effectiveFg,
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

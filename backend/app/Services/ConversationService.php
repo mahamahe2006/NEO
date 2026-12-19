@@ -151,6 +151,42 @@ final class ConversationService
         string $aiReply
     ): array {
         $pdo = $this->requireDatabase();
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            try {
+                return $this->performAppendExchange(
+                    $pdo,
+                    $userId,
+                    $conversationId,
+                    $userMessage,
+                    $aiReply
+                );
+            } catch (Throwable $exception) {
+                $msg = $exception->getMessage();
+                $isGoneAway = $attempt === 0 && (
+                    str_contains($msg, '2006') ||
+                    str_contains(strtolower($msg), 'gone away') ||
+                    str_contains(strtolower($msg), 'lost connection')
+                );
+                if ($isGoneAway) {
+                    $pdo = Database::reconnect();
+                    continue;
+                }
+                throw $exception;
+            }
+        }
+        throw new HttpException('Unable to save conversation exchange.', 503);
+    }
+
+    /**
+     * @return array{id: int, title: string, created_at: string, updated_at: string}
+     */
+    private function performAppendExchange(
+        PDO $pdo,
+        int $userId,
+        ?int $conversationId,
+        string $userMessage,
+        string $aiReply
+    ): array {
         $pdo->beginTransaction();
 
         try {

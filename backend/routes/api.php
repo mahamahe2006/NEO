@@ -23,6 +23,8 @@ return static function (Router $router): void {
 
     $router->post('/api/auth/signup', [$authController, 'signup']);
     $router->post('/api/auth/login', [$authController, 'login']);
+    $router->post('/api/auth/refresh', [$authController, 'refresh']);
+    $router->post('/api/auth/logout', [$authController, 'logout']);
     $router->get('/api/auth/me', [$authController, 'me']);
     $router->post('/api/auth/forgot-password', [$authController, 'forgotPassword']);
 

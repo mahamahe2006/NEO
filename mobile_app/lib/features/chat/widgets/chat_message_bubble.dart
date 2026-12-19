@@ -5,6 +5,7 @@ import '../../../services/api/chat_api_service.dart';
 import '../../../services/neo_action_handler.dart';
 import '../../../shared/widgets/neo_action_card.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
+import '../../../shared/widgets/neo_motion.dart';
 import '../models/chat_models.dart';
 import 'contact_disambiguation_card.dart';
 
@@ -51,16 +52,20 @@ class ChatMessageBubble extends StatelessWidget {
             message.spokenReply ?? message.content,
           );
 
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
     return TweenAnimationBuilder<double>(
       key: ValueKey<int>(message.id),
-      tween: Tween<double>(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+      tween: Tween<double>(begin: reduceMotion ? 1.0 : 0.0, end: 1.0),
+      duration: NeoMotion.effectiveDuration(context, NeoMotion.stateChange),
+      curve: NeoMotion.entranceCurve,
       builder: (BuildContext context, double progress, Widget? child) {
         return Opacity(
           opacity: progress,
           child: Transform.translate(
-            offset: Offset(0, 8 * (1 - progress)),
+            offset: Offset(
+              0,
+              reduceMotion ? 0 : NeoMotion.microOffsetY * (1 - progress),
+            ),
             child: child,
           ),
         );

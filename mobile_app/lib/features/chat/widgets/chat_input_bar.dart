@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/theme/neo_colors.dart';
+import '../../../shared/widgets/neo_motion.dart';
 import '../models/chat_models.dart';
 
 /// Sleek Obsidian-and-Amber multi-line chat composer with `+` sheet trigger,
@@ -149,8 +150,11 @@ class _ChatInputBarState extends State<ChatInputBar> {
           children: <Widget>[
             // Attachment Preview Strip directly above the composer
             AnimatedSize(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
+              duration: NeoMotion.effectiveDuration(
+                context,
+                NeoMotion.stateChange,
+              ),
+              curve: NeoMotion.entranceCurve,
               child: widget.attachments.isEmpty
                   ? const SizedBox.shrink()
                   : Padding(
@@ -179,7 +183,11 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
             // Multi-line Obsidian & Amber Composer Box
             AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: NeoMotion.effectiveDuration(
+                context,
+                NeoMotion.stateChange,
+              ),
+              curve: NeoMotion.entranceCurve,
               padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
               decoration: BoxDecoration(
                 color: composerBg,
@@ -334,9 +342,17 @@ class _ChatInputBarState extends State<ChatInputBar> {
                         padding: const EdgeInsets.only(left: 6),
                         child: TweenAnimationBuilder<double>(
                           key: const ValueKey<String>('send_pop'),
-                          tween: Tween<double>(begin: 0.72, end: 1.0),
-                          duration: const Duration(milliseconds: 140),
-                          curve: Curves.easeOutBack,
+                          tween: Tween<double>(
+                            begin: MediaQuery.disableAnimationsOf(context)
+                                ? 1.0
+                                : 0.84,
+                            end: 1.0,
+                          ),
+                          duration: NeoMotion.effectiveDuration(
+                            context,
+                            NeoMotion.tapFeedback,
+                          ),
+                          curve: NeoMotion.entranceCurve,
                           builder: (BuildContext context, double scale, Widget? child) {
                             return Transform.scale(scale: scale, child: child);
                           },
@@ -387,38 +403,41 @@ class _ComposerActionCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Container(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: glowColor == null
-              ? null
-              : <BoxShadow>[
-                  BoxShadow(
-                    color: glowColor!,
-                    blurRadius: 12,
-                    spreadRadius: 0.5,
-                  ),
-                ],
-        ),
-        child: Material(
-          color: backgroundColor,
-          shape: CircleBorder(
-            side: borderColor != null
-                ? BorderSide(color: borderColor!, width: 1.2)
-                : BorderSide.none,
+    return NeoTactileScale(
+      pressedScale: NeoMotion.iconTapScale,
+      child: Tooltip(
+        message: tooltip,
+        child: Container(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: glowColor == null
+                ? null
+                : <BoxShadow>[
+                    BoxShadow(
+                      color: glowColor!,
+                      blurRadius: 12,
+                      spreadRadius: 0.5,
+                    ),
+                  ],
           ),
-          child: InkWell(
-            onTap: onTap,
-            customBorder: const CircleBorder(),
-            child: SizedBox(
-              width: 42,
-              height: 42,
-              child: Icon(
-                icon,
-                size: 20,
-                color: iconColor,
+          child: Material(
+            color: backgroundColor,
+            shape: CircleBorder(
+              side: borderColor != null
+                  ? BorderSide(color: borderColor!, width: 1.2)
+                  : BorderSide.none,
+            ),
+            child: InkWell(
+              onTap: onTap,
+              customBorder: const CircleBorder(),
+              child: SizedBox(
+                width: 42,
+                height: 42,
+                child: Icon(
+                  icon,
+                  size: 20,
+                  color: iconColor,
+                ),
               ),
             ),
           ),

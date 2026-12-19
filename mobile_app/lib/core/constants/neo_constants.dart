@@ -3,6 +3,7 @@ class NeoConstants {
   NeoConstants._();
 
   static const String appName = 'NEO AI';
+  static const String launchLogoAssetPath = 'assets/images/neo_launch_logo.png';
   static const String emblemAssetPath = 'assets/images/neo_emblem.png';
   static const String emblemLightAssetPath = 'assets/images/neo_emblem_light.png';
   static const String glassOrbAssetPath = 'assets/images/neo_glass_orb.png';
@@ -28,10 +29,10 @@ class NeoConstants {
   static const double radiusLg = NeoRadii.lg;
   static const double radiusXl = NeoRadii.xl;
 
-  // Motion durations
-  static const Duration stateChangeDuration = Duration(milliseconds: 120);
-  static const Duration surfaceEnterDuration = Duration(milliseconds: 260);
-  static const Duration surfaceExitDuration = Duration(milliseconds: 160);
+  // Motion durations (synchronized with NeoMotion)
+  static const Duration stateChangeDuration = Duration(milliseconds: 160);
+  static const Duration surfaceEnterDuration = Duration(milliseconds: 220);
+  static const Duration surfaceExitDuration = Duration(milliseconds: 180);
 }
 
 /// Standardized vertical and horizontal spacing scale for NEO AI.

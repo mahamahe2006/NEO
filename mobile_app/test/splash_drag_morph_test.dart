@@ -3,132 +3,93 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:neo_ai/core/constants/neo_constants.dart';
+import 'package:neo_ai/core/theme/neo_colors.dart';
 import 'package:neo_ai/core/theme/neo_theme.dart';
-import 'package:neo_ai/features/splash/presentation/morph_dark_screen.dart';
 import 'package:neo_ai/features/splash/presentation/splash_amber_screen.dart';
-import 'package:neo_ai/features/splash/widgets/liquid_orb_cta.dart';
-import 'package:neo_ai/features/splash/widgets/splash_drag_effects.dart';
-import 'package:neo_ai/shared/widgets/neo_emblem_view.dart';
+import 'package:neo_ai/features/splash/presentation/welcome_dark_screen.dart';
+import 'package:neo_ai/services/startup/startup_state_service.dart';
 
 void main() {
   setUpAll(() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
-  Widget buildSplashApp({ThemeMode themeMode = ThemeMode.dark}) {
+  Widget buildSplashApp({
+    ThemeMode themeMode = ThemeMode.light,
+    bool disableAnimations = false,
+  }) {
     return ProviderScope(
-      key: ValueKey<ThemeMode>(themeMode),
+      key: ValueKey<String>('${themeMode.name}_$disableAnimations'),
+      overrides: [
+        startupPreferencesStoreProvider.overrideWithValue(
+          InMemoryStartupPreferencesStore(),
+        ),
+      ],
       child: MaterialApp(
-        key: ValueKey<ThemeMode>(themeMode),
         theme: NeoTheme.lightTheme,
         darkTheme: NeoTheme.darkTheme,
         themeMode: themeMode,
-        home: const SplashAmberScreen(),
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: const Size(420, 884),
+            disableAnimations: disableAnimations,
+          ),
+          child: const SplashAmberScreen(),
+        ),
       ),
     );
   }
 
   testWidgets(
-      'Early upward drag below emblem returns via SpringSimulation without navigating',
+      'Renders #FAF4EC cream canvas + single original circular logo and auto-navigates at 2s',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(420, 884);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(buildSplashApp(themeMode: ThemeMode.dark));
-    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump();
 
+    // Immediate #FAF4EC cream canvas (no white flash or dark backdrop), single logo only, no buttons/spinners
     expect(find.byType(SplashAmberScreen), findsOneWidget);
-    expect(find.textContaining('Built for Clarity'), findsOneWidget);
-
-    final Finder orbFinder = find.byType(LiquidOrbCta);
-    final Offset startCenter = tester.getCenter(orbFinder);
-
-    // Drag upward only 60px (well short of the "N" emblem bottom edge)
-    final TestGesture gesture = await tester.startGesture(startCenter);
-    await gesture.moveBy(const Offset(0, -30));
-    await tester.pump();
-    await gesture.moveBy(const Offset(0, -30));
-    await tester.pump();
-
-    // Tether & ripple CustomPaint is active while dragging
+    final Scaffold scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor, NeoColors.lightBackground);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Tap orb to morph'), findsNothing);
+    final Image logoImage = tester.widget<Image>(find.byType(Image));
     expect(
-      find.byWidgetPredicate(
-        (Widget w) =>
-            w is CustomPaint && w.painter is SplashTetherAndRipplePainter,
-      ),
-      findsOneWidget,
+      (logoImage.image as AssetImage).assetName,
+      NeoConstants.launchLogoAssetPath,
     );
 
-    // Release early -> spring settles back down, does NOT navigate
-    await gesture.up();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump(const Duration(milliseconds: 500));
-
+    // During 0.3–1.7s reveal & sweep, semantics is visible and still on Splash
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(find.bySemanticsLabel('NEO AI logo'), findsOneWidget);
     expect(find.byType(SplashAmberScreen), findsOneWidget);
-    expect(find.byType(MorphDarkScreen), findsNothing);
-    expect(find.text('Tap orb to morph'), findsOneWidget);
+    expect(find.byType(WelcomeDarkScreen), findsNothing);
+
+    // Completes at 2.0s and smoothly transitions directly to WelcomeDarkScreen once
+    await tester.pump(const Duration(milliseconds: 950));
+    await tester.pump(const Duration(milliseconds: 320));
+    expect(find.byType(WelcomeDarkScreen), findsOneWidget);
   });
 
   testWidgets(
-      'Full upward drag until edge contact triggers once and transitions cleanly in Light & Dark themes',
+      'Respects reduced-motion settings cleanly and still navigates once automatically',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(420, 884);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    for (final ThemeMode mode in <ThemeMode>[
-      ThemeMode.light,
-      ThemeMode.dark,
-    ]) {
-      await tester.pumpWidget(buildSplashApp(themeMode: mode));
-      await tester.pump(const Duration(milliseconds: 800));
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
-
-      final Finder orbFinder = find.byType(LiquidOrbCta);
-      final Finder emblemFinder = find.byType(NeoEmblemView);
-      final Offset orbCenter = tester.getCenter(orbFinder);
-      final double emblemBottomY = tester.getBottomLeft(emblemFinder).dy;
-      final double totalTravel = (orbCenter.dy - emblemBottomY) + 90.0;
-
-      final TestGesture gesture = await tester.startGesture(orbCenter);
-      for (int i = 0; i < 4; i++) {
-        await gesture.moveBy(Offset(0, -totalTravel / 4));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await gesture.up();
-
-      // Slow absorption + radial blast ripple (950ms) + reveal (550ms) -> MorphDarkScreen
-      await tester.pump(const Duration(milliseconds: 450));
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 510));
-      await tester.pump(const Duration(milliseconds: 560));
-
-      expect(find.byType(MorphDarkScreen), findsOneWidget);
-    }
-  });
-
-  testWidgets(
-      'Quick tap fallback launches morph ball upward over 850ms and runs slow blast before transitioning',
-      (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(420, 884);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(buildSplashApp(themeMode: ThemeMode.light));
-    await tester.pump(const Duration(milliseconds: 800));
-
-    await tester.tap(find.byType(LiquidOrbCta));
+    await tester.pumpWidget(buildSplashApp(disableAnimations: true));
     await tester.pump();
-    expect(find.text('Entering workspace...'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 860));
-    // Verify slow blast wave holds on Splash before 950ms route hand-off
-    await tester.pump(const Duration(milliseconds: 450));
     expect(find.byType(SplashAmberScreen), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 510));
-    await tester.pump(const Duration(milliseconds: 560));
+    expect(find.bySemanticsLabel('NEO AI logo'), findsOneWidget);
 
-    expect(find.byType(MorphDarkScreen), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 950));
+    await tester.pump(const Duration(milliseconds: 320));
+    expect(find.byType(WelcomeDarkScreen), findsOneWidget);
   });
 }

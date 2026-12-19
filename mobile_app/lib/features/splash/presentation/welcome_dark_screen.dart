@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
+import '../../../services/authentication/auth_service.dart';
 import '../../../services/startup/startup_state_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
@@ -144,6 +145,14 @@ class WelcomeDarkScreen extends ConsumerWidget {
             delay: const Duration(milliseconds: 140),
             child: Column(
               children: <Widget>[
+                if (startupState.startupNotice != null &&
+                    startupState.startupNotice!.isNotEmpty) ...<Widget>[
+                  _WelcomeStartupNoticeBanner(
+                    message: startupState.startupNotice!,
+                    showRetry: startupState.canRetrySessionRestore,
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 NeoPrimaryPillButton(
                   label: 'Sign In',
                   height: 54,
@@ -298,6 +307,101 @@ class WelcomeDarkScreen extends ConsumerWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _WelcomeStartupNoticeBanner extends ConsumerStatefulWidget {
+  const _WelcomeStartupNoticeBanner({
+    required this.message,
+    required this.showRetry,
+  });
+
+  final String message;
+  final bool showRetry;
+
+  @override
+  ConsumerState<_WelcomeStartupNoticeBanner> createState() =>
+      _WelcomeStartupNoticeBannerState();
+}
+
+class _WelcomeStartupNoticeBannerState
+    extends ConsumerState<_WelcomeStartupNoticeBanner> {
+  bool _isRetrying = false;
+
+  Future<void> _retryRestore() async {
+    if (_isRetrying) {
+      return;
+    }
+    setState(() => _isRetrying = true);
+    final GoRouter router = GoRouter.of(context);
+    final AuthSessionNotifier authNotifier =
+        ref.read(authSessionProvider.notifier);
+    final StartupStateNotifier startupNotifier =
+        ref.read(startupStateProvider.notifier);
+    final AuthSessionValidationResult result =
+        await authNotifier.restoreAndValidateSession();
+    if (result.status == SessionValidationStatus.authenticated) {
+      await startupNotifier.onAuthenticated();
+      router.go(AppRoutes.chat);
+      return;
+    }
+    await startupNotifier.resolvePostSplashRoute(
+      result,
+      firstLaunchIncludesMorph: false,
+    );
+    if (mounted) {
+      setState(() => _isRetrying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final TextTheme textTheme = Theme.of(context).textTheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(NeoConstants.radiusMd),
+        border: Border.all(
+          color: colorScheme.error.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            widget.showRetry
+                ? Icons.wifi_off_rounded
+                : Icons.lock_clock_rounded,
+            size: 18,
+            color: colorScheme.error,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              widget.message,
+              style: textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurface,
+              ),
+            ),
+          ),
+          if (widget.showRetry) ...<Widget>[
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: _isRetrying ? null : _retryRestore,
+              child: _isRetrying
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Retry'),
+            ),
+          ],
+        ],
       ),
     );
   }

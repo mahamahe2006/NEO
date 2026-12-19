@@ -8,6 +8,7 @@ use JsonException;
 use NeoAi\Config\CaBundle;
 use NeoAi\Config\Database;
 use NeoAi\Config\Env;
+use NeoAi\Core\HttpClient;
 use NeoAi\Core\HttpException;
 use PDO;
 use Throwable;
@@ -1553,32 +1554,23 @@ final class AgentAutomationService
             ];
         }
 
-        if (!function_exists('curl_init')) {
-            return ['ok' => false, 'status' => 500, 'message' => 'PHP curl extension missing.'];
-        }
-
         $httpCode = 0;
         $curlErr = '';
-        $raw = false;
+        $raw = '';
         foreach (['/health', '/', '/openapi.json'] as $healthPath) {
-            $ch = curl_init($cleanUrl . $healthPath);
-            if ($ch === false) {
-                return ['ok' => false, 'status' => 500, 'message' => 'Unable to test AI service health.'];
-            }
+            $response = HttpClient::request(
+                'GET',
+                $cleanUrl . $healthPath,
+                null,
+                ['Accept: application/json', 'Bypass-Tunnel-Reminder: true'],
+                6,
+                10
+            );
+            $raw = $response['body'];
+            $httpCode = $response['statusCode'];
+            $curlErr = $response['error'];
 
-            curl_setopt_array($ch, [
-                CURLOPT_HTTPHEADER => ['Accept: application/json', 'Bypass-Tunnel-Reminder: true'],
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_CONNECTTIMEOUT => 6,
-                CURLOPT_TIMEOUT => 10,
-            ]);
-            CaBundle::applyCurlSslOptions($ch);
-            $raw = curl_exec($ch);
-            $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $curlErr = curl_error($ch);
-            curl_close($ch);
-
-            if ($raw !== false && $httpCode >= 200 && $httpCode < 300) {
+            if ($curlErr === '' && $httpCode >= 200 && $httpCode < 300) {
                 break;
             }
             if ($httpCode !== 404) {
@@ -1586,7 +1578,7 @@ final class AgentAutomationService
             }
         }
 
-        if ($raw === false || $httpCode < 200 || $httpCode >= 300) {
+        if ($curlErr !== '' || $httpCode < 200 || $httpCode >= 300) {
             $detail = $curlErr !== '' ? $curlErr : "HTTP {$httpCode}";
             return [
                 'ok' => false,
@@ -1687,32 +1679,19 @@ final class AgentAutomationService
             ];
         }
 
-        if (!function_exists('curl_init')) {
-            return ['ok' => false, 'status' => 500, 'message' => 'PHP curl extension missing.'];
-        }
+        $body = json_encode(['source' => 'neo_ai_agent', 'payload' => $payload]) ?: '{}';
+        $response = HttpClient::request(
+            'POST',
+            $url,
+            $body,
+            ['Content-Type: application/json', 'Accept: application/json'],
+            5,
+            15
+        );
+        $status = $response['statusCode'];
+        $error = $response['error'];
 
-        $body = json_encode(['source' => 'neo_ai_agent', 'payload' => $payload]);
-        $ch = curl_init($url);
-        if ($ch === false) {
-            return ['ok' => false, 'status' => 500, 'message' => 'Unable to initialize webhook client.'];
-        }
-
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $body ?: '{}',
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_TIMEOUT => 15,
-        ]);
-        CaBundle::applyCurlSslOptions($ch);
-
-        $raw = curl_exec($ch);
-        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $error = curl_error($ch);
-        curl_close($ch);
-
-        if ($raw === false || $status < 200 || $status >= 300) {
+        if ($error !== '' || $status < 200 || $status >= 300) {
             return [
                 'ok' => false,
                 'status' => $status > 0 ? $status : 502,

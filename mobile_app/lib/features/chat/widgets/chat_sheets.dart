@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/theme/neo_colors.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
+import '../../../shared/widgets/neo_motion.dart';
 import '../models/chat_models.dart';
 
 /// Selected option inside the `+` composer sheet.
@@ -22,6 +23,7 @@ Future<NeoComposerSheetAction?> showNeoComposerMenuSheet(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
+    sheetAnimationStyle: NeoMotion.sheetAnimationStyle,
     builder: (BuildContext sheetContext) {
       return _NeoSheetShell(
         title: 'NEO Assistant Actions',
@@ -64,6 +66,7 @@ Future<ImageSource?> showNeoImageSourceSheet(BuildContext context) {
   return showModalBottomSheet<ImageSource>(
     context: context,
     backgroundColor: Colors.transparent,
+    sheetAnimationStyle: NeoMotion.sheetAnimationStyle,
     builder: (BuildContext sheetContext) {
       return _NeoSheetShell(
         title: 'Upload Photo / Camera',
@@ -102,6 +105,7 @@ Future<void> showNeoModelSettingsSheet(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
+    sheetAnimationStyle: NeoMotion.sheetAnimationStyle,
     builder: (BuildContext sheetContext) {
       final ColorScheme colorScheme = Theme.of(sheetContext).colorScheme;
       final TextTheme textTheme = Theme.of(sheetContext).textTheme;

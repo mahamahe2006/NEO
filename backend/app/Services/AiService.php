@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace NeoAi\Services;
 
 use JsonException;
-use NeoAi\Config\CaBundle;
 use NeoAi\Config\Env;
+use NeoAi\Core\HttpClient;
 use NeoAi\Core\HttpException;
 
 /**
@@ -66,10 +66,6 @@ final class AiService
                 'AI service URL is not configured. Set AI_SERVICE_URL in backend/.env.',
                 503
             );
-        }
-
-        if (!function_exists('curl_init')) {
-            throw new HttpException('PHP curl extension is required for AI service calls.', 500);
         }
 
         $apiKey = trim(Env::get('AI_SERVICE_API_KEY', ''));
@@ -366,23 +362,18 @@ final class AiService
      */
     private function detectEndpointFromOpenApi(string $baseUrl, array $baseHeaders): ?string
     {
-        $ch = curl_init($baseUrl . '/openapi.json');
-        if ($ch === false) {
-            return null;
-        }
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
-            CURLOPT_HTTPHEADER => $baseHeaders,
-            CURLOPT_CONNECTTIMEOUT => 3,
-            CURLOPT_TIMEOUT => 4,
-        ]);
-        CaBundle::applyCurlSslOptions($ch);
-        $raw = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        $response = HttpClient::request(
+            'GET',
+            $baseUrl . '/openapi.json',
+            null,
+            $baseHeaders,
+            3,
+            4
+        );
+        $code = $response['statusCode'];
+        $raw = $response['body'];
 
-        if ($code !== 200 || !is_string($raw)) {
+        if ($response['error'] !== '' || $code !== 200 || trim($raw) === '') {
             return null;
         }
         try {
@@ -417,45 +408,31 @@ final class AiService
             @set_time_limit($timeout + 25);
         }
 
-        $ch = curl_init($endpoint);
-        if ($ch === false) {
-            throw new HttpException('Unable to initialize HTTP client for AI service.', 500);
-        }
+        $response = HttpClient::request(
+            'POST',
+            $endpoint,
+            $postFields,
+            $headers,
+            self::CONNECT_TIMEOUT_SECONDS,
+            $timeout
+        );
 
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
-            CURLOPT_POSTFIELDS => $postFields,
-            CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_SECONDS,
-            CURLOPT_TIMEOUT => $timeout,
-        ]);
-        CaBundle::applyCurlSslOptions($ch);
-
-        $rawResponse = curl_exec($ch);
-        $curlErrno = curl_errno($ch);
-        $curlError = curl_error($ch);
-        $statusCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        if ($rawResponse === false || $curlErrno !== 0) {
-            if ($curlErrno === CURLE_OPERATION_TIMEDOUT) {
+        if ($response['error'] !== '') {
+            if ($response['timedOut']) {
                 throw new HttpException(
                     'AI inference service timed out waiting for a response.',
                     504
                 );
             }
-            $detail = $curlError !== '' ? $curlError : 'Connection failed';
             throw new HttpException(
-                "AI inference tunnel is unreachable ({$detail}).",
+                "AI inference tunnel is unreachable ({$response['error']}).",
                 503
             );
         }
 
         return [
-            'statusCode' => $statusCode,
-            'body' => (string) $rawResponse,
+            'statusCode' => $response['statusCode'],
+            'body' => $response['body'],
         ];
     }
 

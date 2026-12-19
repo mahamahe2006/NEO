@@ -15,6 +15,8 @@ class ApiConfig {
   /// - `10.0.2.2:5000` (Android Emulator host alias)
   static const List<String> androidCandidates = <String>[
     'http://127.0.0.1:5000',
+    'http://10.16.238.113:5000',
+    'http://10.143.160.113:5000',
     'http://10.143.160.219:5000',
     'http://10.16.238.219:5000',
     'http://10.0.2.2:5000',
@@ -50,6 +52,8 @@ class ApiConfig {
   static const String aiTunnelPath = '/api/ai/tunnel';
   static const String loginPath = '/api/auth/login';
   static const String signupPath = '/api/auth/signup';
+  static const String refreshPath = '/api/auth/refresh';
+  static const String logoutPath = '/api/auth/logout';
   static const String mePath = '/api/auth/me';
   static const String forgotPasswordPath = '/api/auth/forgot-password';
   static const String profilePath = '/api/profile';
@@ -57,5 +61,5 @@ class ApiConfig {
 
   static const Duration connectTimeout = Duration(seconds: 8);
   static const Duration requestTimeout = Duration(seconds: 20);
-  static const Duration chatTimeout = Duration(seconds: 65);
+  static const Duration chatTimeout = Duration(seconds: 75);
 }
