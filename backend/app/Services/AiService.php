@@ -322,11 +322,11 @@ final class AiService
             'te-IN' => 'Reply naturally in Telugu.',
             'hi-IN' => 'Reply naturally in Hindi.',
             'tanglish' => 'Reply naturally in Tanglish.',
-            default => 'Reply in clean, natural English unless the user writes in Tanglish or Tamil.',
+            default => 'Reply only in clear, natural English unless the user explicitly writes in Tamil, Tanglish, Hindi, Telugu, or Malayalam.',
         };
-        $systemPrompt = 'You are NEO AI, a helpful, warm, structured assistant like Gemini. '
+        $systemPrompt = 'You are NEO AI, a helpful, concise assistant like Gemini. '
             . $langRule
-            . ' Answer directly from the first line without repeating phrases or dumping user account/database stats unless asked.';
+            . ' Answer directly from the first line without repeating phrases, inventing unsupported languages, or dumping account/database stats unless asked.';
 
         try {
             $chatJsonPayload = json_encode([
