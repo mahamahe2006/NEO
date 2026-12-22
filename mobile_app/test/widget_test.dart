@@ -113,7 +113,7 @@ void main() {
 
       // 1. 2-second LaunchRevealScreen -> old SplashAmberScreen (logo + ball) -> tap orb -> WelcomeDarkScreen
       expect(find.byType(LaunchRevealScreen), findsOneWidget);
-      expect(find.bySemanticsLabel('NEO AI logo'), findsOneWidget);
+      expect(find.bySemanticsLabel('NEOERA logo'), findsOneWidget);
 
       await tester.pump(const Duration(milliseconds: 2050));
       await tester.pump(const Duration(milliseconds: 350));

@@ -64,7 +64,7 @@ void main() {
   }
 
   testWidgets(
-      'LaunchRevealScreen shows #FAF4EC + circular golden logo for 2s then opens old SplashAmberScreen',
+      'LaunchRevealScreen shows #FAF4EC + 3D golden N draw-on + NEOERA wordmark for 2s then opens old SplashAmberScreen',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(420, 884);
     tester.view.devicePixelRatio = 1.0;
@@ -76,18 +76,19 @@ void main() {
     expect(find.byType(LaunchRevealScreen), findsOneWidget);
     final Scaffold scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
     expect(scaffold.backgroundColor, NeoColors.lightBackground);
-    final Image logoImage = tester.widget<Image>(find.byType(Image));
+    final Image logoImage = tester.widget<Image>(find.byType(Image).first);
     expect(
       (logoImage.image as AssetImage).assetName,
-      NeoConstants.launchLogoAssetPath,
+      NeoConstants.emblemLightAssetPath,
     );
 
-    await tester.pump(const Duration(milliseconds: 1100));
-    expect(find.bySemanticsLabel('NEO AI logo'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1750));
+    expect(find.bySemanticsLabel('NEOERA logo'), findsOneWidget);
+    expect(find.text('NEOERA'), findsOneWidget);
     expect(find.byType(LaunchRevealScreen), findsOneWidget);
     expect(find.byType(SplashAmberScreen), findsNothing);
 
-    await tester.pump(const Duration(milliseconds: 950));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 320));
     expect(find.byType(SplashAmberScreen), findsOneWidget);
     expect(find.byType(LiquidOrbCta), findsOneWidget);
