@@ -51,6 +51,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
   late final AnimationController _tapLaunchController;
   late final AnimationController _absorbController;
   late final AnimationController _rippleController;
+  final ScrollController _scrollController = ScrollController();
 
   bool _hasTriggered = false;
   bool _isDragging = false;
@@ -237,6 +238,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
     _tapLaunchController.dispose();
     _absorbController.dispose();
     _rippleController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -794,6 +796,7 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
               clipBehavior: Clip.none,
               children: <Widget>[
                 SingleChildScrollView(
+                  controller: _scrollController,
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
                       minHeight: constraints.maxHeight,

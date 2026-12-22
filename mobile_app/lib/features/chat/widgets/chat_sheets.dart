@@ -225,7 +225,7 @@ Future<void> showNeoModelSettingsSheet(
   );
 }
 
-class _NeoSheetShell extends StatelessWidget {
+class _NeoSheetShell extends StatefulWidget {
   const _NeoSheetShell({
     required this.title,
     required this.subtitle,
@@ -235,6 +235,19 @@ class _NeoSheetShell extends StatelessWidget {
   final String title;
   final String subtitle;
   final Widget child;
+
+  @override
+  State<_NeoSheetShell> createState() => _NeoSheetShellState();
+}
+
+class _NeoSheetShellState extends State<_NeoSheetShell> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -290,13 +303,13 @@ class _NeoSheetShell extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
-                          title,
+                          widget.title,
                           style: textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                         Text(
-                          subtitle,
+                          widget.subtitle,
                           style: textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
@@ -309,7 +322,8 @@ class _NeoSheetShell extends StatelessWidget {
               const SizedBox(height: 16),
               Flexible(
                 child: SingleChildScrollView(
-                  child: child,
+                  controller: _scrollController,
+                  child: widget.child,
                 ),
               ),
             ],

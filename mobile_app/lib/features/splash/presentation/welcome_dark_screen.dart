@@ -15,8 +15,21 @@ import '../widgets/liquid_orb_cta.dart';
 
 /// NEO AI Welcome screen (Obsidian Dark & Wabi Light): first-launch onboarding
 /// entry offering Sign In, Sign Up, and direct Guest-mode Try Voice Demo.
-class WelcomeDarkScreen extends ConsumerWidget {
+class WelcomeDarkScreen extends ConsumerStatefulWidget {
   const WelcomeDarkScreen({super.key});
+
+  @override
+  ConsumerState<WelcomeDarkScreen> createState() => _WelcomeDarkScreenState();
+}
+
+class _WelcomeDarkScreenState extends ConsumerState<WelcomeDarkScreen> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   Future<void> _enterVoiceDemo(BuildContext context, WidgetRef ref) async {
     await ref.read(startupStateProvider.notifier).enterGuestMode();
@@ -27,7 +40,7 @@ class WelcomeDarkScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
@@ -204,6 +217,7 @@ class WelcomeDarkScreen extends ConsumerWidget {
           );
 
           return SingleChildScrollView(
+            controller: _scrollController,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
               child: isLaptop

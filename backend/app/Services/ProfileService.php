@@ -316,9 +316,10 @@ final class ProfileService
     }
 
     /**
-     * Formats non-sensitive personal info + memories from MySQL into a concise prompt block for Qwen3.
+     * Formats non-sensitive personal info + memories from MySQL for explicit profile queries.
+     * Database counts are omitted unless explicitly requested ($includeStats = true).
      */
-    public function buildPromptContext(int $userId): string
+    public function buildPromptContext(int $userId, bool $includeStats = false): string
     {
         try {
             $data = $this->getPersonalInfo($userId);
@@ -368,13 +369,15 @@ final class ProfileService
             $parts[] = 'Personal Notes: ' . implode(' | ', $memoryTexts);
         }
 
-        $stats = $data['stats'];
-        $parts[] = sprintf(
-            'DB Stats: %d conversations, %d messages, %d saved actions',
-            $stats['conversationsCount'],
-            $stats['messagesCount'],
-            $stats['savedActionsCount']
-        );
+        if ($includeStats) {
+            $stats = $data['stats'];
+            $parts[] = sprintf(
+                'DB Stats: %d conversations, %d messages, %d saved actions',
+                $stats['conversationsCount'],
+                $stats['messagesCount'],
+                $stats['savedActionsCount']
+            );
+        }
 
         return implode('; ', $parts);
     }

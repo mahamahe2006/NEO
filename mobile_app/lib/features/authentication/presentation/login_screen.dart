@@ -29,6 +29,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final TextEditingController _passwordController = TextEditingController();
   final FocusNode _emailFocus = FocusNode();
   final FocusNode _passwordFocus = FocusNode();
+  final ScrollController _scrollController = ScrollController();
 
   bool _obscurePassword = true;
   bool _isLoading = false;
@@ -43,6 +44,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _passwordController.dispose();
     _emailFocus.dispose();
     _passwordFocus.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -108,63 +110,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  Future<void> _showForgotPasswordDialog() async {
-    final TextEditingController resetController = TextEditingController(
-      text: _emailController.text.trim(),
-    );
-    String? resetError;
+  void _requestFocusSafely(FocusNode node) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && node.canRequestFocus && node.context != null) {
+        node.requestFocus();
+      }
+    });
+  }
 
+  Future<void> _showForgotPasswordDialog() async {
     final String? submittedEmail = await showDialog<String>(
       context: context,
       builder: (BuildContext dialogContext) {
-        return StatefulBuilder(
-          builder: (BuildContext ctx, StateSetter setDialogState) {
-            return AlertDialog(
-              title: const Text('Reset Password'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'Enter your registered email address to request a password reset.',
-                    style: Theme.of(ctx).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: resetController,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
-                      hintText: 'you@example.com',
-                      errorText: resetError,
-                    ),
-                  ),
-                ],
-              ),
-              actions: <Widget>[
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    final String? err = NeoValidators.validateEmail(
-                      resetController.text,
-                    );
-                    if (err != null) {
-                      setDialogState(() => resetError = err);
-                      return;
-                    }
-                    Navigator.pop(dialogContext, resetController.text.trim());
-                  },
-                  child: const Text('Send Reset'),
-                ),
-              ],
-            );
-          },
+        return _ForgotPasswordDialog(
+          initialEmail: _emailController.text.trim(),
         );
       },
     );
-    resetController.dispose();
 
     if (submittedEmail == null || !mounted) {
       return;
@@ -293,7 +255,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       errorText: _emailError,
                       showValidBadge: emailValid,
                       onChanged: _validateEmailLive,
-                      onSubmitted: (_) => _passwordFocus.requestFocus(),
+                      onSubmitted: (_) => _requestFocusSafely(_passwordFocus),
                     ),
                     const SizedBox(height: NeoConstants.gutterMd),
                     NeoTextField(
@@ -403,6 +365,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           );
 
           return SingleChildScrollView(
+            controller: _scrollController,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
@@ -485,6 +448,88 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+class _ForgotPasswordDialog extends StatefulWidget {
+  const _ForgotPasswordDialog({required this.initialEmail});
+
+  final String initialEmail;
+
+  @override
+  State<_ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
+}
+
+class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
+  late final TextEditingController _resetController;
+  final FocusNode _resetFocusNode = FocusNode();
+  String? _resetError;
+
+  @override
+  void initState() {
+    super.initState();
+    _resetController = TextEditingController(text: widget.initialEmail);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _resetFocusNode.canRequestFocus &&
+          _resetFocusNode.context != null) {
+        _resetFocusNode.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _resetFocusNode.dispose();
+    _resetController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final String? err = NeoValidators.validateEmail(_resetController.text);
+    if (err != null) {
+      setState(() => _resetError = err);
+      return;
+    }
+    Navigator.pop(context, _resetController.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Reset Password'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            'Enter your registered email address to request a password reset.',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _resetController,
+            focusNode: _resetFocusNode,
+            keyboardType: TextInputType.emailAddress,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              hintText: 'you@example.com',
+              errorText: _resetError,
+            ),
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Send Reset'),
+        ),
+      ],
     );
   }
 }

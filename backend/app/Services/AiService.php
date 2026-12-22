@@ -10,14 +10,15 @@ use NeoAi\Config\Env;
 use NeoAi\Core\HttpException;
 
 /**
- * HTTP client communicating with the Kaggle-hosted FastAPI inference service.
- * Supports `/generate`, `/api/agent/process`, and `/chat` FastAPI endpoints.
+ * HTTP client communicating with the remote FastAPI AI inference service.
+ * Supports `/chat`, `/api/agent/process`, and `/generate` endpoints.
  */
 final class AiService
 {
     private const DEFAULT_TIMEOUT_SECONDS = 45;
     private const MAX_TIMEOUT_SECONDS = 90;
     private const CONNECT_TIMEOUT_SECONDS = 6;
+    private const MAX_HISTORY_ITEMS = 4;
 
     /** @var array<string, string> */
     private static array $preferredEndpoint = [];
@@ -32,9 +33,16 @@ final class AiService
         string $message,
         array $history = [],
         int $maxNewTokens = 256,
-        float $temperature = 0.7
+        float $temperature = 0.5
     ): string {
-        $result = $this->generateAgentResult($message, $history, 'auto', 'default_session', $maxNewTokens, $temperature);
+        $result = $this->generateAgentResult(
+            $message,
+            $history,
+            'auto',
+            'default_session',
+            $maxNewTokens,
+            $temperature
+        );
         return $result['reply'];
     }
 
@@ -57,7 +65,7 @@ final class AiService
         string $preferredLang = 'auto',
         string $sessionId = 'default_session',
         int $maxNewTokens = 256,
-        float $temperature = 0.7,
+        float $temperature = 0.5,
         ?string $rawMessage = null
     ): array {
         $baseUrl = rtrim(trim(Env::get('AI_SERVICE_URL', '')), '/');
@@ -87,25 +95,20 @@ final class AiService
             $baseHeaders[] = 'X-API-Key: ' . $apiKey;
         }
 
-        $normalizedHistory = [];
-        foreach ($history as $item) {
-            if (!is_array($item)) {
-                continue;
-            }
-            $role = isset($item['role']) && is_string($item['role']) ? trim($item['role']) : '';
-            $content = isset($item['content']) && is_string($item['content']) ? trim($item['content']) : '';
-            if ($role !== '' && $content !== '') {
-                $normalizedHistory[] = ['role' => $role, 'content' => $content];
-            }
-        }
+        $normalizedHistory = $this->normalizeHistory($history);
 
         $groundedText = trim($message) !== ''
             ? trim($message)
             : trim((string) ($rawMessage ?? ''));
+
+        if ($groundedText === '') {
+            throw new HttpException('Message cannot be empty.', 400);
+        }
+
         $resolvedLang = ($preferredLang !== '' && $preferredLang !== 'auto')
             ? $preferredLang
             : 'en-IN';
-        $resolvedSession = $sessionId !== '' ? $sessionId : 'default_session';
+        $resolvedSession = trim($sessionId) !== '' ? trim($sessionId) : 'default_session';
 
         $preferred = self::$preferredEndpoint[$baseUrl] ?? $this->readCachedEndpoint($baseUrl);
         if ($preferred === null) {
@@ -147,7 +150,7 @@ final class AiService
                 default => $this->postGenerateEndpoint(
                     $baseUrl,
                     $baseHeaders,
-                    $message,
+                    $groundedText,
                     $normalizedHistory,
                     $maxNewTokens,
                     $temperature,
@@ -162,6 +165,41 @@ final class AiService
         }
 
         return $this->parseResponse($result['statusCode'], $result['body'], $resolvedLang);
+    }
+
+    /**
+     * Keeps only the latest valid user/assistant turns without system injections or DB metadata noise.
+     *
+     * @param array<int, mixed> $history
+     * @return array<int, array{role: string, content: string}>
+     */
+    private function normalizeHistory(array $history): array
+    {
+        $clean = [];
+        foreach ($history as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $role = isset($item['role']) && is_string($item['role']) ? strtolower(trim($item['role'])) : '';
+            $content = isset($item['content']) && is_string($item['content']) ? trim($item['content']) : '';
+            if (!in_array($role, ['user', 'assistant'], true) || $content === '') {
+                continue;
+            }
+            // Skip leaked profile/account dump lines if present in older chat history
+            if (preg_match('/\b(authenticated user|active account|communication messages|discussions while sending)\b/i', $content)) {
+                continue;
+            }
+            $clean[] = [
+                'role' => $role,
+                'content' => mb_substr($content, 0, 800),
+            ];
+        }
+
+        if (count($clean) > self::MAX_HISTORY_ITEMS) {
+            return array_slice($clean, -self::MAX_HISTORY_ITEMS);
+        }
+
+        return $clean;
     }
 
     /**
@@ -281,11 +319,12 @@ final class AiService
             'te-IN' => 'Reply naturally in Telugu.',
             'hi-IN' => 'Reply naturally in Hindi.',
             'tanglish' => 'Reply naturally in Tanglish.',
-            default => 'Always reply strictly in clear English.',
+            default => 'Reply in clean, natural English unless the user writes in Tanglish or Tamil.',
         };
-        $systemPrompt = 'You are NEO AI, a helpful voice & chat assistant. ' . $langRule
-            . ' Respond in valid JSON matching: {"spoken_reply":"...","detected_lang":"' . $resolvedLang
-            . '","intent":"chat","ui_action":null,"requires_approval":false}';
+
+        $systemPrompt = 'You are NEO AI, a helpful, warm, structured assistant like Gemini. '
+            . $langRule
+            . ' Answer directly from the first line without repeating phrases or dumping user account/database stats unless asked.';
 
         try {
             $chatJsonPayload = json_encode([
@@ -472,14 +511,14 @@ final class AiService
     {
         if ($statusCode === 401 || $statusCode === 403) {
             throw new HttpException(
-                'AI service rejected authentication (invalid AI_SERVICE_API_KEY). Check NEO_API_KEY in Kaggle and AI_SERVICE_API_KEY in backend/.env.',
+                'AI service rejected authentication (invalid AI_SERVICE_API_KEY). Check NEO_API_KEY in server and AI_SERVICE_API_KEY in backend/.env.',
                 502
             );
         }
 
         if ($statusCode === 502 || $statusCode === 503 || $statusCode === 504 || $statusCode === 530) {
             throw new HttpException(
-                "Kaggle inference tunnel is offline or unavailable (HTTP {$statusCode}).",
+                "AI inference tunnel is offline or unavailable (HTTP {$statusCode}).",
                 503
             );
         }
@@ -516,14 +555,9 @@ final class AiService
             );
         }
 
-        // Unwrap Kaggle ChatResponse (`{"raw_reply": "...", "parsed": {...}}`) into a flat candidate map.
         $payload = $decoded;
         if (array_key_exists('raw_reply', $decoded) || array_key_exists('parsed', $decoded)) {
-            if (isset($decoded['parsed']) && is_array($decoded['parsed'])) {
-                $payload = $decoded['parsed'];
-            } else {
-                $payload = [];
-            }
+            $payload = isset($decoded['parsed']) && is_array($decoded['parsed']) ? $decoded['parsed'] : [];
 
             if (empty($payload['spoken_reply']) && isset($decoded['raw_reply']) && is_string($decoded['raw_reply'])) {
                 $rawText = preg_replace('/<think>[\s\S]*?<\/think>/i', '', $decoded['raw_reply']) ?? $decoded['raw_reply'];
@@ -551,7 +585,7 @@ final class AiService
                 $candidate = preg_replace('/<think>[\s\S]*$/i', '', $candidate) ?? $candidate;
                 $candidate = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', trim($candidate)) ?? trim($candidate);
                 $candidate = preg_replace('/^\s*"?spoken_reply"?\s*:\s*/i', '', $candidate) ?? $candidate;
-                $candidate = trim($candidate);
+                $candidate = trim($candidate, " \t\n\r\0\x0B\"");
                 if ($candidate !== '' && $candidate !== '...') {
                     $replyText = $candidate;
                     break;

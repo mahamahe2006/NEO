@@ -28,6 +28,7 @@ class MorphDarkScreen extends ConsumerStatefulWidget {
 class _MorphDarkScreenState extends ConsumerState<MorphDarkScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _orbitController;
+  final ScrollController _scrollController = ScrollController();
   String _selectedFeature = 'chat';
 
   static const Map<String, String> _whispers = <String, String>{
@@ -57,6 +58,7 @@ class _MorphDarkScreenState extends ConsumerState<MorphDarkScreen>
   @override
   void dispose() {
     _orbitController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -335,6 +337,7 @@ class _MorphDarkScreenState extends ConsumerState<MorphDarkScreen>
           );
 
           return SingleChildScrollView(
+            controller: _scrollController,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
               child: isLaptop

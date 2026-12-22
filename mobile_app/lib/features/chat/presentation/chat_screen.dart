@@ -304,7 +304,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           TextPosition(offset: _inputController.text.length),
         );
       }
-      _inputFocusNode.requestFocus();
+      _requestInputFocus();
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -356,7 +356,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           ),
         );
       });
-      _inputFocusNode.requestFocus();
+      _requestInputFocus();
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -402,12 +402,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     );
   }
 
+  void _requestInputFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _inputFocusNode.canRequestFocus &&
+          _inputFocusNode.context != null) {
+        _inputFocusNode.requestFocus();
+      }
+    });
+  }
+
   void _prefillPrompt(String text) {
     _inputController.text = text;
     _inputController.selection = TextSelection.fromPosition(
       TextPosition(offset: text.length),
     );
-    _inputFocusNode.requestFocus();
+    _requestInputFocus();
   }
 
   Future<void> _handleCopyMessage(String content) async {
@@ -883,7 +893,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                               TextButton(
                                 onPressed: () {
                                   _cancelChatVoiceAutoSend();
-                                  _inputFocusNode.requestFocus();
+                                  _requestInputFocus();
                                 },
                                 style: TextButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(
@@ -980,7 +990,7 @@ class _ThemeLightButton extends StatelessWidget {
   }
 }
 
-class _NewChatWelcomeView extends StatelessWidget {
+class _NewChatWelcomeView extends StatefulWidget {
   const _NewChatWelcomeView({
     required this.userName,
     required this.composer,
@@ -996,7 +1006,25 @@ class _NewChatWelcomeView extends StatelessWidget {
   final VoidCallback onSummarizeFile;
 
   @override
+  State<_NewChatWelcomeView> createState() => _NewChatWelcomeViewState();
+}
+
+class _NewChatWelcomeViewState extends State<_NewChatWelcomeView> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final String? userName = widget.userName;
+    final Widget composer = widget.composer;
+    final ValueChanged<String> onPrefillPrompt = widget.onPrefillPrompt;
+    final ValueChanged<String> onQuickSend = widget.onQuickSend;
+    final VoidCallback onSummarizeFile = widget.onSummarizeFile;
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1026,6 +1054,7 @@ class _NewChatWelcomeView extends StatelessWidget {
 
     return Center(
       child: SingleChildScrollView(
+        controller: _scrollController,
         padding: const EdgeInsets.symmetric(vertical: 20),
         child: NeoEntranceFadeSlide(
           child: Column(

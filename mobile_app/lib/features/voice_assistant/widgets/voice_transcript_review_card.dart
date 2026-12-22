@@ -138,7 +138,6 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
               key: const ValueKey<String>('voice_transcript_editor'),
               controller: controller,
               focusNode: focusNode,
-              autofocus: true,
               minLines: 1,
               maxLines: 4,
               textInputAction: TextInputAction.send,

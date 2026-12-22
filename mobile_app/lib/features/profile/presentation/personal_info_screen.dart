@@ -33,6 +33,7 @@ class _PersonalInfoScreenState extends ConsumerState<PersonalInfoScreen> {
   final TextEditingController _emergencyController = TextEditingController();
   final TextEditingController _bioController = TextEditingController();
   final TextEditingController _memoryController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
 
   bool _isLoading = true;
   bool _isSaving = false;
@@ -62,6 +63,7 @@ class _PersonalInfoScreenState extends ConsumerState<PersonalInfoScreen> {
     _emergencyController.dispose();
     _bioController.dispose();
     _memoryController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -324,6 +326,7 @@ class _PersonalInfoScreenState extends ConsumerState<PersonalInfoScreen> {
                     : RefreshIndicator(
                         onRefresh: _loadProfile,
                         child: SingleChildScrollView(
+                          controller: _scrollController,
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.only(bottom: 24),
                           child: Column(

@@ -42,6 +42,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
   final TextEditingController _commandController = TextEditingController();
   final TextEditingController _reviewController = TextEditingController();
   final FocusNode _reviewFocusNode = FocusNode();
+  final ScrollController _pageScrollController = ScrollController();
   final List<Map<String, String>> _history = <Map<String, String>>[];
 
   late final AnimationController _autoSendController;
@@ -281,7 +282,10 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       _statusOverride = 'I heard you say...';
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _isEditingTranscript) {
+      if (mounted &&
+          _isEditingTranscript &&
+          _reviewFocusNode.canRequestFocus &&
+          _reviewFocusNode.context != null) {
         _reviewFocusNode.requestFocus();
       }
     });
@@ -346,6 +350,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     _reviewFocusNode.dispose();
     _reviewController.dispose();
     _commandController.dispose();
+    _pageScrollController.dispose();
     try {
       final VoiceService voice = ref.read(voiceServiceProvider);
       unawaited(voice.cancelListening());
@@ -1448,71 +1453,77 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     if (!mounted) {
       return;
     }
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (BuildContext sheetContext) {
-        final TextTheme textTheme = Theme.of(sheetContext).textTheme;
-        final ColorScheme colorScheme = Theme.of(sheetContext).colorScheme;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  'Recent Voice Automations & Reminders',
-                  style: textTheme.titleMedium,
-                ),
-                const SizedBox(height: 12),
-                if (actions.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: Text(
-                      'No saved voice actions yet. Try saying "Remind me to buy milk" or "Open YouTube".',
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+    final ScrollController sheetScrollController = ScrollController();
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (BuildContext sheetContext) {
+          final TextTheme textTheme = Theme.of(sheetContext).textTheme;
+          final ColorScheme colorScheme = Theme.of(sheetContext).colorScheme;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Recent Voice Automations & Reminders',
+                    style: textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  if (actions.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: Text(
+                        'No saved voice actions yet. Try saying "Remind me to buy milk" or "Open YouTube".',
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.separated(
+                        controller: sheetScrollController,
+                        shrinkWrap: true,
+                        itemCount: actions.length,
+                        separatorBuilder: (_, _) => const Divider(height: 14),
+                        itemBuilder: (BuildContext _, int index) {
+                          final AgentActionModel item = actions[index];
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              item.name == 'create_reminder'
+                                  ? Icons.alarm_rounded
+                                  : Icons.bolt_rounded,
+                              color: colorScheme.primary,
+                            ),
+                            title: Text(item.title),
+                            subtitle: item.subtitle.isNotEmpty
+                                ? Text(item.subtitle)
+                                : null,
+                            trailing: Text(
+                              item.executionStatus,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
-                  )
-                else
-                  Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: actions.length,
-                      separatorBuilder: (_, _) => const Divider(height: 14),
-                      itemBuilder: (BuildContext _, int index) {
-                        final AgentActionModel item = actions[index];
-                        return ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            item.name == 'create_reminder'
-                                ? Icons.alarm_rounded
-                                : Icons.bolt_rounded,
-                            color: colorScheme.primary,
-                          ),
-                          title: Text(item.title),
-                          subtitle: item.subtitle.isNotEmpty
-                              ? Text(item.subtitle)
-                              : null,
-                          trailing: Text(
-                            item.executionStatus,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-        );
-      },
-    );
+          );
+        },
+      );
+    } finally {
+      sheetScrollController.dispose();
+    }
   }
 
   Future<void> _showGuestSignInSheet({
@@ -2129,6 +2140,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
           );
 
           return SingleChildScrollView(
+            controller: _pageScrollController,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),

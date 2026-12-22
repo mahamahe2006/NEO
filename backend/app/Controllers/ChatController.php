@@ -117,7 +117,7 @@ final class ChatController
                 $preferredLang,
                 $userId,
                 $documentContext !== '' ? 420 : 256,
-                $documentContext !== '' ? 0.45 : 0.7,
+                $documentContext !== '' ? 0.45 : 0.5,
                 $documentContext
             );
             $reply = (string) $turn['reply'];

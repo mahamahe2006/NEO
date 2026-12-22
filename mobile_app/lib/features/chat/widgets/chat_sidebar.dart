@@ -463,16 +463,25 @@ class _RenameConversationDialog extends StatefulWidget {
 
 class _RenameConversationDialogState extends State<_RenameConversationDialog> {
   late final TextEditingController _controller;
+  final FocusNode _titleFocusNode = FocusNode();
   String? _errorText;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialTitle);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _titleFocusNode.canRequestFocus &&
+          _titleFocusNode.context != null) {
+        _titleFocusNode.requestFocus();
+      }
+    });
   }
 
   @override
   void dispose() {
+    _titleFocusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -492,7 +501,7 @@ class _RenameConversationDialogState extends State<_RenameConversationDialog> {
       title: const Text('Rename conversation'),
       content: TextField(
         controller: _controller,
-        autofocus: true,
+        focusNode: _titleFocusNode,
         maxLength: 120,
         decoration: InputDecoration(
           hintText: 'Conversation title',

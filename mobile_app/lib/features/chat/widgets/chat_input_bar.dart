@@ -37,6 +37,7 @@ class ChatInputBar extends StatefulWidget {
 }
 
 class _ChatInputBarState extends State<ChatInputBar> {
+  final ScrollController _attachmentsScrollController = ScrollController();
   FocusNode? _ownedFocusNode;
   bool _hasText = false;
   bool _hasFocus = false;
@@ -81,6 +82,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
     widget.controller.removeListener(_onTextChanged);
     _effectiveFocusNode.removeListener(_onFocusChanged);
     _ownedFocusNode?.dispose();
+    _attachmentsScrollController.dispose();
     super.dispose();
   }
 
@@ -156,6 +158,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                   : Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: SingleChildScrollView(
+                        controller: _attachmentsScrollController,
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: widget.attachments

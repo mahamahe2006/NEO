@@ -33,6 +33,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final FocusNode _nameFocus = FocusNode();
   final FocusNode _emailFocus = FocusNode();
   final FocusNode _passwordFocus = FocusNode();
+  final ScrollController _scrollController = ScrollController();
 
   bool _obscurePassword = true;
   bool _isLoading = false;
@@ -52,7 +53,16 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     _nameFocus.dispose();
     _emailFocus.dispose();
     _passwordFocus.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _requestFocusSafely(FocusNode node) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && node.canRequestFocus && node.context != null) {
+        node.requestFocus();
+      }
+    });
   }
 
   void _onNameChanged(String value) {
@@ -238,7 +248,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                         _nameController.text,
                       ),
                       onChanged: _onNameChanged,
-                      onSubmitted: (_) => _emailFocus.requestFocus(),
+                      onSubmitted: (_) => _requestFocusSafely(_emailFocus),
                     ),
                     const SizedBox(height: NeoConstants.gutterMd),
                     NeoTextField(
@@ -256,7 +266,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                         _emailController.text,
                       ),
                       onChanged: _onEmailChanged,
-                      onSubmitted: (_) => _passwordFocus.requestFocus(),
+                      onSubmitted: (_) => _requestFocusSafely(_passwordFocus),
                     ),
                     const SizedBox(height: NeoConstants.gutterMd),
                     NeoTextField(
@@ -358,6 +368,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           );
 
           return SingleChildScrollView(
+            controller: _scrollController,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),

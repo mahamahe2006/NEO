@@ -119,7 +119,14 @@ final class AgentAutomationService
         $profileCapture = ($userId !== null && $action === null)
             ? $profileService->tryCapturePersonalInfoFromMessage($userId, $message)
             : null;
-        $personalContext = $userId !== null ? $profileService->buildPromptContext($userId) : '';
+        $isExplicitProfileQuery = $action === null
+            && $documentContext === ''
+            && $userId !== null
+            && $this->isPersonalInfoQuery($message);
+        $includeDbStats = $isExplicitProfileQuery && $this->isStatsQuery($message);
+        $personalContext = $isExplicitProfileQuery
+            ? $profileService->buildPromptContext($userId, $includeDbStats)
+            : '';
 
         $effectiveLang = $this->resolveLanguagePreference($message, $preferredLang);
 
@@ -139,9 +146,9 @@ final class AgentAutomationService
                 'requires_approval' => !empty($action['requires_approval']),
                 'audio_base64' => null,
             ];
-        } elseif ($action === null && $documentContext === '' && $userId !== null && $personalContext !== '' && $this->isPersonalInfoQuery($message) && $effectiveLang === 'en-IN') {
+        } elseif ($isExplicitProfileQuery && $personalContext !== '' && $effectiveLang === 'en-IN') {
             $aiResult = [
-                'reply' => $this->buildPersonalInfoReply($profileService, $userId, $message),
+                'reply' => $this->buildPersonalInfoReply($profileService, $userId, $message, $includeDbStats),
                 'detected_lang' => 'en-IN',
                 'remote_action' => null,
                 'requires_approval' => false,
@@ -157,12 +164,13 @@ final class AgentAutomationService
                 $profileCapture,
                 $documentContext
             );
+            $cleanHistory = $this->normalizeHistory($history);
             $sessionId = $userId !== null ? 'user_' . $userId : 'default_session';
 
             try {
                 $aiResult = $aiService->generateAgentResult(
                     $promptForModel,
-                    $history,
+                    $cleanHistory,
                     $effectiveLang,
                     $sessionId,
                     $maxNewTokens,
@@ -177,7 +185,7 @@ final class AgentAutomationService
                     $strictEnglishPrompt = "Reply ONLY in clear English (ASCII letters, NO Hindi/Devanagari/Tamil/Telugu/Malayalam scripts). Answer concisely in 1-2 sentences: {$message}";
                     $retryResult = $aiService->generateAgentResult(
                         $strictEnglishPrompt,
-                        $history,
+                        $cleanHistory,
                         'en-IN',
                         $sessionId,
                         $maxNewTokens,
@@ -1312,18 +1320,17 @@ final class AgentAutomationService
 
         if ($action === null) {
             if ($documentContext !== '') {
-                return $contextPrefix
-                    . "Attached Document Content:\n{$documentContext}\n\n"
+                return "Attached Document Content:\n{$documentContext}\n\n"
                     . "User Request: \"{$userMessage}\"\n"
                     . "{$langInstruction} Read the Attached Document Content above carefully and answer or summarize ONLY using the actual document details (no guesses or saying you cannot read documents). Keep the summary clear, structured, and accurate in 3-6 sentences.";
             }
-            $tanglishHint = $effectiveLang === 'tanglish'
-                ? 'The user is speaking Tanglish (Tamil in English letters, e.g. "nalla irukiya" = "how are you"). Respond warmly in natural Tanglish/English. '
-                : '';
-            return $contextPrefix
-                . "Question: \"{$userMessage}\"\n"
-                . $tanglishHint
-                . "{$langInstruction} Answer the exact question directly using ONLY verified facts and the MySQL Personal Info when relevant, in 1-2 clear sentences without markdown, JSON, or raw tags.";
+            if ($personalContext !== '') {
+                return $contextPrefix
+                    . "Question: \"{$userMessage}\"\n"
+                    . "{$langInstruction} Answer using the user profile above concisely in 1-2 clear sentences without markdown or raw tags.";
+            }
+            // Send clean raw user text for normal conversation turns without injecting profile/system metadata.
+            return $userMessage;
         }
 
         $name = (string) ($action['name'] ?? '');
@@ -2020,12 +2027,25 @@ final class AgentAutomationService
     private function isPersonalInfoQuery(string $message): bool
     {
         return preg_match(
-            '/\b(?:who\s+am\s+i|what\s+is\s+my\s+(?:name|email|phone|number|city|location|job|occupation|birthday|dob|bio|nickname)|where\s+do\s+i\s+live|what\s+do\s+you\s+know\s+about\s+me|my\s+(?:personal\s+info(?:rmation)?|profile|details|memories|notes))\b/i',
+            '/\b(?:who\s+am\s+i|what(?:\s+is|\'s)?\s+my\s+(?:name|email|phone|number|city|location|job|occupation|birthday|dob|bio|nickname)|where\s+do\s+i\s+live|what\s+do\s+you\s+(?:know|remember)\s+(?:about\s+me)?|saved\s+(?:notes|memories)|account\s+stats|(?:database|db)\s+stats|how\s+many\s+(?:conversations|messages|actions)|my\s+(?:personal\s+info(?:rmation)?|profile|details|memories|notes|name|email|stats))\b/i',
             $message
         ) === 1;
     }
 
-    private function buildPersonalInfoReply(ProfileService $profileService, int $userId, string $message): string
+    private function isStatsQuery(string $message): bool
+    {
+        return preg_match(
+            '/\b(?:account\s+stats|(?:database|db)\s+stats|my\s+stats|how\s+many\s+(?:conversations|messages|actions)|conversation\s+count|message\s+count)\b/i',
+            $message
+        ) === 1;
+    }
+
+    private function buildPersonalInfoReply(
+        ProfileService $profileService,
+        int $userId,
+        string $message,
+        bool $includeStats = false
+    ): string
     {
         try {
             $data = $profileService->getPersonalInfo($userId);
@@ -2035,6 +2055,15 @@ final class AgentAutomationService
         $p = $data['profile'];
         $lower = strtolower($message);
 
+        if ($includeStats) {
+            $stats = $data['stats'];
+            return sprintf(
+                'Your account currently has %d conversations, %d messages, and %d saved actions.',
+                $stats['conversationsCount'],
+                $stats['messagesCount'],
+                $stats['savedActionsCount']
+            );
+        }
         if (str_contains($lower, 'email')) {
             return 'Your registered email is ' . ($p['email'] ?? 'not set') . '.';
         }
@@ -2047,6 +2076,17 @@ final class AgentAutomationService
             return !empty($p['city'])
                 ? 'Your saved city is ' . $p['city'] . '.'
                 : 'You have not saved your city in Personal Info yet.';
+        }
+        if (str_contains($lower, 'remember') || str_contains($lower, 'notes') || str_contains($lower, 'memor')) {
+            if (empty($data['memories'])) {
+                return 'You have not saved any personal notes or memories yet.';
+            }
+            $texts = array_map(
+                static fn (array $m): string => (string) ($m['memory_text'] ?? ''),
+                array_slice($data['memories'], 0, 8)
+            );
+            $texts = array_values(array_filter($texts, static fn (string $t): bool => $t !== ''));
+            return 'Here is what I remember from your saved notes: ' . implode('; ', $texts) . '.';
         }
         if (str_contains($lower, 'name') || str_contains($lower, 'who am i')) {
             $name = !empty($p['fullName']) ? $p['fullName'] : 'Guest';

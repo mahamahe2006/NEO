@@ -5,7 +5,7 @@ import 'conversation_tile.dart';
 
 /// Scrollable chronological list of conversations grouped into
 /// Today, Yesterday, Previous 7 Days, and Older.
-class ChatHistoryList extends StatelessWidget {
+class ChatHistoryList extends StatefulWidget {
   const ChatHistoryList({
     super.key,
     required this.conversations,
@@ -28,9 +28,27 @@ class ChatHistoryList extends StatelessWidget {
   final String? errorMessage;
 
   @override
+  State<ChatHistoryList> createState() => _ChatHistoryListState();
+}
+
+class _ChatHistoryListState extends State<ChatHistoryList> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final TextTheme textTheme = Theme.of(context).textTheme;
+    final List<ChatConversation> conversations = widget.conversations;
+    final int? activeConversationId = widget.activeConversationId;
+    final bool isLoading = widget.isLoading;
+    final String searchQuery = widget.searchQuery;
+    final String? errorMessage = widget.errorMessage;
 
     if (isLoading && conversations.isEmpty) {
       return Center(
@@ -122,9 +140,9 @@ class ChatHistoryList extends StatelessWidget {
             child: ConversationTile(
               conversation: conversation,
               selected: conversation.id == activeConversationId,
-              onTap: () => onSelectConversation(conversation),
-              onRename: () => onRenameConversation(conversation),
-              onDelete: () => onDeleteConversation(conversation),
+              onTap: () => widget.onSelectConversation(conversation),
+              onRename: () => widget.onRenameConversation(conversation),
+              onDelete: () => widget.onDeleteConversation(conversation),
             ),
           ),
         );
@@ -132,6 +150,7 @@ class ChatHistoryList extends StatelessWidget {
     }
 
     return ListView(
+      controller: _scrollController,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       children: rows,
     );
