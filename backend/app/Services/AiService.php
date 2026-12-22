@@ -185,7 +185,7 @@ final class AiService
             if (!in_array($role, ['user', 'assistant'], true) || $content === '') {
                 continue;
             }
-            // Skip leaked profile/account dump lines if present in older chat history
+            // Skip leaked profile/account dump lines if present in older chat history.
             if (preg_match('/\b(authenticated user|active account|communication messages|discussions while sending)\b/i', $content)) {
                 continue;
             }
@@ -321,7 +321,6 @@ final class AiService
             'tanglish' => 'Reply naturally in Tanglish.',
             default => 'Reply in clean, natural English unless the user writes in Tanglish or Tamil.',
         };
-
         $systemPrompt = 'You are NEO AI, a helpful, warm, structured assistant like Gemini. '
             . $langRule
             . ' Answer directly from the first line without repeating phrases or dumping user account/database stats unless asked.';

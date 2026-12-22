@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,13 +47,24 @@ class _TestVoiceService extends VoiceService {
     return true;
   }
 
+  final ValueNotifier<double> _fakeAudioLevel = ValueNotifier<double>(0.0);
+
+  @override
+  ValueListenable<double> get soundLevelListenable => _fakeAudioLevel;
+
+  void emitAudioLevel(double level) {
+    _fakeAudioLevel.value = level.clamp(0.0, 1.0);
+  }
+
   @override
   Future<void> stopListening() async {
+    _fakeAudioLevel.value = 0.0;
     stopListeningCalls++;
   }
 
   @override
   Future<void> cancelListening() async {
+    _fakeAudioLevel.value = 0.0;
     cancelListeningCalls++;
   }
 
@@ -311,10 +323,11 @@ void main() {
 
     await tester.tap(find.byTooltip('Start voice assistant'));
     await tester.pump();
+    voice.emitAudioLevel(0.82);
     voice.emitTranscript('Open Google Meet');
     await tester.pump();
 
-    // Tap Pause button while speaking
+    // Tap unified Pause button while speaking
     await tester.ensureVisible(
       find.byKey(const ValueKey<String>('voice_pause_button')),
     );
@@ -322,7 +335,9 @@ void main() {
     await tester.pump();
 
     expect(voice.stopListeningCalls, greaterThanOrEqualTo(1));
+    expect(voice.soundLevelListenable.value, 0.0);
     expect(chat.sentPrompts, isEmpty);
+    expect(find.text('Take your time.'), findsOneWidget);
     expect(find.text('Resume'), findsOneWidget);
 
     // Tap Resume -> appends new speech onto preserved prefix cleanly
@@ -419,9 +434,9 @@ void main() {
     await tester.pump();
     expect(perm.openSettingsCalls, 1);
 
-    // Grant mic -> test error_no_match recovery shows friendly message
+    // Grant mic -> test error_no_match recovery shows friendly message + Try again CTA
     perm.result = MicPermissionResult.granted;
-    await tester.tap(find.byTooltip('Start voice assistant'));
+    await tester.tap(find.byTooltip('Retry listening'));
     await tester.pump();
     voice.emitError('error_no_match');
     await tester.pump();
@@ -429,9 +444,13 @@ void main() {
       find.text("I couldn't hear you clearly. Please try again."),
       findsOneWidget,
     );
+    expect(
+      find.byKey(const ValueKey<String>('voice_retry_button')),
+      findsOneWidget,
+    );
 
     // App backgrounded / incoming call during active listening stops speech cleanly
-    await tester.tap(find.byTooltip('Start voice assistant'));
+    await tester.tap(find.byTooltip('Retry listening'));
     await tester.pump();
     voice.emitTranscript('Call Amma');
     await tester.pump();

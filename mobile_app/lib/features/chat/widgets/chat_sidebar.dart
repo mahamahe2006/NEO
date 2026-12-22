@@ -31,6 +31,33 @@ class ChatSidebar extends ConsumerStatefulWidget {
 class _ChatSidebarState extends ConsumerState<ChatSidebar> {
   final TextEditingController _searchController = TextEditingController();
   bool _showSearch = false;
+  bool _isSigningOut = false;
+
+  Future<void> _handleSignOut() async {
+    if (_isSigningOut) {
+      return;
+    }
+    setState(() => _isSigningOut = true);
+    final GoRouter router = GoRouter.of(context);
+    final NavigatorState? nav =
+        widget.isDocked ? null : Navigator.maybeOf(context);
+    final AuthSessionNotifier authNotifier =
+        ref.read(authSessionProvider.notifier);
+    final StartupStateNotifier startupNotifier =
+        ref.read(startupStateProvider.notifier);
+    try {
+      await startupNotifier.onSignedOut();
+      await authNotifier.signOut();
+    } finally {
+      if (mounted) {
+        setState(() => _isSigningOut = false);
+      }
+    }
+    if (nav != null && nav.canPop()) {
+      nav.pop();
+    }
+    router.go(AppRoutes.login);
+  }
 
   @override
   void initState() {
@@ -388,12 +415,7 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
                   ),
                   IconButton(
                     tooltip: 'Sign Out',
-                    onPressed: () {
-                      _closeIfDrawer();
-                      ref.read(authSessionProvider.notifier).signOut();
-                      ref.read(startupStateProvider.notifier).onSignedOut();
-                      context.go(AppRoutes.login);
-                    },
+                    onPressed: _isSigningOut ? null : _handleSignOut,
                     icon: Icon(
                       Icons.logout_rounded,
                       size: 19,

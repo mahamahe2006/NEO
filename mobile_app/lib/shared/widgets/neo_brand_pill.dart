@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/neo_constants.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/neo_colors.dart';
+import 'neo_motion.dart';
 
 /// Compact centered "NEO AI" monogram mark using tonal surface separation.
 /// Tapping navigates back to the main Splash page when outside Splash.
@@ -44,38 +45,41 @@ class NeoBrandPill extends StatelessWidget {
           : BorderSide.none,
     );
 
-    final Widget pill = Material(
-      color: colors.surfaceLow,
-      shape: shape,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: effectiveOnTap,
-        customBorder: shape,
-        hoverColor: colors.textPrimary.withValues(alpha: NeoMetrics.hoverTintAlpha),
-        splashColor: colors.textPrimary.withValues(alpha: NeoMetrics.pressTintAlpha),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: NeoSpacing.md,
-            vertical: 5,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              NeoMonogramIcon(
-                size: 22,
-                primaryColor: colors.primary,
-                secondaryColor: colors.textPrimary,
-              ),
-              const SizedBox(width: 7),
-              Text(
-                NeoConstants.appName,
-                style: textTheme.labelMedium?.copyWith(
-                  color: colors.textPrimary,
-                  letterSpacing: 1.5,
-                  fontWeight: FontWeight.w600,
+    final Widget pill = NeoTactileScale(
+      enabled: effectiveOnTap != null,
+      child: Material(
+        color: colors.surfaceLow,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: effectiveOnTap,
+          customBorder: shape,
+          hoverColor: colors.textPrimary.withValues(alpha: NeoMetrics.hoverTintAlpha),
+          splashColor: colors.textPrimary.withValues(alpha: NeoMetrics.pressTintAlpha),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: NeoSpacing.md,
+              vertical: 5,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                NeoMonogramIcon(
+                  size: 22,
+                  primaryColor: colors.primary,
+                  secondaryColor: colors.textPrimary,
                 ),
-              ),
-            ],
+                const SizedBox(width: 7),
+                Text(
+                  NeoConstants.appName,
+                  style: textTheme.labelMedium?.copyWith(
+                    color: colors.textPrimary,
+                    letterSpacing: 1.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -120,30 +124,43 @@ class NeoCircleIconButton extends StatelessWidget {
         ? colors.disabled
         : (iconColor ?? colors.textPrimary);
 
-    return Material(
-      color: effectiveBg,
-      shape: CircleBorder(
-        side: showBorder
-            ? BorderSide(
-                color: colors.border.withValues(alpha: NeoMetrics.borderAlphaDefault),
-              )
-            : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
-        customBorder: const CircleBorder(),
-        hoverColor: colors.textPrimary.withValues(alpha: NeoMetrics.hoverTintAlpha),
-        splashColor: colors.textPrimary.withValues(alpha: NeoMetrics.pressTintAlpha),
-        child: Tooltip(
-          message: tooltip,
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: Icon(
-              icon,
-              size: 20,
-              color: effectiveFg,
+    return NeoTactileScale(
+      enabled: onPressed != null,
+      pressedScale: NeoMotion.iconTapScale,
+      child: Material(
+        color: effectiveBg,
+        shape: CircleBorder(
+          side: showBorder
+              ? BorderSide(
+                  color: colors.border.withValues(alpha: NeoMetrics.borderAlphaDefault),
+                )
+              : BorderSide.none,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          customBorder: const CircleBorder(),
+          hoverColor: colors.textPrimary.withValues(alpha: NeoMetrics.hoverTintAlpha),
+          splashColor: colors.textPrimary.withValues(alpha: NeoMetrics.pressTintAlpha),
+          child: Tooltip(
+            message: tooltip,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: AnimatedSwitcher(
+                duration: NeoMotion.effectiveDuration(
+                  context,
+                  NeoMotion.iconTransition,
+                ),
+                switchInCurve: NeoMotion.entranceCurve,
+                switchOutCurve: NeoMotion.exitCurve,
+                child: Icon(
+                  icon,
+                  key: ValueKey<int>(icon.codePoint),
+                  size: 20,
+                  color: effectiveFg,
+                ),
+              ),
             ),
           ),
         ),

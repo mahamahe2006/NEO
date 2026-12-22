@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'core/constants/neo_constants.dart';
 import 'core/routes/app_routes.dart';
@@ -12,7 +13,9 @@ import 'services/api/api_config.dart';
 import 'services/api/permission_service.dart';
 import 'services/authentication/auth_service.dart';
 import 'services/automation/phone_automation_service.dart';
+import 'services/startup/startup_state_service.dart';
 import 'services/voice/voice_service.dart';
+import 'shared/widgets/neo_motion.dart';
 
 /// Root NEO AI application configured light-first with GoRouter and global
 /// Always-On background voice handover across all screens and external apps.
@@ -91,8 +94,25 @@ class _NeoAiAppState extends ConsumerState<NeoAiApp>
 
   @override
   Widget build(BuildContext context) {
-    final router = ref.watch(appRouterProvider);
+    final GoRouter router = ref.watch(appRouterProvider);
     final ThemeMode themeMode = ref.watch(themeModeProvider);
+
+    ref.listen<AuthSession>(
+      authSessionProvider,
+      (AuthSession? prev, AuthSession next) {
+        final bool wasAuthed = prev?.isAuthenticated ?? false;
+        if (wasAuthed && !next.isAuthenticated && !next.isRestoring) {
+          final bool isGuest = ref.read(startupStateProvider).isGuestMode;
+          if (!isGuest) {
+            final String loc =
+                router.routerDelegate.currentConfiguration.uri.path;
+            if (loc == AppRoutes.chat || loc == AppRoutes.profile) {
+              router.go(AppRoutes.login);
+            }
+          }
+        }
+      },
+    );
 
     return MaterialApp.router(
       title: NeoConstants.appName,
@@ -100,6 +120,8 @@ class _NeoAiAppState extends ConsumerState<NeoAiApp>
       theme: NeoTheme.lightTheme,
       darkTheme: NeoTheme.darkTheme,
       themeMode: themeMode,
+      themeAnimationDuration: NeoMotion.themeSwitch,
+      themeAnimationCurve: NeoMotion.screenCurve,
       routerConfig: router,
     );
   }

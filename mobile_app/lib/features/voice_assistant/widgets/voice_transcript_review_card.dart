@@ -52,10 +52,12 @@ class VoiceTranscriptReviewCard extends StatelessWidget {
     final TextTheme textTheme = Theme.of(context).textTheme;
 
     final String headerLabel = isListening
-        ? "I'm listening..."
+        ? 'Live transcript'
         : isEditing
             ? 'Edit what NEO AI heard'
-            : 'I heard you say...';
+            : isPaused
+                ? 'Paused'
+                : 'I heard you say...';
 
     return Container(
       width: double.infinity,

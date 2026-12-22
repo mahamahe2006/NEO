@@ -8,7 +8,7 @@ import 'package:neo_ai/features/authentication/presentation/login_screen.dart';
 import 'package:neo_ai/features/authentication/presentation/signup_screen.dart';
 import 'package:neo_ai/features/chat/presentation/chat_screen.dart';
 import 'package:neo_ai/features/chat/widgets/chat_sidebar.dart';
-import 'package:neo_ai/features/splash/presentation/morph_dark_screen.dart';
+import 'package:neo_ai/features/splash/presentation/launch_reveal_screen.dart';
 import 'package:neo_ai/features/splash/presentation/splash_amber_screen.dart';
 import 'package:neo_ai/features/splash/presentation/welcome_dark_screen.dart';
 import 'package:neo_ai/features/splash/widgets/liquid_orb_cta.dart';
@@ -111,38 +111,22 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
       }
 
-      // 1. Splash Screen – defaults to Light (white) theme & toggles to Dark
+      // 1. 2-second LaunchRevealScreen -> old SplashAmberScreen (logo + ball) -> tap orb -> WelcomeDarkScreen
+      expect(find.byType(LaunchRevealScreen), findsOneWidget);
+      expect(find.bySemanticsLabel('NEO AI logo'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 2050));
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(SplashAmberScreen), findsOneWidget);
-      expect(find.text('NEO AI'), findsOneWidget);
-      expect(find.text('Tap orb to morph'), findsOneWidget);
-      expect(find.byTooltip('Switch to Dark Theme'), findsOneWidget);
+      expect(find.byType(LiquidOrbCta), findsOneWidget);
 
-      await tapAndWait(find.byTooltip('Switch to Dark Theme'));
-      expect(find.byTooltip('Switch to Light Theme'), findsOneWidget);
-      await tapAndWait(find.byTooltip('Switch to Light Theme'));
-      expect(find.byTooltip('Switch to Dark Theme'), findsOneWidget);
-
-      await tester.ensureVisible(find.byType(LiquidOrbCta));
       await tester.tap(find.byType(LiquidOrbCta));
       await tester.pump();
-      expect(find.text('Entering workspace...'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 860));
       await tester.pump(const Duration(milliseconds: 960));
-      await tester.pump(const Duration(milliseconds: 560));
+      await tester.pump(const Duration(milliseconds: 350));
 
-      // 2. Morph Dark
-      expect(find.byType(MorphDarkScreen), findsOneWidget);
-      expect(find.text('Ready to think and create with you'), findsOneWidget);
-      await tester.tap(find.text('Voice'));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(
-        find.text('Hands-free natural voice conversations'),
-        findsOneWidget,
-      );
-
-      await tapAndWait(find.text('Next'));
-
-      // 3. Welcome Dark -> verify enlarged emblem + Sign In / Sign Up + Try Voice Demo
+      // 2. Welcome Dark -> verify enlarged emblem + Sign In / Sign Up + Try Voice Demo
       expect(find.byType(WelcomeDarkScreen), findsOneWidget);
       final NeoEmblemView welcomeEmblem = tester.widget<NeoEmblemView>(
         find.byType(NeoEmblemView),
@@ -311,12 +295,15 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
       }
 
-      // Navigate Splash -> Morph -> Welcome -> Sign Up
-      await tapAndWait(find.byType(LiquidOrbCta));
-      await tester.pump(const Duration(milliseconds: 520));
+      // Navigate 2s LaunchReveal -> SplashAmberScreen -> tap orb -> Welcome -> Sign Up
+      await tester.pump(const Duration(milliseconds: 2050));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(SplashAmberScreen), findsOneWidget);
+      await tester.tap(find.byType(LiquidOrbCta));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 860));
       await tester.pump(const Duration(milliseconds: 960));
-      await tester.pump(const Duration(milliseconds: 560));
-      await tapAndWait(find.text('Next'));
+      await tester.pump(const Duration(milliseconds: 350));
       await tapAndWait(find.text('Sign Up'));
       expect(find.byType(SignUpScreen), findsOneWidget);
 

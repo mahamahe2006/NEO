@@ -22,7 +22,7 @@ final class AuthController
 
     /**
      * POST /api/auth/signup
-     * Expects: { "fullName": "...", "email": "...", "password": "..." }
+     * Expects: { "fullName": "...", "email": "...", "password": "...", "deviceId": "...", "deviceName": "...", "platform": "..." }
      */
     public function signup(Request $request): void
     {
@@ -30,17 +30,28 @@ final class AuthController
             $rawName = $request->body['fullName'] ?? $request->body['name'] ?? '';
             $rawEmail = $request->body['email'] ?? '';
             $rawPassword = $request->body['password'] ?? '';
+            $deviceId = $request->body['deviceId'] ?? $request->body['device_id'] ?? '';
+            $deviceName = $request->body['deviceName'] ?? $request->body['device_name'] ?? '';
+            $platform = $request->body['platform'] ?? '';
 
             $result = $this->authService->register(
                 is_string($rawName) ? $rawName : '',
                 is_string($rawEmail) ? $rawEmail : '',
-                is_string($rawPassword) ? $rawPassword : ''
+                is_string($rawPassword) ? $rawPassword : '',
+                is_string($deviceId) ? $deviceId : '',
+                is_string($deviceName) ? $deviceName : '',
+                is_string($platform) ? $platform : ''
             );
 
             Response::json([
                 'success' => true,
                 'message' => 'Account created successfully.',
                 'token' => $result['token'],
+                'accessToken' => $result['accessToken'],
+                'refreshToken' => $result['refreshToken'],
+                'expiresIn' => $result['expiresIn'],
+                'refreshExpiresIn' => $result['refreshExpiresIn'],
+                'sessionId' => $result['sessionId'],
                 'user' => $result['user'],
             ], 201);
         } catch (HttpException $exception) {
@@ -59,23 +70,34 @@ final class AuthController
 
     /**
      * POST /api/auth/login
-     * Expects: { "email": "...", "password": "..." }
+     * Expects: { "email": "...", "password": "...", "deviceId": "...", "deviceName": "...", "platform": "..." }
      */
     public function login(Request $request): void
     {
         try {
             $rawEmail = $request->body['email'] ?? '';
             $rawPassword = $request->body['password'] ?? '';
+            $deviceId = $request->body['deviceId'] ?? $request->body['device_id'] ?? '';
+            $deviceName = $request->body['deviceName'] ?? $request->body['device_name'] ?? '';
+            $platform = $request->body['platform'] ?? '';
 
             $result = $this->authService->login(
                 is_string($rawEmail) ? $rawEmail : '',
-                is_string($rawPassword) ? $rawPassword : ''
+                is_string($rawPassword) ? $rawPassword : '',
+                is_string($deviceId) ? $deviceId : '',
+                is_string($deviceName) ? $deviceName : '',
+                is_string($platform) ? $platform : ''
             );
 
             Response::json([
                 'success' => true,
                 'message' => 'Signed in successfully.',
                 'token' => $result['token'],
+                'accessToken' => $result['accessToken'],
+                'refreshToken' => $result['refreshToken'],
+                'expiresIn' => $result['expiresIn'],
+                'refreshExpiresIn' => $result['refreshExpiresIn'],
+                'sessionId' => $result['sessionId'],
                 'user' => $result['user'],
             ], 200);
         } catch (HttpException $exception) {
@@ -93,6 +115,78 @@ final class AuthController
     }
 
     /**
+     * POST /api/auth/refresh
+     * Expects: { "refreshToken": "...", "deviceId": "..." }
+     */
+    public function refresh(Request $request): void
+    {
+        try {
+            $rawRefresh = $request->body['refreshToken'] ?? $request->body['refresh_token'] ?? '';
+            $deviceId = $request->body['deviceId'] ?? $request->body['device_id'] ?? '';
+
+            $result = $this->authService->refreshSession(
+                is_string($rawRefresh) ? $rawRefresh : '',
+                is_string($deviceId) ? $deviceId : ''
+            );
+
+            Response::json([
+                'success' => true,
+                'message' => 'Session refreshed.',
+                'token' => $result['token'],
+                'accessToken' => $result['accessToken'],
+                'refreshToken' => $result['refreshToken'],
+                'expiresIn' => $result['expiresIn'],
+                'refreshExpiresIn' => $result['refreshExpiresIn'],
+                'sessionId' => $result['sessionId'],
+                'user' => $result['user'],
+            ], 200);
+        } catch (HttpException $exception) {
+            Response::json([
+                'success' => false,
+                'error' => $exception->getMessage(),
+            ], $exception->statusCode);
+        } catch (Throwable $exception) {
+            error_log('[Auth Refresh Error] ' . $exception->getMessage());
+            Response::json([
+                'success' => false,
+                'error' => 'Unable to refresh session right now.',
+            ], 500);
+        }
+    }
+
+    /**
+     * POST /api/auth/logout
+     * Expects: Optional Authorization Bearer <token> and/or { "refreshToken": "..." }
+     */
+    public function logout(Request $request): void
+    {
+        try {
+            $accessToken = $request->bearerToken();
+            $rawRefresh = $request->body['refreshToken'] ?? $request->body['refresh_token'] ?? null;
+            $this->authService->logoutSession(
+                $accessToken,
+                is_string($rawRefresh) ? $rawRefresh : null
+            );
+
+            Response::json([
+                'success' => true,
+                'message' => 'Signed out cleanly from this device.',
+            ], 200);
+        } catch (HttpException $exception) {
+            Response::json([
+                'success' => false,
+                'error' => $exception->getMessage(),
+            ], $exception->statusCode);
+        } catch (Throwable $exception) {
+            error_log('[Auth Logout Error] ' . $exception->getMessage());
+            Response::json([
+                'success' => false,
+                'error' => 'Unable to sign out right now.',
+            ], 500);
+        }
+    }
+
+    /**
      * GET /api/auth/me
      * Expects: Authorization: Bearer <token>
      */
@@ -104,7 +198,7 @@ final class AuthController
                 throw new HttpException('Authorization token is required.', 401);
             }
 
-            $user = $this->authService->authenticateToken($token);
+            $user = $this->authService->authenticateToken($token, allowSessionCache: true);
             Response::json([
                 'success' => true,
                 'user' => $user,

@@ -410,11 +410,11 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
     if (captured.isEmpty) {
       setState(() {
-        _isListeningPaused = false;
+        _isListeningPaused = true;
         _isReviewingTranscript = false;
         _isEditingTranscript = false;
-        _voiceState = VoiceOrbState.idle;
-        _statusOverride = "I couldn't hear you clearly. Please try again.";
+        _voiceState = VoiceOrbState.paused;
+        _statusOverride = 'Take your time.';
       });
       return;
     }
@@ -428,8 +428,8 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       _isListeningPaused = true;
       _isReviewingTranscript = true;
       _isEditingTranscript = false;
-      _voiceState = VoiceOrbState.completed;
-      _statusOverride = 'I heard you say...';
+      _voiceState = VoiceOrbState.paused;
+      _statusOverride = 'Take your time.';
     });
   }
 
@@ -590,9 +590,9 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
             perm == MicPermissionResult.permanentlyDenied) {
           setState(() {
             _micPermissionDenied = true;
-            _voiceState = VoiceOrbState.idle;
+            _voiceState = VoiceOrbState.error;
             _statusOverride = 'Microphone permission is needed to use voice.';
-            _errorText = 'Microphone permission is needed to use voice.';
+            _errorText = null;
           });
           return;
         }
@@ -681,7 +681,8 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
               _enterTranscriptReview(fromManualPause: false);
             } else {
               setState(() {
-                _voiceState = VoiceOrbState.idle;
+                _voiceState = VoiceOrbState.error;
+                _errorText = null;
                 _statusOverride = "I couldn't hear you clearly. Please try again.";
               });
               _scheduleHandsFreeRelisten(
@@ -700,7 +701,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
               _enterTranscriptReview(fromManualPause: true);
             } else {
               setState(() {
-                _voiceState = VoiceOrbState.idle;
+                _voiceState = VoiceOrbState.error;
                 _errorText = null;
                 _statusOverride = "I couldn't hear you clearly. Please try again.";
               });
@@ -716,7 +717,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
               _enterTranscriptReview(fromManualPause: true);
             } else {
               setState(() {
-                _voiceState = VoiceOrbState.idle;
+                _voiceState = VoiceOrbState.error;
                 _micPermissionDenied = false;
                 _errorText = null;
                 _statusOverride = "I couldn't hear you clearly. Please try again.";
@@ -728,10 +729,10 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
             return;
           }
           setState(() {
-            _voiceState = VoiceOrbState.idle;
+            _voiceState = VoiceOrbState.error;
             _micPermissionDenied = true;
             _statusOverride = 'Microphone permission is needed to use voice.';
-            _errorText = 'Microphone permission is needed to use voice.';
+            _errorText = null;
           });
         },
       );
@@ -948,7 +949,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
 
     if (mounted) {
       setState(() {
-        _statusOverride = 'NEO AI is thinking...';
+        _statusOverride = 'Let me think...';
       });
     }
 
@@ -978,13 +979,19 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     _turnInFlight = false;
 
     if (!response.success) {
+      final bool isOffline =
+          response.message.toLowerCase().contains('cannot connect') ||
+          response.message.toLowerCase().contains('timed out');
+      final String friendlyError = response.isTunnelError
+          ? response.message
+          : (isOffline
+              ? 'Your internet connection seems unavailable. Please try again.'
+              : 'Something went wrong. Please try again.');
       setState(() {
-        _voiceState = VoiceOrbState.idle;
-        _statusOverride = 'Something went wrong. Please try again.';
+        _voiceState = VoiceOrbState.error;
+        _statusOverride = friendlyError;
         _isTunnelError = response.isTunnelError;
-        _errorText = response.isTunnelError
-            ? response.message
-            : 'Something went wrong. Please try again.';
+        _errorText = response.isTunnelError ? response.message : null;
       });
       return;
     }
@@ -1048,10 +1055,15 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
       _replyText = ChatApiService.cleanDisplayReply(response.message);
       _activeAction = action;
       _voiceState = VoiceOrbState.speaking;
-      _statusOverride = "Here's your answer";
+      _statusOverride = "Here's what I found.";
     });
 
     if (action != null && !action.requiresApproval) {
+      if (mounted) {
+        setState(() {
+          _statusOverride = _friendlyActionProgress(action.name);
+        });
+      }
       execResult = await ref.read(automationServiceProvider).executeAction(
             action,
             isAuthenticated: !_isGuestSession,
@@ -1061,6 +1073,7 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
           _actionStatusText = execResult!.message;
           _actionApproved = execResult.executed;
           _guestAuthRequiredPrompt = execResult.requiresAuthentication;
+          _statusOverride = "Here's what I found.";
           if (execResult.requiresAuthentication) {
             _activeAction = null;
             _replyText = execResult.message;
@@ -1589,6 +1602,18 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     );
   }
 
+  String _friendlyActionProgress(String actionName) {
+    return switch (actionName.toLowerCase()) {
+      'call' || 'dial' => 'Checking your contacts...',
+      'meeting' || 'gmeet' => 'Preparing your meeting...',
+      'create_reminder' || 'reminder' || 'alarm' => 'Setting up your reminder...',
+      'open_chat' || 'chat' || 'navigate_chat' => 'Opening your chat...',
+      'navigate' || 'maps' => 'Opening navigation...',
+      'search' || 'youtube' => 'Searching for information...',
+      _ => 'Working on your request...',
+    };
+  }
+
   void _submitTypedCommand() {
     final String text = _commandController.text.trim();
     if (text.isEmpty || _turnInFlight) {
@@ -1613,6 +1638,8 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
     final TextTheme textTheme = Theme.of(context).textTheme;
     final Color accentText = NeoColors.accentTextFor(context);
     final bool alwaysOnEnabled = ref.watch(alwaysOnVoiceProvider);
+    final ValueListenable<double> soundLevels =
+        ref.read(voiceServiceProvider).soundLevelListenable;
 
     return NeoScaffoldFrame(
       useWarmLightGradient: true,
@@ -1656,82 +1683,88 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
               textAlign: TextAlign.center,
               style: textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w500,
-                color: _voiceState == VoiceOrbState.idle
-                    ? colorScheme.onSurfaceVariant
-                    : accentText,
+                color: _voiceState == VoiceOrbState.error
+                    ? colorScheme.error
+                    : (_voiceState == VoiceOrbState.idle ||
+                            _voiceState == VoiceOrbState.paused)
+                        ? colorScheme.onSurfaceVariant
+                        : accentText,
               ),
             ),
           );
 
           final bool showReviewCard = _voiceState == VoiceOrbState.listening ||
               _isReviewingTranscript ||
-              _isListeningPaused;
+              (_isListeningPaused &&
+                  (_reviewController.text.trim().isNotEmpty ||
+                      _transcript.trim().isNotEmpty));
 
-          final Widget? liveControlPills = _voiceState == VoiceOrbState.listening
+          final Widget? liveControlPills = _voiceState == VoiceOrbState.speaking
               ? Wrap(
                   spacing: 10,
                   runSpacing: 8,
                   alignment: WrapAlignment.center,
                   children: <Widget>[
                     OutlinedButton.icon(
-                      key: const ValueKey<String>('voice_pause_button'),
-                      onPressed: _pauseSpeech,
+                      key: const ValueKey<String>('voice_stop_tts_button'),
+                      onPressed: () =>
+                          _stopAiSpeaking(restartListening: false),
                       icon: Icon(
-                        Icons.pause_rounded,
+                        Icons.stop_rounded,
                         size: 18,
-                        color: accentText,
+                        color: colorScheme.onSurface,
                       ),
-                      label: Text(
-                        'Pause',
-                        style: TextStyle(color: accentText),
-                      ),
+                      label: const Text('Stop'),
                       style: OutlinedButton.styleFrom(
                         backgroundColor: colorScheme.surface,
+                        foregroundColor: colorScheme.onSurface,
                         side: BorderSide(
-                          color: colorScheme.primary.withValues(alpha: 0.55),
+                          color: colorScheme.outlineVariant
+                              .withValues(alpha: 0.7),
                         ),
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      key: const ValueKey<String>(
+                        'voice_interrupt_tts_button',
+                      ),
+                      onPressed: () =>
+                          _stopAiSpeaking(restartListening: true),
+                      icon: const Icon(Icons.mic_rounded, size: 18),
+                      label: const Text('Speak Now'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: colorScheme.primary,
+                        foregroundColor: colorScheme.onPrimary,
                         shape: const StadiumBorder(),
                       ),
                     ),
                   ],
                 )
-              : _voiceState == VoiceOrbState.speaking
+              : (_voiceState == VoiceOrbState.error && !_micPermissionDenied)
                   ? Wrap(
                       spacing: 10,
                       runSpacing: 8,
                       alignment: WrapAlignment.center,
                       children: <Widget>[
                         OutlinedButton.icon(
-                          key: const ValueKey<String>('voice_stop_tts_button'),
-                          onPressed: () =>
-                              _stopAiSpeaking(restartListening: false),
+                          key: const ValueKey<String>('voice_retry_button'),
+                          onPressed: _handleMicTap,
                           icon: Icon(
-                            Icons.stop_rounded,
+                            Icons.refresh_rounded,
                             size: 18,
-                            color: colorScheme.onSurface,
+                            color: accentText,
                           ),
-                          label: const Text('Stop'),
+                          label: Text(
+                            'Try again',
+                            style: TextStyle(color: accentText),
+                          ),
                           style: OutlinedButton.styleFrom(
                             backgroundColor: colorScheme.surface,
-                            foregroundColor: colorScheme.onSurface,
                             side: BorderSide(
-                              color: colorScheme.outlineVariant
-                                  .withValues(alpha: 0.7),
+                              color:
+                                  colorScheme.primary.withValues(alpha: 0.55),
                             ),
-                            shape: const StadiumBorder(),
-                          ),
-                        ),
-                        FilledButton.icon(
-                          key: const ValueKey<String>(
-                            'voice_interrupt_tts_button',
-                          ),
-                          onPressed: () =>
-                              _stopAiSpeaking(restartListening: true),
-                          icon: const Icon(Icons.mic_rounded, size: 18),
-                          label: const Text('Speak Now'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: colorScheme.primary,
-                            foregroundColor: colorScheme.onPrimary,
                             shape: const StadiumBorder(),
                           ),
                         ),
@@ -1810,10 +1843,14 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
               VoiceOrbStage(
                 size: orbStageSize,
                 state: _voiceState,
+                soundLevelListenable: soundLevels,
                 onTapOrb: _handleMicTap,
               ),
               const SizedBox(height: NeoConstants.gutterSm),
-              VoiceWaveform(state: _voiceState),
+              VoiceWaveform(
+                state: _voiceState,
+                soundLevelListenable: soundLevels,
+              ),
               const SizedBox(height: NeoConstants.gutterMd),
               centeredStatusLabel,
               if (liveControlPills != null) ...<Widget>[
@@ -2062,28 +2099,54 @@ class _VoiceOrbScreenState extends ConsumerState<VoiceOrbScreen>
                         color: colorScheme.primary,
                         shape: const CircleBorder(),
                         child: InkWell(
-                          onTap: _handleMicTap,
+                          key: _voiceState == VoiceOrbState.listening
+                              ? const ValueKey<String>('voice_pause_button')
+                              : null,
+                          onTap: _voiceState == VoiceOrbState.processing
+                              ? null
+                              : _handleMicTap,
                           customBorder: const CircleBorder(),
                           child: Tooltip(
                             message: _voiceState == VoiceOrbState.listening
                                 ? 'Pause listening'
                                 : _voiceState == VoiceOrbState.speaking
                                     ? 'Stop speaking'
-                                    : _isListeningPaused
-                                        ? 'Resume speaking'
-                                        : 'Start voice assistant',
+                                    : _voiceState == VoiceOrbState.processing
+                                        ? 'Processing...'
+                                        : _isListeningPaused
+                                            ? 'Resume speaking'
+                                            : _voiceState == VoiceOrbState.error
+                                                ? 'Retry listening'
+                                                : 'Start voice assistant',
                             child: SizedBox(
                               width: 64,
                               height: 64,
-                              child: Icon(
-                                _voiceState == VoiceOrbState.listening
-                                    ? Icons.pause_rounded
-                                    : _voiceState == VoiceOrbState.speaking
-                                        ? Icons.stop_rounded
-                                        : Icons.mic_rounded,
-                                size: 28,
-                                color: colorScheme.onPrimary,
-                              ),
+                              child: _voiceState == VoiceOrbState.processing
+                                  ? Center(
+                                      child: SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: colorScheme.onPrimary,
+                                        ),
+                                      ),
+                                    )
+                                  : AnimatedSwitcher(
+                                      duration: const Duration(milliseconds: 180),
+                                      child: Icon(
+                                        _voiceState == VoiceOrbState.listening
+                                            ? Icons.pause_rounded
+                                            : _voiceState == VoiceOrbState.speaking
+                                                ? Icons.stop_rounded
+                                                : _voiceState == VoiceOrbState.error
+                                                    ? Icons.refresh_rounded
+                                                    : Icons.mic_rounded,
+                                        key: ValueKey<VoiceOrbState>(_voiceState),
+                                        size: 28,
+                                        color: colorScheme.onPrimary,
+                                      ),
+                                    ),
                             ),
                           ),
                         ),

@@ -124,8 +124,17 @@ class ChatNotifier extends Notifier<ChatState> {
 
   @override
   ChatState build() {
-    final AuthSession auth = ref.watch(authSessionProvider);
-    if (auth.isAuthenticated) {
+    final AuthSession initialAuth = ref.read(authSessionProvider);
+    ref.listen<AuthSession>(authSessionProvider, (AuthSession? prev, AuthSession next) {
+      final bool wasAuthed = prev?.isAuthenticated ?? false;
+      final bool isAuthed = next.isAuthenticated;
+      if (isAuthed && (!wasAuthed || prev?.user?.id != next.user?.id)) {
+        Future<void>.microtask(loadHistory);
+      } else if (wasAuthed && !isAuthed) {
+        state = const ChatState();
+      }
+    });
+    if (initialAuth.isAuthenticated) {
       Future<void>.microtask(loadHistory);
     }
     return const ChatState();

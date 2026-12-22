@@ -56,6 +56,7 @@ class VoiceService {
 
   final SpeechToText _speech = SpeechToText();
   final FlutterTts _tts = FlutterTts();
+  final ValueNotifier<double> _soundLevelNotifier = ValueNotifier<double>(0.0);
 
   bool _speechReady = false;
   bool _ttsConfigured = false;
@@ -64,11 +65,31 @@ class VoiceService {
   int _speechSessionId = 0;
   int _ttsSessionId = 0;
   Timer? _webSilenceTimer;
+  Timer? _levelDecayTimer;
+  Timer? _ttsPulseTimer;
   String _lastTranscript = '';
   void Function(String status)? _activeOnStatus;
   void Function(String error)? _activeOnError;
   List<LocaleName> _deviceLocales = const <LocaleName>[];
   bool _shortConfirmationMode = false;
+
+  /// Smooth normalized live audio amplitude (`0.0` at silence to `1.0` at peak)
+  /// driven strictly by actual microphone input or active TTS playback.
+  ValueListenable<double> get soundLevelListenable => _soundLevelNotifier;
+
+  void _pushSmoothedLevel(double target) {
+    final double clamped = target.clamp(0.0, 1.0);
+    final double prev = _soundLevelNotifier.value;
+    final double alpha = clamped > prev ? 0.38 : 0.18;
+    final double next = prev + ((clamped - prev) * alpha);
+    _soundLevelNotifier.value = next < 0.015 ? 0.0 : next.clamp(0.0, 1.0);
+  }
+
+  void _resetAudioLevel() {
+    _levelDecayTimer?.cancel();
+    _ttsPulseTimer?.cancel();
+    _soundLevelNotifier.value = 0.0;
+  }
 
   void setShortConfirmationMode(bool enabled) {
     _shortConfirmationMode = enabled;
@@ -168,6 +189,20 @@ class VoiceService {
       _shortConfirmationMode = false;
 
       await _speech.listen(
+        onSoundLevelChange: (double level) {
+          if (sessionId != _speechSessionId || !_speech.isListening) {
+            return;
+          }
+          // speech_to_text reports roughly -2..10 dB on mobile microphones.
+          final double normalized = ((level + 2.0) / 12.0).clamp(0.0, 1.0);
+          _pushSmoothedLevel(normalized);
+          _levelDecayTimer?.cancel();
+          _levelDecayTimer = Timer(const Duration(milliseconds: 220), () {
+            if (sessionId == _speechSessionId) {
+              _pushSmoothedLevel(0.0);
+            }
+          });
+        },
         onResult: (SpeechRecognitionResult result) {
           if (sessionId != _speechSessionId) {
             return;
@@ -178,6 +213,15 @@ class VoiceService {
               : (result.finalResult ? _lastTranscript : '');
           if (incoming.isNotEmpty) {
             _lastTranscript = result.recognizedWords;
+            if (kIsWeb) {
+              _pushSmoothedLevel(result.finalResult ? 0.25 : 0.65);
+              _levelDecayTimer?.cancel();
+              _levelDecayTimer = Timer(const Duration(milliseconds: 240), () {
+                if (sessionId == _speechSessionId) {
+                  _pushSmoothedLevel(0.0);
+                }
+              });
+            }
           }
           _webSilenceTimer?.cancel();
           if (effective.trim().isNotEmpty || !result.finalResult) {
@@ -252,6 +296,7 @@ class VoiceService {
 
   Future<void> stopListening() async {
     _webSilenceTimer?.cancel();
+    _resetAudioLevel();
     try {
       if (_speech.isListening) {
         await _speech.stop();
@@ -262,6 +307,7 @@ class VoiceService {
   Future<void> cancelListening() async {
     _speechSessionId++;
     _webSilenceTimer?.cancel();
+    _resetAudioLevel();
     _activeOnStatus = null;
     _activeOnError = null;
     try {
@@ -321,6 +367,16 @@ class VoiceService {
 
     final List<String> chunks = _splitTtsChunks(cleanText);
     _isSpeaking = true;
+    int pulseStep = 0;
+    _ttsPulseTimer?.cancel();
+    _ttsPulseTimer = Timer.periodic(const Duration(milliseconds: 90), (_) {
+      if (!_isSpeaking || sessionId != _ttsSessionId) {
+        return;
+      }
+      pulseStep++;
+      final double envelope = 0.32 + (0.36 * ((pulseStep % 4) / 3.0));
+      _pushSmoothedLevel(envelope);
+    });
     try {
       final String resolvedLang = _resolveTtsLanguage(cleanText, languageCode);
       try {
@@ -340,6 +396,7 @@ class VoiceService {
     } finally {
       if (sessionId == _ttsSessionId) {
         _isSpeaking = false;
+        _resetAudioLevel();
       }
     }
   }
@@ -375,6 +432,7 @@ class VoiceService {
   Future<void> stopSpeaking() async {
     _ttsSessionId++;
     _isSpeaking = false;
+    _resetAudioLevel();
     try {
       await _tts.stop();
     } catch (_) {}
@@ -403,6 +461,8 @@ class VoiceService {
 
   void dispose() {
     _webSilenceTimer?.cancel();
+    _resetAudioLevel();
+    _soundLevelNotifier.dispose();
     unawaited(cancelListening());
     unawaited(stopSpeaking());
   }

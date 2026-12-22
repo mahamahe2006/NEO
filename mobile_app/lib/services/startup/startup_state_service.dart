@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -18,7 +19,15 @@ class FlutterSecureStartupPreferencesStore implements StartupPreferencesStore {
       : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
-  static const Duration _storageTimeout = Duration(milliseconds: 200);
+
+  static Duration get _storageTimeout {
+    final bool isAutomatedTest = WidgetsBinding.instance.runtimeType
+        .toString()
+        .contains('TestWidgetsFlutterBinding');
+    return isAutomatedTest
+        ? const Duration(milliseconds: 120)
+        : const Duration(seconds: 3);
+  }
 
   @override
   Future<String?> read(String key) async {
@@ -77,6 +86,7 @@ class StartupSessionState {
   final bool isLoaded;
   final bool enteredFromFirstLaunchMorph;
   final String? startupNotice;
+  final bool canRetrySessionRestore;
 
   const StartupSessionState({
     this.hasCompletedOnboarding = false,
@@ -84,6 +94,7 @@ class StartupSessionState {
     this.isLoaded = false,
     this.enteredFromFirstLaunchMorph = false,
     this.startupNotice,
+    this.canRetrySessionRestore = false,
   });
 
   StartupSessionState copyWith({
@@ -93,6 +104,7 @@ class StartupSessionState {
     bool? enteredFromFirstLaunchMorph,
     String? startupNotice,
     bool clearNotice = false,
+    bool? canRetrySessionRestore,
   }) {
     return StartupSessionState(
       hasCompletedOnboarding:
@@ -102,6 +114,9 @@ class StartupSessionState {
       enteredFromFirstLaunchMorph:
           enteredFromFirstLaunchMorph ?? this.enteredFromFirstLaunchMorph,
       startupNotice: clearNotice ? null : (startupNotice ?? this.startupNotice),
+      canRetrySessionRestore: clearNotice
+          ? false
+          : (canRetrySessionRestore ?? this.canRetrySessionRestore),
     );
   }
 }
@@ -199,14 +214,29 @@ class StartupStateNotifier extends Notifier<StartupSessionState> {
   }
 
   /// Resolves the next route after the Splash screen completes initialization:
-  /// 1. First install (`!hasCompletedOnboarding`) -> Morph (Page 2) -> Welcome (Page 3)
-  /// 2. Valid authenticated session -> ChatScreen (`/chat`)
-  /// 3. Guest or Signed Out (`hasCompletedOnboarding`) -> Welcome Screen (Page 3, `/welcome`) consistently
+  /// 1. Valid authenticated session -> ChatScreen (`/chat`) (also marks onboarding done)
+  /// 2. First install (`!hasCompletedOnboarding`) -> Welcome (`/welcome`, or Morph if enabled)
+  /// 3. Expired / Network-unavailable -> Welcome (`/welcome`) with actionable notice
+  /// 4. Guest or Signed Out -> Welcome (`/welcome`) consistently
   Future<String> resolvePostSplashRoute(
     AuthSessionValidationResult validation, {
     bool firstLaunchIncludesMorph = true,
   }) async {
     final StartupSessionState current = await ensureLoaded();
+
+    if (validation.status == SessionValidationStatus.authenticated) {
+      await Future.wait(<Future<void>>[
+        _store.write(onboardingCompletedKey, 'true'),
+        _store.write(guestModeKey, 'false'),
+      ]);
+      state = current.copyWith(
+        hasCompletedOnboarding: true,
+        isGuestMode: false,
+        enteredFromFirstLaunchMorph: false,
+        clearNotice: true,
+      );
+      return AppRoutes.chat;
+    }
 
     if (!current.hasCompletedOnboarding) {
       state = current.copyWith(
@@ -216,16 +246,6 @@ class StartupStateNotifier extends Notifier<StartupSessionState> {
       return firstLaunchIncludesMorph ? AppRoutes.morph : AppRoutes.welcome;
     }
 
-    if (validation.status == SessionValidationStatus.authenticated) {
-      await _store.write(guestModeKey, 'false');
-      state = current.copyWith(
-        isGuestMode: false,
-        enteredFromFirstLaunchMorph: false,
-        clearNotice: true,
-      );
-      return AppRoutes.chat;
-    }
-
     if (validation.status == SessionValidationStatus.expired ||
         validation.status == SessionValidationStatus.networkUnavailable) {
       await _store.write(guestModeKey, 'false');
@@ -233,6 +253,9 @@ class StartupStateNotifier extends Notifier<StartupSessionState> {
         isGuestMode: false,
         enteredFromFirstLaunchMorph: false,
         startupNotice: validation.message,
+        canRetrySessionRestore:
+            validation.status == SessionValidationStatus.networkUnavailable &&
+                validation.hasSavedSession,
       );
       return AppRoutes.welcome;
     }

@@ -14,6 +14,7 @@ import '../../../shared/widgets/neo_motion.dart';
 import '../../../shared/widgets/neo_pill_button.dart';
 import '../../../shared/widgets/neo_scaffold_frame.dart';
 import '../../../shared/widgets/neo_text_field.dart';
+import '../../../shared/widgets/neo_tunnel_dialog.dart';
 import '../widgets/auth_status_banner.dart';
 
 /// Screen 3: Login Screen matching the Stitch NEO AI Obsidian Amber design.
@@ -237,6 +238,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   message: _statusMessage!,
                   isError: _statusIsError,
                 ),
+                if (_statusIsError &&
+                    _statusMessage!.contains('PHP backend')) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _isLoading
+                          ? null
+                          : () async {
+                              final bool ok =
+                                  await showUpdateServerUrlDialog(context, ref);
+                              if (ok && mounted) {
+                                setState(() {
+                                  _statusMessage = null;
+                                  _statusIsError = false;
+                                });
+                              }
+                            },
+                      icon: const Icon(Icons.dns_rounded, size: 16),
+                      label: const Text('Change Server URL'),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: NeoConstants.gutterMd),
               ],
               AutofillGroup(

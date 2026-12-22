@@ -542,13 +542,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     }
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool force = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
+      if (!_scrollController.hasClients) {
+        return;
+      }
+      final ScrollPosition pos = _scrollController.position;
+      final bool isNearBottom = pos.pixels >= pos.maxScrollExtent - 140;
+      if (!force && !isNearBottom) {
+        return;
+      }
+      final Duration dur = NeoMotion.effectiveDuration(
+        context,
+        NeoMotion.routeEnter,
+      );
+      if (dur == Duration.zero) {
+        _scrollController.jumpTo(pos.maxScrollExtent);
+      } else {
         _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
+          pos.maxScrollExtent,
+          duration: dur,
+          curve: NeoMotion.entranceCurve,
         );
       }
     });
@@ -696,7 +710,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         ? (feedBounds.maxWidth - 740) / 2 + 16
                         : 16;
                     return AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
+                      duration: NeoMotion.effectiveDuration(
+                        context,
+                        NeoMotion.stateChange,
+                      ),
+                      switchInCurve: NeoMotion.entranceCurve,
+                      switchOutCurve: NeoMotion.exitCurve,
                       child:
                           chatState.isLoadingConversation &&
                               chatState.activeMessages.isEmpty
