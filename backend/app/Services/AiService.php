@@ -189,9 +189,12 @@ final class AiService
             if (preg_match('/\b(authenticated user|active account|communication messages|discussions while sending)\b/i', $content)) {
                 continue;
             }
+            $truncatedContent = function_exists('mb_substr')
+                ? mb_substr($content, 0, 800, 'UTF-8')
+                : substr($content, 0, 800);
             $clean[] = [
                 'role' => $role,
-                'content' => mb_substr($content, 0, 800),
+                'content' => $truncatedContent,
             ];
         }
 

@@ -113,7 +113,7 @@ final class ProfileService
         $rawName = $input['fullName'] ?? $input['name'] ?? null;
         $fullName = is_string($rawName) ? trim($rawName) : null;
         if ($fullName !== null && $fullName !== '') {
-            if (mb_strlen($fullName) < 2 || mb_strlen($fullName) > 120) {
+            if ($this->utf8Length($fullName) < 2 || $this->utf8Length($fullName) > 120) {
                 throw new HttpException('Full name must be between 2 and 120 characters.', 422);
             }
             $nameStmt = $pdo->prepare('UPDATE users SET name = :name WHERE id = :id');
@@ -158,7 +158,7 @@ final class ProfileService
 
         $rawLang = $input['preferredLanguage'] ?? $input['preferred_language'] ?? null;
         if (is_string($rawLang) && trim($rawLang) !== '') {
-            $lang = mb_substr(trim($rawLang), 0, 32);
+            $lang = $this->utf8Slice(trim($rawLang), 32);
             $prefStmt = $pdo->prepare(
                 'INSERT INTO user_preferences (user_id, preferred_language, voice_enabled)
                  VALUES (:user_id, :lang, 1)
@@ -182,18 +182,18 @@ final class ProfileService
     public function addMemory(int $userId, string $rawText, string $rawCategory = 'personal'): array
     {
         $text = trim(preg_replace('/\s+/u', ' ', $rawText) ?? $rawText);
-        if ($text === '' || mb_strlen($text) < 2) {
+        if ($text === '' || $this->utf8Length($text) < 2) {
             throw new HttpException('Memory text is required.', 422);
         }
-        if (mb_strlen($text) > 500) {
-            $text = mb_substr($text, 0, 500);
+        if ($this->utf8Length($text) > 500) {
+            $text = $this->utf8Slice($text, 500);
         }
 
         $category = trim($rawCategory);
         if ($category === '') {
             $category = 'personal';
         }
-        $category = mb_substr($category, 0, 64);
+        $category = $this->utf8Slice($category, 64);
 
         $pdo = $this->requireDatabase();
 
@@ -476,10 +476,38 @@ final class ProfileService
         if ($clean === '') {
             return null;
         }
-        if (mb_strlen($clean) > $maxLength) {
-            $clean = mb_substr($clean, 0, $maxLength);
+        if ($this->utf8Length($clean) > $maxLength) {
+            $clean = $this->utf8Slice($clean, $maxLength);
         }
         return $clean;
+    }
+
+    private function utf8Length(string $value): int
+    {
+        if (function_exists('mb_strlen')) {
+            return mb_strlen($value, 'UTF-8');
+        }
+        if (function_exists('iconv_strlen')) {
+            $len = @iconv_strlen($value, 'UTF-8');
+            if (is_int($len)) {
+                return $len;
+            }
+        }
+        return strlen($value);
+    }
+
+    private function utf8Slice(string $value, int $maxLength): string
+    {
+        if (function_exists('mb_substr')) {
+            return mb_substr($value, 0, $maxLength, 'UTF-8');
+        }
+        if (function_exists('iconv_substr')) {
+            $slice = @iconv_substr($value, 0, $maxLength, 'UTF-8');
+            if (is_string($slice)) {
+                return $slice;
+            }
+        }
+        return substr($value, 0, $maxLength);
     }
 
     private function nullableString(mixed $raw): ?string
