@@ -612,6 +612,11 @@ class AuthSessionNotifier extends Notifier<AuthSession> {
   AuthSessionValidationResult? _lastValidationResult;
   int _sessionEpoch = 0;
 
+  AuthSessionValidationResult? get lastValidationResult =>
+      _lastValidationResult;
+  bool get hasValidationInFlightOrDone =>
+      _inFlightValidation != null || _lastValidationResult != null;
+
   @override
   AuthSession build() {
     ref.read(dioClientProvider).setTokenRefreshHandler(_handleDio401Refresh);

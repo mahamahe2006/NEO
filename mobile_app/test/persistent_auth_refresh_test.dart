@@ -356,7 +356,7 @@ void main() {
     }
 
     testWidgets(
-      'Slow backend (>2.2s cold DB connect) holds cleanly on Splash and enters ChatScreen without dropping session',
+      'Slow backend (>2.2s cold DB connect) + multi-day expired JWT always show LaunchReveal -> SplashAmberScreen -> orb tap -> ChatScreen',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(420, 884);
         tester.view.devicePixelRatio = 1.0;
@@ -369,10 +369,11 @@ void main() {
         final _InMemorySecureStorage storage = _InMemorySecureStorage();
         await storage.saveFullSession(
           PersistedAuthSession(
-            token: 'valid-jwt',
-            refreshToken: 'valid-refresh',
-            accessTokenExpiresAt: DateTime.now().toUtc().add(
-                  const Duration(minutes: 10),
+            token: 'expired-jwt-from-last-week',
+            refreshToken: 'valid-30day-refresh-token',
+            // Expired 7 days ago -> simulates reopening days later
+            accessTokenExpiresAt: DateTime.now().toUtc().subtract(
+                  const Duration(days: 7),
                 ),
             userId: 9,
             email: 'slow@neo.ai',
@@ -380,19 +381,30 @@ void main() {
           ),
         );
 
+        bool refreshCalled = false;
         final Dio dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:5000'));
         dio.httpClientAdapter = _FakeHttpAdapter((RequestOptions req) async {
           await Future<void>.delayed(const Duration(milliseconds: 2400));
-          return (
-            status: 200,
-            body: <String, dynamic>{
-              'success': true,
-              'user': <String, dynamic>{
-                'id': 9,
-                'fullName': 'Slow Cold Start',
-                'email': 'slow@neo.ai',
+          if (req.path == ApiConfig.refreshPath) {
+            refreshCalled = true;
+            return (
+              status: 200,
+              body: <String, dynamic>{
+                'success': true,
+                'accessToken': 'fresh-jwt-after-7-days',
+                'refreshToken': 'rotated-30day-refresh-token',
+                'expiresIn': 900,
+                'user': <String, dynamic>{
+                  'id': 9,
+                  'fullName': 'Slow Cold Start',
+                  'email': 'slow@neo.ai',
+                },
               },
-            },
+            );
+          }
+          return (
+            status: 401,
+            body: <String, dynamic>{'error': 'Access token expired'},
           );
         });
         final AuthService auth = AuthService(
@@ -405,18 +417,24 @@ void main() {
         );
         expect(find.byType(LaunchRevealScreen), findsOneWidget);
 
-        // At 2.05s, LaunchRevealScreen completes -> enters old SplashAmberScreen cleanly without holding on network!
+        // At 2.05s + fade, LaunchReveal ALWAYS opens SplashAmberScreen (never blocks or skips Splash)
         await tester.pump(const Duration(milliseconds: 2050));
         await tester.pump(const Duration(milliseconds: 350));
         expect(find.byType(SplashAmberScreen), findsOneWidget);
-        expect(find.byType(LiquidOrbCta), findsOneWidget);
+        expect(find.byType(WelcomeDarkScreen), findsNothing);
 
-        // Tap orb -> slow blast + waits cleanly for 2.4s backend validation -> enters ChatScreen directly
+        // Tap orb -> Splash completes cold multi-day refresh (<10s) and opens ChatScreen
         await tester.tap(find.byType(LiquidOrbCta));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 860));
         await tester.pump(const Duration(milliseconds: 960));
         await tester.pump(const Duration(milliseconds: 350));
+
+        expect(refreshCalled, isTrue);
+        expect(
+          (await storage.readFullSession())?.refreshToken,
+          'rotated-30day-refresh-token',
+        );
         expect(find.byType(ChatScreen), findsOneWidget);
         expect(find.byType(WelcomeDarkScreen), findsNothing);
         expect(find.byType(LoginScreen), findsNothing);

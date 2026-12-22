@@ -12,6 +12,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../services/authentication/auth_service.dart';
+import '../../../services/authentication/secure_storage_service.dart';
 import '../../../services/startup/startup_state_service.dart';
 import '../../../shared/widgets/neo_brand_pill.dart';
 import '../../../shared/widgets/neo_emblem_view.dart';
@@ -182,10 +183,33 @@ class _SplashAmberScreenState extends ConsumerState<SplashAmberScreen>
       }
 
       final Future<StartupSessionState> loadPrefsFuture = startup.ensureLoaded();
+      if (!authNotifier.hasValidationInFlightOrDone) {
+        final PersistedAuthSession? saved = await ref
+            .read(secureStorageProvider)
+            .readFullSession();
+        if (saved == null ||
+            (saved.token.isEmpty && saved.refreshToken.isEmpty)) {
+          await loadPrefsFuture;
+          if (!mounted) {
+            return AppRoutes.welcome;
+          }
+          final String route = await startup.resolvePostSplashRoute(
+            const AuthSessionValidationResult(
+              status: SessionValidationStatus.unauthenticated,
+            ),
+            firstLaunchIncludesMorph: false,
+          );
+          _resolvedRoute = route;
+          return route;
+        }
+      }
+
       final Completer<AuthSessionValidationResult> completer =
           Completer<AuthSessionValidationResult>();
       _validationTimeoutTimer?.cancel();
-      _validationTimeoutTimer = Timer(const Duration(milliseconds: 4500), () {
+      // Allow up to 10s for cold LAN / Wi-Fi DB connection & multi-day refresh
+      // token rotation so signed-in users never falsely drop to Welcome.
+      _validationTimeoutTimer = Timer(const Duration(milliseconds: 10000), () {
         if (!completer.isCompleted) {
           completer.complete(
             const AuthSessionValidationResult(

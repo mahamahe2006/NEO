@@ -9,6 +9,7 @@ import '../../../core/constants/neo_constants.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../services/authentication/auth_service.dart';
+import '../../../services/authentication/secure_storage_service.dart';
 import '../../../services/startup/startup_state_service.dart';
 import '../../../shared/widgets/neo_motion.dart';
 import 'splash_amber_screen.dart';
@@ -16,10 +17,10 @@ import 'splash_amber_screen.dart';
 /// Stage 1 Startup Experience (0.0 – 2.0 Seconds, Every App Launch):
 /// - Matches the Android native `#FAF4EC` cream pre-splash + circular golden
 ///   NEO symbol (`neo_launch_logo.png`) seamlessly with zero flash.
-/// - Warms up `StartupStateNotifier` and `AuthSessionNotifier` in parallel in
-///   the background without blocking the 2-second animation.
-/// - Automatically transitions at 2.0s into the interactive [SplashAmberScreen]
-///   (3D sculpted N emblem + bottom morph ball) on every launch.
+/// - Warms startup preferences and device session restoration in parallel while
+///   displaying the 2s reveal, then always opens [SplashAmberScreen] (`/splash`)
+///   so tapping or dragging the orb routes straight to `/chat` when signed in
+///   (even days later via silent refresh) or `/welcome` when signed out.
 class LaunchRevealScreen extends ConsumerStatefulWidget {
   const LaunchRevealScreen({super.key});
 
@@ -40,6 +41,7 @@ class _LaunchRevealScreenState extends ConsumerState<LaunchRevealScreen>
   late final Animation<double> _exitOpacity;
 
   Timer? _reducedMotionTimer;
+
   bool _precacheStarted = false;
   bool _sequenceStarted = false;
   bool _hasNavigated = false;
@@ -93,30 +95,39 @@ class _LaunchRevealScreenState extends ConsumerState<LaunchRevealScreen>
       ),
     );
 
-    // Warm up onboarding preferences + persistent auth check in parallel without
-    // ever holding the 2-second visual reveal.
     _warmupStartupState();
   }
 
   void _warmupStartupState() {
-    try {
-      final StartupStateNotifier startup = ref.read(
-        startupStateProvider.notifier,
-      );
-      final AuthSessionNotifier authNotifier = ref.read(
-        authSessionProvider.notifier,
-      );
-      unawaited(startup.ensureLoaded());
-      unawaited(
-        authNotifier.restoreAndValidateSession().catchError(
-          (_) => const AuthSessionValidationResult(
-            status: SessionValidationStatus.networkUnavailable,
-          ),
-        ),
-      );
-    } catch (_) {
-      // Safe fallback when mounted in isolated widget tests without backend overrides.
-    }
+    unawaited(() async {
+      try {
+        final StartupStateNotifier startup = ref.read(
+          startupStateProvider.notifier,
+        );
+        final AuthSessionNotifier authNotifier = ref.read(
+          authSessionProvider.notifier,
+        );
+        final SecureStorageService storage = ref.read(secureStorageProvider);
+
+        final Future<StartupSessionState> prefsFuture = startup.ensureLoaded();
+        final PersistedAuthSession? saved = await storage.readFullSession();
+        await prefsFuture;
+
+        if (!ref.read(authSessionProvider).isAuthenticated &&
+            saved != null &&
+            (saved.token.isNotEmpty || saved.refreshToken.isNotEmpty)) {
+          await authNotifier.restoreAndValidateSession().catchError(
+            (_) => const AuthSessionValidationResult(
+              status: SessionValidationStatus.networkUnavailable,
+              message: 'Unable to verify your session. Please sign in.',
+              hasSavedSession: true,
+            ),
+          );
+        }
+      } catch (_) {
+        // SplashAmberScreen completes session resolution if warmup errors.
+      }
+    }());
   }
 
   @override
@@ -232,9 +243,7 @@ class _LaunchRevealScreenState extends ConsumerState<LaunchRevealScreen>
                                   stops: const <double>[0.0, 0.56, 0.95],
                                 ),
                               ),
-                              child: SizedBox.square(
-                                dimension: logoSize * 1.48,
-                              ),
+                              child: SizedBox.square(dimension: logoSize * 1.48),
                             ),
                             SizedBox(
                               width: logoSize,

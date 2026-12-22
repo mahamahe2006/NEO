@@ -365,7 +365,7 @@ void main() {
   );
 
   testWidgets(
-    'Authenticated session skips Welcome on relaunch -> ChatScreen; Logout -> LoginScreen; next launch -> 2s Splash -> Welcome',
+    'Authenticated session always opens Splash -> orb tap -> ChatScreen on relaunch; Logout -> LoginScreen; next launch -> Splash -> Welcome',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(420, 884);
       tester.view.devicePixelRatio = 1.0;
@@ -384,20 +384,33 @@ void main() {
         password: 'NeoStrong1!',
       );
 
-      // Launch with valid session -> 2s LaunchReveal -> SplashAmberScreen -> tap orb -> ChatScreen directly
+      Future<void> passBootToDestination() async {
+        expect(find.byType(LaunchRevealScreen), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 2050));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(SplashAmberScreen), findsOneWidget);
+        await tester.tap(find.byType(LiquidOrbCta));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 860));
+        await tester.pump(const Duration(milliseconds: 960));
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      // Launch 1 with valid session -> 2s LaunchReveal -> SplashAmberScreen -> tap orb -> ChatScreen
       await tester.pumpWidget(
         buildApp(prefsStore: prefs, storage: storage, authService: auth),
       );
-      expect(find.byType(LaunchRevealScreen), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 2050));
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(find.byType(SplashAmberScreen), findsOneWidget);
-      await tester.tap(find.byType(LiquidOrbCta));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 860));
-      await tester.pump(const Duration(milliseconds: 960));
-      await tester.pump(const Duration(milliseconds: 350));
+      await passBootToDestination();
       expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.byType(WelcomeDarkScreen), findsNothing);
+
+      // Reopen a 2nd time while still logged in -> 2s LaunchReveal -> SplashAmberScreen -> tap orb -> ChatScreen
+      await tester.pumpWidget(
+        buildApp(prefsStore: prefs, storage: storage, authService: auth),
+      );
+      await passBootToDestination();
+      expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.byType(WelcomeDarkScreen), findsNothing);
 
       // Sign out from ChatSidebar -> clears auth & guest state -> LoginScreen
       await tester.tap(find.byTooltip('Open sidebar'));

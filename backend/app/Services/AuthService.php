@@ -757,6 +757,13 @@ final class AuthService
         if (self::$sessionsTableEnsured) {
             return;
         }
+        $flagFile = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
+            . DIRECTORY_SEPARATOR
+            . 'neo_user_sessions_table_ok.flag';
+        if (is_file($flagFile)) {
+            self::$sessionsTableEnsured = true;
+            return;
+        }
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS user_sessions (
                 id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -781,6 +788,7 @@ final class AuthService
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
         self::$sessionsTableEnsured = true;
+        @file_put_contents($flagFile, '1', LOCK_EX);
     }
 
     private function signingKey(): string
