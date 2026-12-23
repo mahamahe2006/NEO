@@ -379,7 +379,12 @@ final class AgentAutomationService
         }
 
         // 4. Follow-up date/time/title for a previous Calendar or Notes request
-        if (preg_match('/\b(calendar|meeting|event|appointment|schedule|google\s+keep|notes?)\b/i', $prevLower) === 1 &&
+        // Guard against study/exam timetable conversations ("schedule the time table")
+        // mis-triggering Android Calendar automation.
+        $isTimetableChat = preg_match('/\b(?:time\s*table|timetable|study\s+plan|exam\s+schedule|exam\s+plan)\b/i', "{$prevLower} {$followUp}") === 1
+            && preg_match('/\b(?:in\s+calendar|calendar\s+app|google\s+calendar|google\s+keep|keep\s+notes?)\b/i', "{$prevLower} {$followUp}") !== 1;
+        if (!$isTimetableChat &&
+            preg_match('/\b(?:calendar|meeting|event|appointment|google\s+keep|keep\s+notes?|notes?\s+app)\b/i', $prevLower) === 1 &&
             preg_match('/\b(today|tomorrow|title|am|pm|\d{1,2}:\d{2})\b/i', $followUp) === 1) {
             return $this->buildPhoneAppAutomationAction("{$prevUser} {$followUp}");
         }

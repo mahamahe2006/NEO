@@ -53,6 +53,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
     }
     _hasText = widget.controller.text.trim().isNotEmpty;
     _hasFocus = _effectiveFocusNode.hasFocus;
+    _effectiveFocusNode.onKeyEvent = _handleInputKeyEvent;
     widget.controller.addListener(_onTextChanged);
     _effectiveFocusNode.addListener(_onFocusChanged);
   }
@@ -66,13 +67,20 @@ class _ChatInputBarState extends State<ChatInputBar> {
       _hasText = widget.controller.text.trim().isNotEmpty;
     }
     if (oldWidget.focusNode != widget.focusNode) {
-      (oldWidget.focusNode ?? _ownedFocusNode)?.removeListener(_onFocusChanged);
+      final FocusNode? oldNode = oldWidget.focusNode ?? _ownedFocusNode;
+      if (oldNode != null) {
+        if (oldNode.onKeyEvent == _handleInputKeyEvent) {
+          oldNode.onKeyEvent = null;
+        }
+        oldNode.removeListener(_onFocusChanged);
+      }
       if (widget.focusNode != null) {
         _ownedFocusNode?.dispose();
         _ownedFocusNode = null;
       } else {
         _ownedFocusNode ??= FocusNode();
       }
+      _effectiveFocusNode.onKeyEvent = _handleInputKeyEvent;
       _effectiveFocusNode.addListener(_onFocusChanged);
       _hasFocus = _effectiveFocusNode.hasFocus;
     }
@@ -81,10 +89,22 @@ class _ChatInputBarState extends State<ChatInputBar> {
   @override
   void dispose() {
     widget.controller.removeListener(_onTextChanged);
+    if (_effectiveFocusNode.onKeyEvent == _handleInputKeyEvent) {
+      _effectiveFocusNode.onKeyEvent = null;
+    }
     _effectiveFocusNode.removeListener(_onFocusChanged);
     _ownedFocusNode?.dispose();
     _attachmentsScrollController.dispose();
     super.dispose();
+  }
+
+  void _focusComposerInput() {
+    if (!mounted || widget.isSending) return;
+    if (_effectiveFocusNode.canRequestFocus &&
+        _effectiveFocusNode.context != null &&
+        !_effectiveFocusNode.hasFocus) {
+      _effectiveFocusNode.requestFocus();
+    }
   }
 
   void _onTextChanged() {
@@ -247,16 +267,17 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
                   // Multi-line Center Input Field (vertically centered with buttons; Enter submits)
                   Expanded(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 42),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Focus(
-                          onKeyEvent: _handleInputKeyEvent,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: _focusComposerInput,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 42),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
                           child: TextField(
                             controller: widget.controller,
                             focusNode: _effectiveFocusNode,
-                            enabled: !widget.isSending,
+                            readOnly: widget.isSending,
                             minLines: 1,
                             maxLines: 5,
                             keyboardType: TextInputType.multiline,
