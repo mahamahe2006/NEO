@@ -116,7 +116,7 @@ final class ChatController
                 $history,
                 $preferredLang,
                 $userId,
-                $documentContext !== '' ? 420 : 256,
+                $documentContext !== '' ? 320 : 180,
                 $documentContext !== '' ? 0.45 : 0.5,
                 $documentContext
             );

@@ -85,7 +85,7 @@ final class AiService
         $configuredTimeout = ctype_digit($rawTimeout) && (int) $rawTimeout > 0
             ? (int) $rawTimeout
             : self::DEFAULT_TIMEOUT_SECONDS;
-        $timeout = min($configuredTimeout, self::MAX_TIMEOUT_SECONDS);
+        $timeout = min(max($configuredTimeout, 75), self::MAX_TIMEOUT_SECONDS);
 
         $baseHeaders = [
             'Accept: application/json',

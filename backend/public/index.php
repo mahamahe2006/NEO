@@ -5,7 +5,7 @@ declare(strict_types=1);
 // Prevent raw HTML error output on API endpoints and allow 60s AI inference calls.
 ini_set('display_errors', '0');
 if (function_exists('set_time_limit')) {
-    @set_time_limit(95);
+    @set_time_limit(115);
 }
 
 use NeoAi\Config\Env;
