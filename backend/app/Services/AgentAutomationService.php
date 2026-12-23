@@ -266,13 +266,17 @@ final class AgentAutomationService
             }
         }
 
+        $displayReply = $this->toDisplayMarkdown($replyText);
         $cleanSpoken = $this->toSpokenText($replyText);
-        if ($cleanSpoken === '' && $action !== null) {
-            $cleanSpoken = $this->buildFallbackReply($action, $recentReminders);
+        if ($displayReply === '' && $action !== null) {
+            $displayReply = $this->buildFallbackReply($action, $recentReminders);
+            $cleanSpoken = $displayReply;
+        } elseif ($cleanSpoken === '' && $displayReply !== '') {
+            $cleanSpoken = $this->toSpokenText($displayReply);
         }
 
         return [
-            'reply' => $cleanSpoken,
+            'reply' => $displayReply,
             'spoken_reply' => $cleanSpoken,
             'detected_lang' => $effectiveLang === 'en-IN'
                 ? 'en-IN'
@@ -384,7 +388,12 @@ final class AgentAutomationService
         }
 
         // 4. Follow-up date/time/title for a previous Calendar or Notes request
-        if (preg_match('/\b(calendar|meeting|event|appointment|schedule|google\s+keep|notes?)\b/i', $prevLower) === 1 &&
+        // Guard against study/exam timetable conversations ("schedule the time table")
+        // mis-triggering Android Calendar automation.
+        $isTimetableChat = preg_match('/\b(?:time\s*table|timetable|study\s+plan|exam\s+schedule|exam\s+plan)\b/i', "{$prevLower} {$followUp}") === 1
+            && preg_match('/\b(?:in\s+calendar|calendar\s+app|google\s+calendar|google\s+keep|keep\s+notes?)\b/i', "{$prevLower} {$followUp}") !== 1;
+        if (!$isTimetableChat &&
+            preg_match('/\b(?:calendar|meeting|event|appointment|google\s+keep|keep\s+notes?|notes?\s+app)\b/i', $prevLower) === 1 &&
             preg_match('/\b(today|tomorrow|title|am|pm|\d{1,2}:\d{2})\b/i', $followUp) === 1) {
             return $this->buildPhoneAppAutomationAction("{$prevUser} {$followUp}");
         }
@@ -1400,6 +1409,166 @@ final class AgentAutomationService
                 : 'That webhook is not in the allowed backend allowlist.',
             default => 'Action ready.',
         };
+    }
+
+    /**
+     * Resolves intent/profile shortcuts or prepares grounded model prompt & language for SSE streaming.
+     *
+     * @param array<int, array{role: string, content: string}> $history
+     * @return array{
+     *   direct_turn: ?array{
+     *     reply: string,
+     *     spoken_reply: string,
+     *     detected_lang: string,
+     *     action: ?array<string, mixed>,
+     *     requires_approval: bool,
+     *     audio_base64: ?string
+     *   },
+     *   prompt_for_model: string,
+     *   clean_history: array<int, array{role: string, content: string}>,
+     *   effective_lang: string
+     * }
+     */
+    public function prepareStreamContext(
+        string $message,
+        array $history = [],
+        string $preferredLang = 'auto',
+        ?int $userId = null,
+        string $documentContext = ''
+    ): array {
+        $action = $this->detectAction($message, $history);
+        $recentReminders = [];
+
+        if ($action !== null && $action['name'] === 'list_reminders') {
+            $recentReminders = $this->listRecentActions($userId, 8, 'create_reminder');
+            $action['payload']['items'] = $recentReminders;
+        }
+
+        $profileService = new ProfileService();
+        $profileCapture = ($userId !== null && $action === null)
+            ? $profileService->tryCapturePersonalInfoFromMessage($userId, $message)
+            : null;
+        $isExplicitProfileQuery = $action === null
+            && $documentContext === ''
+            && $userId !== null
+            && $this->isPersonalInfoQuery($message);
+        $includeDbStats = $isExplicitProfileQuery && $this->isStatsQuery($message);
+        $personalContext = $isExplicitProfileQuery
+            ? $profileService->buildPromptContext($userId, $includeDbStats)
+            : '';
+
+        $effectiveLang = $this->resolveLanguagePreference($message, $preferredLang);
+
+        $finalizeDirect = function (string $replyText) use ($action, $effectiveLang, $userId, $recentReminders): array {
+            $resolvedAction = $action;
+            if ($resolvedAction !== null) {
+                $immediateSafeActions = [
+                    'list_reminders', 'screen_ui_action', 'navigate_app',
+                    'open_phone_app', 'open_url', 'open_maps', 'open_youtube', 'web_search',
+                ];
+                if (!in_array($resolvedAction['name'], $immediateSafeActions, true)) {
+                    $resolvedAction['requires_approval'] = true;
+                    if (($resolvedAction['approval_status'] ?? '') === '' || $resolvedAction['approval_status'] === 'approved') {
+                        $resolvedAction['approval_status'] = 'pending';
+                    }
+                    if (($resolvedAction['execution_status'] ?? '') === 'succeeded') {
+                        $resolvedAction['execution_status'] = 'queued';
+                    }
+                }
+                $actionId = $this->persistAction($userId, $resolvedAction);
+                if ($actionId !== null) {
+                    $resolvedAction['id'] = $actionId;
+                }
+            }
+            $cleanSpoken = $this->toSpokenText($replyText);
+            return [
+                'reply' => $this->toDisplayMarkdown($replyText),
+                'spoken_reply' => $cleanSpoken,
+                'detected_lang' => $effectiveLang,
+                'action' => $resolvedAction,
+                'requires_approval' => $resolvedAction !== null ? !empty($resolvedAction['requires_approval']) : false,
+                'audio_base64' => null,
+            ];
+        };
+
+        if ($profileCapture !== null) {
+            return [
+                'direct_turn' => $finalizeDirect($profileCapture),
+                'prompt_for_model' => $message,
+                'clean_history' => [],
+                'effective_lang' => $effectiveLang,
+            ];
+        }
+
+        if ($action !== null && $action['name'] !== 'list_reminders' && $effectiveLang === 'en-IN') {
+            return [
+                'direct_turn' => $finalizeDirect($this->buildFallbackReply($action, $recentReminders)),
+                'prompt_for_model' => $message,
+                'clean_history' => [],
+                'effective_lang' => $effectiveLang,
+            ];
+        }
+
+        if ($isExplicitProfileQuery && $personalContext !== '' && $effectiveLang === 'en-IN') {
+            return [
+                'direct_turn' => $finalizeDirect($this->buildPersonalInfoReply($profileService, $userId, $message, $includeDbStats)),
+                'prompt_for_model' => $message,
+                'clean_history' => [],
+                'effective_lang' => $effectiveLang,
+            ];
+        }
+
+        // For non-English automation commands, use the non-streaming path cleanly so remote actions/tags resolve safely.
+        if ($action !== null) {
+            return [
+                'direct_turn' => null,
+                'prompt_for_model' => $this->buildModelPrompt($message, $action, $recentReminders, $effectiveLang, $personalContext, null, $documentContext),
+                'clean_history' => $this->normalizeHistory($history),
+                'effective_lang' => $effectiveLang,
+                'force_non_streaming' => true,
+            ];
+        }
+
+        return [
+            'direct_turn' => null,
+            'prompt_for_model' => $this->buildModelPrompt($message, null, [], $effectiveLang, $personalContext, null, $documentContext),
+            'clean_history' => $this->normalizeHistory($history),
+            'effective_lang' => $effectiveLang,
+            'force_non_streaming' => false,
+        ];
+    }
+
+    /**
+     * Cleans thinking/action/JSON wrappers while preserving Markdown headings,
+     * bullet lists, tables, line breaks, and fenced code blocks for chat bubbles.
+     */
+    public function toDisplayMarkdown(string $text): string
+    {
+        $clean = trim($text);
+        if ($clean !== '' && str_starts_with($clean, '{')) {
+            try {
+                $decoded = json_decode($clean, true, 16, JSON_THROW_ON_ERROR);
+                if (is_array($decoded)) {
+                    foreach (['reply', 'spoken_reply', 'message', 'text'] as $key) {
+                        if (isset($decoded[$key]) && is_string($decoded[$key]) && trim($decoded[$key]) !== '') {
+                            $clean = trim($decoded[$key]);
+                            break;
+                        }
+                    }
+                }
+            } catch (JsonException) {
+            }
+        }
+
+        $clean = preg_replace('/<think>[\s\S]*?<\/think>/iu', '', $clean) ?? $clean;
+        $clean = preg_replace('/<think>[\s\S]*$/iu', '', $clean) ?? $clean;
+        $clean = preg_replace('/\[\[ACTION:\s*\{.*?\}\s*\]\]/is', '', $clean) ?? $clean;
+        $clean = preg_replace('/\[\[ACTION:[\s\S]*$/i', '', $clean) ?? $clean;
+        $clean = preg_replace('/^\s*"?(?:spoken_reply|reply)"?\s*:\s*/iu', '', $clean) ?? $clean;
+        $clean = preg_replace('/[ \t]+(?:en-IN|en-US|ta-IN|ml-IN|te-IN|hi-IN)\s*$/u', '', $clean) ?? $clean;
+        $clean = str_replace(["\r\n", "\r"], "\n", $clean);
+        $clean = preg_replace("/\n{3,}/", "\n\n", $clean) ?? $clean;
+        return trim($clean, " \t\n\r\0\x0B\"");
     }
 
     /**

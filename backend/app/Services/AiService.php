@@ -17,6 +17,7 @@ final class AiService
 {
     private const DEFAULT_TIMEOUT_SECONDS = 45;
     private const MAX_TIMEOUT_SECONDS = 90;
+    private const STREAM_TIMEOUT_SECONDS = 150;
     private const CONNECT_TIMEOUT_SECONDS = 6;
     private const MAX_HISTORY_ITEMS = 4;
 
@@ -85,7 +86,7 @@ final class AiService
         $configuredTimeout = ctype_digit($rawTimeout) && (int) $rawTimeout > 0
             ? (int) $rawTimeout
             : self::DEFAULT_TIMEOUT_SECONDS;
-        $timeout = min($configuredTimeout, self::MAX_TIMEOUT_SECONDS);
+        $timeout = min(max($configuredTimeout, 75), self::MAX_TIMEOUT_SECONDS);
 
         $baseHeaders = [
             'Accept: application/json',
@@ -301,6 +302,418 @@ final class AiService
         return $result;
     }
 
+    public function buildSystemPrompt(string $resolvedLang): string
+    {
+        $langRule = match ($resolvedLang) {
+            'ta-IN' => 'Reply naturally in Tamil.',
+            'ml-IN' => 'Reply naturally in Malayalam.',
+            'te-IN' => 'Reply naturally in Telugu.',
+            'hi-IN' => 'Reply naturally in Hindi.',
+            'tanglish' => 'Reply naturally in Tanglish.',
+            default => 'Reply only in clear, natural English unless the user explicitly writes in Tamil, Tanglish, Hindi, Telugu, or Malayalam.',
+        };
+
+        return 'You are NEO AI, a helpful, concise assistant like Gemini. '
+            . $langRule
+            . ' Format structured answers cleanly using Markdown headings, bullet lists, tables, and fenced code blocks when helpful. '
+            . 'Answer directly from the first line without repeating phrases, inventing unsupported languages, or dumping account/database stats unless asked.';
+    }
+
+    /**
+     * Streams tokens from `<AI_SERVICE_URL>/chat/stream` (SSE) and invokes `$onToken` as text arrives.
+     * Returns status metadata without printing if the upstream endpoint fails before emitting tokens,
+     * allowing the controller to fall back seamlessly to `/chat`.
+     *
+     * @param array<int, array{role: string, content: string}> $history
+     * @param callable(string): void                           $onToken
+     * @return array{ok: bool, statusCode: int, reply: string, error: ?string}
+     */
+    public function streamChat(
+        string $message,
+        array $history = [],
+        string $preferredLang = 'en-IN',
+        int $maxNewTokens = 320,
+        float $temperature = 0.5,
+        ?callable $onToken = null
+    ): array {
+        $baseUrl = rtrim(trim(Env::get('AI_SERVICE_URL', '')), '/');
+        if ($baseUrl === '' || filter_var($baseUrl, FILTER_VALIDATE_URL) === false) {
+            return [
+                'ok' => false,
+                'statusCode' => 503,
+                'reply' => '',
+                'error' => 'AI service URL is not configured. Set AI_SERVICE_URL in backend/.env.',
+            ];
+        }
+
+        if (!function_exists('curl_init')) {
+            return [
+                'ok' => false,
+                'statusCode' => 500,
+                'reply' => '',
+                'error' => 'PHP curl extension is required for AI service calls.',
+            ];
+        }
+
+        $cleanMessage = trim($message);
+        if ($cleanMessage === '') {
+            return [
+                'ok' => false,
+                'statusCode' => 400,
+                'reply' => '',
+                'error' => 'Message cannot be empty.',
+            ];
+        }
+
+        $resolvedLang = ($preferredLang !== '' && $preferredLang !== 'auto') ? $preferredLang : 'en-IN';
+        $normalizedHistory = $this->normalizeHistory($history);
+        $apiKey = trim(Env::get('AI_SERVICE_API_KEY', ''));
+
+        $headers = [
+            'Accept: text/event-stream',
+            'Content-Type: application/json',
+            'Bypass-Tunnel-Reminder: true',
+        ];
+        if ($apiKey !== '') {
+            $headers[] = 'X-API-Key: ' . $apiKey;
+        }
+
+        try {
+            $payload = json_encode([
+                'message' => $cleanMessage,
+                'prompt' => $cleanMessage,
+                'system_prompt' => $this->buildSystemPrompt($resolvedLang),
+                'history' => $normalizedHistory,
+                'max_new_tokens' => $maxNewTokens,
+                'temperature' => $temperature,
+                'stream' => true,
+            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return [
+                'ok' => false,
+                'statusCode' => 400,
+                'reply' => '',
+                'error' => 'Failed to encode AI stream request payload.',
+            ];
+        }
+
+        $timeout = self::STREAM_TIMEOUT_SECONDS;
+        if (function_exists('set_time_limit')) {
+            @set_time_limit($timeout + 30);
+        }
+
+        $ch = curl_init($baseUrl . '/chat/stream');
+        if ($ch === false) {
+            return [
+                'ok' => false,
+                'statusCode' => 500,
+                'reply' => '',
+                'error' => 'Unable to initialize HTTP client for AI streaming.',
+            ];
+        }
+
+        $upstreamStatus = 0;
+        $lineBuffer = '';
+        $errorBody = '';
+        $accumulated = '';
+        $emittedAny = false;
+        $insideThink = false;
+
+        $extractDelta = static function (string $data): array {
+            $trimmed = trim($data);
+            if ($trimmed === '' || $trimmed === '[DONE]') {
+                return ['done' => $trimmed === '[DONE]', 'delta' => '', 'error' => null];
+            }
+            if (str_starts_with($trimmed, '{')) {
+                try {
+                    $decoded = json_decode($trimmed, true, 64, JSON_THROW_ON_ERROR);
+                    if (is_array($decoded)) {
+                        if (isset($decoded['error']) && is_string($decoded['error']) && trim($decoded['error']) !== '') {
+                            return ['done' => true, 'delta' => '', 'error' => trim($decoded['error'])];
+                        }
+                        if (!empty($decoded['done'])) {
+                            $tail = '';
+                            foreach (['token', 'delta', 'chunk', 'text', 'content'] as $k) {
+                                if (isset($decoded[$k]) && is_string($decoded[$k])) {
+                                    $tail = $decoded[$k];
+                                    break;
+                                }
+                            }
+                            return ['done' => true, 'delta' => $tail, 'error' => null];
+                        }
+                        foreach (['delta', 'token', 'chunk', 'text', 'content', 'reply', 'response'] as $k) {
+                            if (isset($decoded[$k]) && is_string($decoded[$k]) && $decoded[$k] !== '') {
+                                return ['done' => false, 'delta' => $decoded[$k], 'error' => null];
+                            }
+                        }
+                        return ['done' => false, 'delta' => '', 'error' => null];
+                    }
+                } catch (JsonException) {
+                }
+            }
+            return ['done' => false, 'delta' => $data, 'error' => null];
+        };
+
+        $streamError = null;
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
+            CURLOPT_POSTFIELDS => $payload,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_RETURNTRANSFER => false,
+            CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_SECONDS,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_HEADERFUNCTION => static function ($curl, string $headerLine) use (&$upstreamStatus): int {
+                if (preg_match('/^HTTP\/\S+\s+(\d{3})/', trim($headerLine), $m) === 1) {
+                    $upstreamStatus = (int) $m[1];
+                }
+                return strlen($headerLine);
+            },
+            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (
+                &$upstreamStatus,
+                &$lineBuffer,
+                &$errorBody,
+                &$accumulated,
+                &$emittedAny,
+                &$insideThink,
+                &$streamError,
+                $extractDelta,
+                $onToken
+            ): int {
+                $len = strlen($chunk);
+                if ($upstreamStatus >= 400 || $upstreamStatus === 0) {
+                    $errorBody .= $chunk;
+                    return $len;
+                }
+
+                $lineBuffer .= $chunk;
+                while (($nlPos = strpos($lineBuffer, "\n")) !== false) {
+                    $line = rtrim(substr($lineBuffer, 0, $nlPos), "\r");
+                    $lineBuffer = substr($lineBuffer, $nlPos + 1);
+
+                    if ($line === '' || str_starts_with($line, ':') || str_starts_with($line, 'event:')) {
+                        continue;
+                    }
+                    if (str_starts_with($line, 'data:')) {
+                        $data = ltrim(substr($line, 5));
+                        $parsed = $extractDelta($data);
+                        if ($parsed['error'] !== null) {
+                            $streamError = $parsed['error'];
+                            continue;
+                        }
+                        $delta = $parsed['delta'];
+                        if ($delta !== '') {
+                            if (str_contains($delta, '<think>')) {
+                                $insideThink = true;
+                                $before = strstr($delta, '<think>', true);
+                                $delta = $before !== false ? $before : '';
+                            }
+                            if ($insideThink) {
+                                if (str_contains($parsed['delta'], '</think>')) {
+                                    $after = substr(strstr($parsed['delta'], '</think>') ?: '', strlen('</think>'));
+                                    $insideThink = false;
+                                    $delta = ($delta !== '' ? $delta : '') . $after;
+                                } else {
+                                    if ($delta !== '') {
+                                        $accumulated .= $delta;
+                                        $emittedAny = true;
+                                        if ($onToken !== null) {
+                                            $onToken($delta);
+                                        }
+                                    }
+                                    continue;
+                                }
+                            }
+                            if ($delta !== '') {
+                                $accumulated .= $delta;
+                                $emittedAny = true;
+                                if ($onToken !== null) {
+                                    $onToken($delta);
+                                }
+                            }
+                        }
+                    }
+                }
+                return $len;
+            },
+        ]);
+        CaBundle::applyCurlSslOptions($ch);
+
+        $ok = curl_exec($ch);
+        $curlErrno = curl_errno($ch);
+        $curlError = curl_error($ch);
+        if ($upstreamStatus === 0) {
+            $upstreamStatus = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        }
+        curl_close($ch);
+
+        // Flush any remaining partial line without newline
+        if ($upstreamStatus === 200 && trim($lineBuffer) !== '') {
+            $tailLine = trim($lineBuffer);
+            if (str_starts_with($tailLine, 'data:')) {
+                $parsed = $extractDelta(ltrim(substr($tailLine, 5)));
+                if ($parsed['delta'] !== '' && !$insideThink) {
+                    $accumulated .= $parsed['delta'];
+                    $emittedAny = true;
+                    if ($onToken !== null) {
+                        $onToken($parsed['delta']);
+                    }
+                }
+            }
+        }
+
+        if ($ok === false || $curlErrno !== 0) {
+            if ($emittedAny) {
+                return [
+                    'ok' => true,
+                    'statusCode' => 200,
+                    'reply' => $accumulated,
+                    'error' => null,
+                ];
+            }
+            return [
+                'ok' => false,
+                'statusCode' => $curlErrno === CURLE_OPERATION_TIMEDOUT ? 504 : 503,
+                'reply' => '',
+                'error' => $curlErrno === CURLE_OPERATION_TIMEDOUT
+                    ? 'AI streaming service timed out waiting for a response.'
+                    : 'AI inference tunnel is unreachable (' . ($curlError !== '' ? $curlError : 'Connection failed') . ').',
+            ];
+        }
+
+        if ($upstreamStatus !== 200 || $streamError !== null) {
+            return [
+                'ok' => false,
+                'statusCode' => $upstreamStatus > 0 ? $upstreamStatus : 502,
+                'reply' => $accumulated,
+                'error' => $streamError ?? ($errorBody !== '' ? $errorBody : "Upstream HTTP {$upstreamStatus}"),
+            ];
+        }
+
+        if (!$emittedAny && trim($accumulated) === '') {
+            return [
+                'ok' => false,
+                'statusCode' => 502,
+                'reply' => '',
+                'error' => 'AI stream ended without content.',
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'statusCode' => 200,
+            'reply' => $accumulated,
+            'error' => null,
+        ];
+    }
+
+    /**
+     * Forwards an uploaded file + prompt (`multipart/form-data`) to `<AI_SERVICE_URL>/chat/file`.
+     *
+     * @param array<int, array{role: string, content: string}> $history
+     * @return array{
+     *   statusCode: int,
+     *   result: ?array{
+     *     reply: string,
+     *     detected_lang: string,
+     *     remote_action: mixed,
+     *     requires_approval: bool,
+     *     audio_base64: ?string
+     *   }
+     * }
+     * @throws HttpException When tunnel/network errors occur.
+     */
+    public function sendFileToChatEndpoint(
+        string $tmpFilePath,
+        string $originalFilename,
+        string $mimeType,
+        string $message,
+        array $history = [],
+        string $preferredLang = 'en-IN',
+        int $maxNewTokens = 360,
+        float $temperature = 0.45
+    ): array {
+        $baseUrl = rtrim(trim(Env::get('AI_SERVICE_URL', '')), '/');
+        if ($baseUrl === '' || filter_var($baseUrl, FILTER_VALIDATE_URL) === false) {
+            throw new HttpException(
+                'AI service URL is not configured. Set AI_SERVICE_URL in backend/.env.',
+                503
+            );
+        }
+
+        if (!function_exists('curl_init') || !class_exists(\CURLFile::class)) {
+            throw new HttpException('PHP curl extension with CURLFile is required for file uploads.', 500);
+        }
+
+        $timeout = self::STREAM_TIMEOUT_SECONDS;
+        if (function_exists('set_time_limit')) {
+            @set_time_limit($timeout + 30);
+        }
+
+        $resolvedLang = ($preferredLang !== '' && $preferredLang !== 'auto') ? $preferredLang : 'en-IN';
+        $apiKey = trim(Env::get('AI_SERVICE_API_KEY', ''));
+        $headers = [
+            'Accept: application/json',
+            'Bypass-Tunnel-Reminder: true',
+        ];
+        if ($apiKey !== '') {
+            $headers[] = 'X-API-Key: ' . $apiKey;
+        }
+
+        $historyJson = '[]';
+        try {
+            $historyJson = json_encode($this->normalizeHistory($history), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+        }
+
+        $postFields = [
+            'file' => new \CURLFile($tmpFilePath, $mimeType !== '' ? $mimeType : 'application/octet-stream', $originalFilename),
+            'message' => trim($message) !== '' ? trim($message) : "Analyze this file ({$originalFilename}).",
+            'system_prompt' => $this->buildSystemPrompt($resolvedLang),
+            'history' => $historyJson,
+            'max_new_tokens' => (string) $maxNewTokens,
+            'temperature' => (string) $temperature,
+        ];
+
+        $ch = curl_init($baseUrl . '/chat/file');
+        if ($ch === false) {
+            throw new HttpException('Unable to initialize HTTP client for file upload.', 500);
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
+            CURLOPT_POSTFIELDS => $postFields,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_SECONDS,
+            CURLOPT_TIMEOUT => $timeout,
+        ]);
+        CaBundle::applyCurlSslOptions($ch);
+
+        $rawResponse = curl_exec($ch);
+        $curlErrno = curl_errno($ch);
+        $curlError = curl_error($ch);
+        $statusCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($rawResponse === false || $curlErrno !== 0) {
+            if ($curlErrno === CURLE_OPERATION_TIMEDOUT) {
+                throw new HttpException('AI file processing timed out waiting for a response.', 504);
+            }
+            $detail = $curlError !== '' ? $curlError : 'Connection failed';
+            throw new HttpException("AI inference tunnel is unreachable ({$detail}).", 503);
+        }
+
+        if ($statusCode === 404 || $statusCode === 405) {
+            return ['statusCode' => $statusCode, 'result' => null];
+        }
+
+        return [
+            'statusCode' => $statusCode,
+            'result' => $this->parseResponse($statusCode, (string) $rawResponse, $resolvedLang),
+        ];
+    }
+
     /**
      * @param array<int, string> $baseHeaders
      * @param array<int, array{role: string, content: string}> $history
@@ -316,17 +729,7 @@ final class AiService
         float $temperature,
         int $timeout
     ): array {
-        $langRule = match ($resolvedLang) {
-            'ta-IN' => 'Reply naturally in Tamil.',
-            'ml-IN' => 'Reply naturally in Malayalam.',
-            'te-IN' => 'Reply naturally in Telugu.',
-            'hi-IN' => 'Reply naturally in Hindi.',
-            'tanglish' => 'Reply naturally in Tanglish.',
-            default => 'Reply only in clear, natural English unless the user explicitly writes in Tamil, Tanglish, Hindi, Telugu, or Malayalam.',
-        };
-        $systemPrompt = 'You are NEO AI, a helpful, concise assistant like Gemini. '
-            . $langRule
-            . ' Answer directly from the first line without repeating phrases, inventing unsupported languages, or dumping account/database stats unless asked.';
+        $systemPrompt = $this->buildSystemPrompt($resolvedLang);
 
         try {
             $chatJsonPayload = json_encode([

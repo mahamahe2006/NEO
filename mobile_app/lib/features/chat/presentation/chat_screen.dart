@@ -246,8 +246,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     try {
       final PlatformFile? picked = await FilePicker.pickFile(
         type: FileType.custom,
-        allowedExtensions: const <String>['pdf', 'txt', 'doc', 'docx'],
-        dialogTitle: 'Select Document (PDF / TXT / DOC)',
+        allowedExtensions: const <String>[
+          'pdf',
+          'txt',
+          'md',
+          'py',
+          'php',
+          'doc',
+          'docx',
+        ],
+        dialogTitle: 'Select File (PDF / TXT / MD / PY / PHP / DOC)',
       );
       if (!mounted || picked == null) {
         return;
@@ -261,14 +269,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       Uint8List? rawBytes;
       String? textExcerpt;
       try {
-        if (sizeBytes == null || sizeBytes <= 4 * 1024 * 1024) {
+        if (sizeBytes == null || sizeBytes <= 10 * 1024 * 1024) {
           rawBytes = await picked.readAsBytes();
         }
       } catch (_) {
         rawBytes = null;
       }
       if (rawBytes != null &&
-          const <String>['txt', 'md', 'csv', 'json', 'log'].contains(ext)) {
+          const <String>['txt', 'md', 'py', 'php', 'csv', 'json', 'log']
+              .contains(ext)) {
         try {
           final String decoded = utf8
               .decode(rawBytes, allowMalformed: true)
@@ -750,17 +759,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                 horizontal: feedSidePad,
                                 vertical: 16,
                               ),
-                              itemCount:
-                                  chatState.activeMessages.length +
-                                  (chatState.isSending ? 1 : 0),
+                              itemCount: chatState.activeMessages.length +
+                                  ((chatState.isSending &&
+                                          (chatState.activeMessages.isEmpty ||
+                                              chatState.activeMessages.last
+                                                  .isUser))
+                                      ? 1
+                                      : 0),
                               itemBuilder: (BuildContext context, int index) {
                                 if (index == chatState.activeMessages.length) {
                                   return const _TypingStatusRow();
                                 }
                                 final ChatMessage msg =
                                     chatState.activeMessages[index];
+                                final bool isStreamingBubble =
+                                    chatState.isSending &&
+                                        !msg.isUser &&
+                                        index ==
+                                            chatState.activeMessages.length - 1;
                                 return ChatMessageBubble(
                                   message: msg,
+                                  isStreaming: isStreamingBubble,
                                   onCopy: () => unawaited(
                                     _handleCopyMessage(msg.content),
                                   ),

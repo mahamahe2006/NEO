@@ -8,6 +8,7 @@ import '../../../shared/widgets/neo_emblem_view.dart';
 import '../../../shared/widgets/neo_motion.dart';
 import '../models/chat_models.dart';
 import 'contact_disambiguation_card.dart';
+import 'neo_markdown_text.dart';
 
 /// Animated NEO AI user or assistant chat message bubble supporting Dark Obsidian
 /// and Wabi Light themes, file/image attachments, Copy / Read Aloud / Regenerate actions,
@@ -16,6 +17,7 @@ class ChatMessageBubble extends StatelessWidget {
   const ChatMessageBubble({
     super.key,
     required this.message,
+    this.isStreaming = false,
     this.onCopy,
     this.onSpeak,
     this.onRegenerate,
@@ -29,6 +31,7 @@ class ChatMessageBubble extends StatelessWidget {
   });
 
   final ChatMessage message;
+  final bool isStreaming;
   final VoidCallback? onCopy;
   final VoidCallback? onSpeak;
   final VoidCallback? onRegenerate;
@@ -48,9 +51,7 @@ class ChatMessageBubble extends StatelessWidget {
     final Color accentText = NeoColors.accentTextFor(context);
     final String displayText = message.isUser || message.isNotice
         ? message.content
-        : ChatApiService.cleanDisplayReply(
-            message.spokenReply ?? message.content,
-          );
+        : ChatApiService.cleanMarkdownReply(message.content);
 
     final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
     return TweenAnimationBuilder<double>(
@@ -151,20 +152,27 @@ class ChatMessageBubble extends StatelessWidget {
                                       .withValues(alpha: 0.6),
                             ),
                           ),
-                          child: SelectableText(
-                            displayText,
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: message.isNotice
-                                  ? colorScheme.error
-                                  : colorScheme.onSurface,
-                              height: 1.45,
-                            ),
-                          ),
+                          child: message.isNotice
+                              ? SelectableText(
+                                  displayText,
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    color: colorScheme.error,
+                                    height: 1.45,
+                                  ),
+                                )
+                              : NeoMarkdownText(
+                                  data: displayText,
+                                  baseStyle: textTheme.bodyMedium?.copyWith(
+                                    color: colorScheme.onSurface,
+                                    height: 1.48,
+                                  ),
+                                ),
                         ),
                       ),
                     ],
                   ),
                   if (!message.isNotice &&
+                      !isStreaming &&
                       (onCopy != null || onSpeak != null || onRegenerate != null))
                     Padding(
                       padding: const EdgeInsets.only(left: 42, top: 4),

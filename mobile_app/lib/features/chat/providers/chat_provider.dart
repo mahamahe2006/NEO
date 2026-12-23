@@ -383,18 +383,76 @@ class ChatNotifier extends Notifier<ChatState> {
       final ChatApiService api = ref.read(chatApiServiceProvider);
       api.setPreferredLanguage(requestLang);
 
-      reply = attachments.isEmpty
-          ? await api.sendMessage(
-              apiPrompt,
-              conversationId: resolvedId > 0 ? resolvedId : null,
-              history: history,
-            )
-          : await api.sendMessageWithAttachments(
-              visibleText,
-              conversationId: resolvedId > 0 ? resolvedId : null,
-              history: history,
-              attachments: attachments,
+      final int streamingAssistantId = _localMessageCounter++;
+      bool hasStreamedBubble = false;
+
+      if (attachments.isEmpty) {
+        reply = await api.sendMessageStreaming(
+          apiPrompt,
+          conversationId: resolvedId > 0 ? resolvedId : null,
+          history: history,
+          onPartialText: (String partialMarkdown) {
+            if (!state.isSending) return;
+            final DateTime nowTick = DateTime.now();
+            final ChatMessage streamingMsg = ChatMessage(
+              id: streamingAssistantId,
+              role: 'assistant',
+              content: partialMarkdown,
+              createdAt: nowTick,
             );
+            final List<ChatMessage> updatedMsgs;
+            if (!hasStreamedBubble) {
+              hasStreamedBubble = true;
+              updatedMsgs = <ChatMessage>[...nextMessages, streamingMsg];
+            } else {
+              updatedMsgs = state.activeMessages
+                  .map(
+                    (ChatMessage m) => m.id == streamingAssistantId
+                        ? m.copyWith(content: partialMarkdown)
+                        : m,
+                  )
+                  .toList();
+            }
+            if (state.activeConversationId == resolvedId) {
+              state = state.copyWith(
+                activeMessages: updatedMsgs,
+                conversations: _upsertConversation(
+                  state.conversations,
+                  matchId: resolvedId,
+                  messages: updatedMsgs,
+                  updatedAt: nowTick,
+                ),
+              );
+            }
+          },
+        );
+      } else {
+        final ChatAttachment singleFile = attachments.first;
+        const Set<String> fileEndpointExts = <String>{
+          'pdf',
+          'txt',
+          'md',
+          'py',
+          'php',
+        };
+        final bool useDirectFileEndpoint = attachments.length == 1 &&
+            !singleFile.isImage &&
+            singleFile.extension != null &&
+            fileEndpointExts.contains(singleFile.extension!.toLowerCase());
+        reply = useDirectFileEndpoint
+            ? await api.sendChatFile(
+                visibleText,
+                file: singleFile,
+                conversationId: resolvedId > 0 ? resolvedId : null,
+                history: history,
+              )
+            : await api.sendMessageWithAttachments(
+                visibleText,
+                conversationId: resolvedId > 0 ? resolvedId : null,
+                history: history,
+                attachments: attachments,
+              );
+      }
 
       final String? explicitUserLang =
           ChatApiService.detectLanguageFromText(apiPrompt);
@@ -426,7 +484,8 @@ class ChatNotifier extends Notifier<ChatState> {
           execResult != null &&
           execResult.needsDisambiguation &&
           execResult.pendingContactSelection != null;
-      final int assistantMsgId = _localMessageCounter++;
+      final int assistantMsgId =
+          hasStreamedBubble ? streamingAssistantId : _localMessageCounter++;
       final ChatMessage assistantMsg = ChatMessage(
         id: assistantMsgId,
         role: 'assistant',

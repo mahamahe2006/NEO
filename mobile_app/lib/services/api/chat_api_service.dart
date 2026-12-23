@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/chat/models/chat_models.dart';
@@ -326,6 +327,62 @@ class ChatApiService {
     return text;
   }
 
+  /// Cleans JSON/thinking/action wrappers while preserving Markdown formatting
+  /// (`#` headings, bullet lists, tables, line breaks, and fenced code blocks).
+  static String cleanMarkdownReply(String raw) {
+    String text = raw.trim();
+    if (text.startsWith('{') && text.endsWith('}')) {
+      try {
+        final dynamic decoded = jsonDecode(text);
+        if (decoded is Map<String, dynamic>) {
+          for (final String key in const <String>[
+            'reply',
+            'spoken_reply',
+            'message',
+            'text',
+          ]) {
+            final dynamic val = decoded[key];
+            if (val is String && val.trim().isNotEmpty) {
+              text = val.trim();
+              break;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    text = text.replaceAll(
+      RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false),
+      '',
+    );
+    text = text.replaceAll(
+      RegExp(r'<think>[\s\S]*$', caseSensitive: false),
+      '',
+    );
+    text = text.replaceAll(
+      RegExp(r'\[\[ACTION:\s*\{.*?\}\s*\]\]', caseSensitive: false, dotAll: true),
+      '',
+    );
+    text = text.replaceAll(
+      RegExp(r'\[\[ACTION:[\s\S]*$', caseSensitive: false),
+      '',
+    );
+    text = text.replaceFirst(
+      RegExp(r'^\s*"?(?:spoken_reply|reply)"?\s*:\s*', caseSensitive: false),
+      '',
+    );
+    text = text.replaceFirst(
+      RegExp(r'[ \t]+(?:en-IN|en-US|ta-IN|ml-IN|te-IN|hi-IN)\s*$'),
+      '',
+    );
+    text = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    text = text.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+    if (text.startsWith('"') && text.endsWith('"') && text.length >= 2) {
+      text = text.substring(1, text.length - 1).trim();
+    }
+    return text;
+  }
+
   Future<ChatApiResponse> sendMessage(
     String text, {
     int? conversationId,
@@ -340,6 +397,339 @@ class ChatApiService {
       payload['conversation_id'] = conversationId;
     }
     return _postTurn(ApiConfig.chatPath, payload);
+  }
+
+  /// Streams word-by-word replies via PHP `/api/chat/stream` (SSE), invoking
+  /// [onPartialText] with accumulated Markdown. Automatically falls back to
+  /// `sendMessage` (`/api/chat`) if streaming fails before yielding text.
+  Future<ChatApiResponse> sendMessageStreaming(
+    String text, {
+    int? conversationId,
+    List<Map<String, String>> history = const <Map<String, String>>[],
+    void Function(String accumulatedMarkdown)? onPartialText,
+  }) async {
+    // Allow test fakes extending ChatApiService that only override sendMessage.
+    if (runtimeType != ChatApiService) {
+      return sendMessage(
+        text,
+        conversationId: conversationId,
+        history: history,
+      );
+    }
+
+    final CancelToken cancelToken = CancelToken();
+    _activeCancelToken = cancelToken;
+
+    final String requestLang =
+        resolveRequestLanguage(text, preferred: _preferredLanguage);
+    final Map<String, dynamic> requestBody = <String, dynamic>{
+      'message': text,
+      'history': history,
+      'language': requestLang,
+      if (conversationId != null && conversationId > 0)
+        'conversation_id': conversationId,
+      if (_preferredModel != null) 'model': _preferredModel,
+    };
+
+    final StringBuffer tokenBuffer = StringBuffer();
+    bool receivedTokens = false;
+    Map<String, dynamic>? finalMetadata;
+    String? streamErrorMsg;
+    bool streamTunnelError = false;
+
+    try {
+      final Response<ResponseBody> response =
+          await _dioClient.client.post<ResponseBody>(
+        ApiConfig.chatStreamPath,
+        data: requestBody,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: ApiConfig.streamTimeout,
+          headers: const <String, String>{
+            'Accept': 'text/event-stream',
+          },
+        ),
+      );
+
+      final ResponseBody? body = response.data;
+      if (response.statusCode == 200 && body != null) {
+        final Stream<String> lines = utf8.decoder
+            .bind(body.stream.cast<List<int>>())
+            .transform(const LineSplitter());
+
+        await for (final String line in lines) {
+          if (cancelToken.isCancelled) {
+            break;
+          }
+          final String trimmed = line.trim();
+          if (trimmed.isEmpty ||
+              trimmed.startsWith(':') ||
+              trimmed.startsWith('event:')) {
+            continue;
+          }
+          if (!trimmed.startsWith('data:')) {
+            continue;
+          }
+          final String rawData = trimmed.substring(5).trimLeft();
+          if (rawData.isEmpty) {
+            continue;
+          }
+          if (rawData == '[DONE]') {
+            break;
+          }
+
+          if (rawData.startsWith('{')) {
+            try {
+              final dynamic parsed = jsonDecode(rawData);
+              if (parsed is Map<String, dynamic>) {
+                if (parsed['error'] is String &&
+                    (parsed['error'] as String).trim().isNotEmpty) {
+                  streamErrorMsg = (parsed['error'] as String).trim();
+                  final int? errCode = parsed['status_code'] is num
+                      ? (parsed['status_code'] as num).toInt()
+                      : null;
+                  streamTunnelError = errCode == 502 ||
+                      errCode == 503 ||
+                      errCode == 504 ||
+                      streamErrorMsg.toLowerCase().contains('tunnel') ||
+                      streamErrorMsg.toLowerCase().contains('ai service');
+                  break;
+                }
+                if (parsed['done'] == true) {
+                  finalMetadata = parsed;
+                  continue;
+                }
+                String delta = '';
+                for (final String k in const <String>[
+                  'token',
+                  'delta',
+                  'chunk',
+                  'text',
+                  'content',
+                ]) {
+                  if (parsed[k] is String && (parsed[k] as String).isNotEmpty) {
+                    delta = parsed[k] as String;
+                    break;
+                  }
+                }
+                if (delta.isNotEmpty) {
+                  tokenBuffer.write(delta);
+                  receivedTokens = true;
+                  final String preview =
+                      cleanMarkdownReply(tokenBuffer.toString());
+                  if (preview.isNotEmpty) {
+                    onPartialText?.call(preview);
+                  }
+                }
+              }
+            } catch (_) {
+              // Ignore malformed partial frame
+            }
+          } else {
+            tokenBuffer.write(rawData);
+            receivedTokens = true;
+            final String preview = cleanMarkdownReply(tokenBuffer.toString());
+            if (preview.isNotEmpty) {
+              onPartialText?.call(preview);
+            }
+          }
+        }
+
+        if (cancelToken.isCancelled) {
+          final String partial = cleanMarkdownReply(tokenBuffer.toString());
+          return ChatApiResponse(
+            success: false,
+            isCancelled: true,
+            message: partial.isNotEmpty ? partial : 'Generation stopped.',
+          );
+        }
+
+        if (streamErrorMsg != null && !receivedTokens) {
+          if (!streamTunnelError) {
+            return await sendMessage(
+              text,
+              conversationId: conversationId,
+              history: history,
+            );
+          }
+          return ChatApiResponse(
+            success: false,
+            message: streamErrorMsg,
+            isTunnelError: streamTunnelError,
+          );
+        }
+
+        final String finalRaw = (finalMetadata?['reply'] is String &&
+                (finalMetadata!['reply'] as String).trim().isNotEmpty)
+            ? finalMetadata['reply'] as String
+            : tokenBuffer.toString();
+        final String cleanMessage = cleanMarkdownReply(finalRaw);
+
+        if (cleanMessage.isNotEmpty) {
+          final String spokenRaw = (finalMetadata?['spoken_reply'] is String &&
+                  (finalMetadata!['spoken_reply'] as String).trim().isNotEmpty)
+              ? finalMetadata['spoken_reply'] as String
+              : cleanMessage;
+          final dynamic rawAction =
+              finalMetadata?['action'] ?? finalMetadata?['ui_action'];
+          final dynamic rawConvo = finalMetadata?['conversation'];
+
+          return ChatApiResponse(
+            success: true,
+            message: cleanMessage,
+            spokenReply: cleanDisplayReply(spokenRaw),
+            detectedLang:
+                finalMetadata?['detected_lang'] as String? ?? requestLang,
+            audioBase64: finalMetadata?['audio_base64'] as String?,
+            action: rawAction is Map<String, dynamic>
+                ? AgentActionModel.fromJson(rawAction)
+                : null,
+            conversation: rawConvo is Map<String, dynamic>
+                ? ChatConversation.fromJson(rawConvo)
+                : null,
+          );
+        }
+      }
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) {
+        final String partial = cleanMarkdownReply(tokenBuffer.toString());
+        return ChatApiResponse(
+          success: false,
+          isCancelled: true,
+          message: partial.isNotEmpty ? partial : 'Generation stopped.',
+        );
+      }
+      // Fall back to /api/chat on streaming endpoint errors before tokens arrive
+    } catch (_) {
+      // Fall back cleanly to /api/chat
+    } finally {
+      if (identical(_activeCancelToken, cancelToken)) {
+        _activeCancelToken = null;
+      }
+    }
+
+    return sendMessage(
+      text,
+      conversationId: conversationId,
+      history: history,
+    );
+  }
+
+  /// Uploads `.pdf`, `.txt`, `.md`, `.py`, or `.php` to PHP `/api/chat/file`
+  /// (`multipart/form-data`), falling back to JSON base64 `/api/chat` if unavailable.
+  Future<ChatApiResponse> sendChatFile(
+    String text, {
+    required ChatAttachment file,
+    int? conversationId,
+    List<Map<String, String>> history = const <Map<String, String>>[],
+  }) async {
+    final CancelToken cancelToken = CancelToken();
+    _activeCancelToken = cancelToken;
+
+    try {
+      final MultipartFile multipartFile;
+      if (file.bytes != null) {
+        multipartFile = MultipartFile.fromBytes(
+          file.bytes!,
+          filename: file.name,
+        );
+      } else if (!kIsWeb && file.path != null && file.path!.trim().isNotEmpty) {
+        multipartFile = await MultipartFile.fromFile(
+          file.path!,
+          filename: file.name,
+        );
+      } else {
+        return await sendMessageWithAttachments(
+          text,
+          conversationId: conversationId,
+          history: history,
+          attachments: <ChatAttachment>[file],
+        );
+      }
+
+      final String resolvedLang =
+          resolveRequestLanguage(text, preferred: _preferredLanguage);
+      final FormData formData = FormData.fromMap(<String, dynamic>{
+        'file': multipartFile,
+        'message': text,
+        'language': resolvedLang,
+        'history': jsonEncode(history),
+        if (conversationId != null && conversationId > 0)
+          'conversation_id': conversationId.toString(),
+        if (_preferredModel != null) 'model': _preferredModel,
+      });
+
+      final Response<dynamic> response = await _dioClient.client.post<dynamic>(
+        ApiConfig.chatFilePath,
+        data: formData,
+        cancelToken: cancelToken,
+        options: Options(
+          contentType: Headers.multipartFormDataContentType,
+          receiveTimeout: ApiConfig.streamTimeout,
+        ),
+      );
+
+      final dynamic body = response.data;
+      if (response.statusCode == 200 && body is Map<String, dynamic>) {
+        final ChatApiResponse? parsed = _parseSuccessBody(body);
+        if (parsed != null) {
+          return parsed;
+        }
+      }
+      return await sendMessageWithAttachments(
+        text,
+        conversationId: conversationId,
+        history: history,
+        attachments: <ChatAttachment>[file],
+      );
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) {
+        return const ChatApiResponse(
+          success: false,
+          isCancelled: true,
+          message: 'Generation stopped.',
+        );
+      }
+      final int? status = error.response?.statusCode;
+      if (status == 404 || status == 405) {
+        return sendMessageWithAttachments(
+          text,
+          conversationId: conversationId,
+          history: history,
+          attachments: <ChatAttachment>[file],
+        );
+      }
+      final dynamic data = error.response?.data;
+      if (data is Map<String, dynamic> && data['error'] is String) {
+        final String errMsg = data['error'] as String;
+        final bool tunnelDown = status == 502 ||
+            status == 503 ||
+            status == 504 ||
+            errMsg.toLowerCase().contains('tunnel') ||
+            errMsg.toLowerCase().contains('ai service');
+        return ChatApiResponse(
+          success: false,
+          message: errMsg,
+          isTunnelError: tunnelDown,
+        );
+      }
+      return ChatApiResponse(
+        success: false,
+        message: 'Failed to process uploaded file (${file.name}).',
+      );
+    } catch (_) {
+      return sendMessageWithAttachments(
+        text,
+        conversationId: conversationId,
+        history: history,
+        attachments: <ChatAttachment>[file],
+      );
+    } finally {
+      if (identical(_activeCancelToken, cancelToken)) {
+        _activeCancelToken = null;
+      }
+    }
   }
 
   Future<ChatApiResponse> sendMessageWithAttachments(
@@ -550,6 +940,57 @@ class ChatApiService {
     }
   }
 
+  ChatApiResponse? _parseSuccessBody(Map<String, dynamic> body) {
+    final String rawDisplay =
+        body['reply'] is String && (body['reply'] as String).trim().isNotEmpty
+            ? body['reply'] as String
+            : (body['spoken_reply'] is String
+                ? body['spoken_reply'] as String
+                : '');
+    final String cleanMessage = cleanMarkdownReply(rawDisplay);
+    if (cleanMessage.isEmpty) {
+      return null;
+    }
+
+    final String rawSpoken = body['spoken_reply'] is String &&
+            (body['spoken_reply'] as String).trim().isNotEmpty
+        ? body['spoken_reply'] as String
+        : rawDisplay;
+    final String cleanSpoken = cleanDisplayReply(rawSpoken);
+
+    final dynamic rawAction = body['action'] ?? body['ui_action'];
+    final dynamic rawConvo = body['conversation'];
+    final List<Map<String, String>> excerpts = <Map<String, String>>[];
+    final dynamic rawExcerpts = body['extracted_excerpts'];
+    if (rawExcerpts is List) {
+      for (final dynamic entry in rawExcerpts) {
+        if (entry is Map &&
+            entry['name'] is String &&
+            entry['excerpt'] is String) {
+          excerpts.add(<String, String>{
+            'name': entry['name'] as String,
+            'excerpt': entry['excerpt'] as String,
+          });
+        }
+      }
+    }
+    return ChatApiResponse(
+      success: true,
+      message: cleanMessage,
+      spokenReply: cleanSpoken.isNotEmpty ? cleanSpoken : cleanMessage,
+      detectedLang: body['detected_lang'] as String? ?? 'en-IN',
+      audioBase64: body['audio_base64'] as String?,
+      action: rawAction is Map<String, dynamic>
+          ? AgentActionModel.fromJson(rawAction)
+          : null,
+      source: body['source'] as String?,
+      conversation: rawConvo is Map<String, dynamic>
+          ? ChatConversation.fromJson(rawConvo)
+          : null,
+      extractedExcerpts: excerpts,
+    );
+  }
+
   Future<ChatApiResponse> _postTurn(
     String path,
     Map<String, dynamic> payload,
@@ -570,43 +1011,9 @@ class ChatApiService {
 
       final dynamic body = response.data;
       if (response.statusCode == 200 && body is Map<String, dynamic>) {
-        final String rawSpoken = body['spoken_reply'] is String &&
-                (body['spoken_reply'] as String).trim().isNotEmpty
-            ? body['spoken_reply'] as String
-            : (body['reply'] is String ? body['reply'] as String : '');
-        final String cleanMessage = cleanDisplayReply(rawSpoken);
-        if (cleanMessage.isNotEmpty) {
-          final dynamic rawAction = body['action'] ?? body['ui_action'];
-          final dynamic rawConvo = body['conversation'];
-          final List<Map<String, String>> excerpts = <Map<String, String>>[];
-          final dynamic rawExcerpts = body['extracted_excerpts'];
-          if (rawExcerpts is List) {
-            for (final dynamic entry in rawExcerpts) {
-              if (entry is Map &&
-                  entry['name'] is String &&
-                  entry['excerpt'] is String) {
-                excerpts.add(<String, String>{
-                  'name': entry['name'] as String,
-                  'excerpt': entry['excerpt'] as String,
-                });
-              }
-            }
-          }
-          return ChatApiResponse(
-            success: true,
-            message: cleanMessage,
-            spokenReply: cleanMessage,
-            detectedLang: body['detected_lang'] as String? ?? 'en-IN',
-            audioBase64: body['audio_base64'] as String?,
-            action: rawAction is Map<String, dynamic>
-                ? AgentActionModel.fromJson(rawAction)
-                : null,
-            source: body['source'] as String?,
-            conversation: rawConvo is Map<String, dynamic>
-                ? ChatConversation.fromJson(rawConvo)
-                : null,
-            extractedExcerpts: excerpts,
-          );
+        final ChatApiResponse? parsed = _parseSuccessBody(body);
+        if (parsed != null) {
+          return parsed;
         }
       }
 

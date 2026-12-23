@@ -44,6 +44,8 @@ class ApiConfig {
 
   static const String healthPath = '/api/health';
   static const String chatPath = '/api/chat';
+  static const String chatStreamPath = '/api/chat/stream';
+  static const String chatFilePath = '/api/chat/file';
   static const String chatHistoryPath = '/api/chat/history';
   static const String conversationsPath = '/api/conversations';
   static const String agentTurnPath = '/api/agent/turn';
@@ -62,5 +64,6 @@ class ApiConfig {
 
   static const Duration connectTimeout = Duration(seconds: 8);
   static const Duration requestTimeout = Duration(seconds: 20);
-  static const Duration chatTimeout = Duration(seconds: 75);
+  static const Duration chatTimeout = Duration(seconds: 95);
+  static const Duration streamTimeout = Duration(seconds: 150);
 }
