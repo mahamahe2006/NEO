@@ -12,6 +12,7 @@ use JsonException;
 final class Request
 {
     private const MAX_BODY_BYTES = 6291456; // 6 MB (supports base64 PDF/DOCX uploads)
+    private const MAX_MULTIPART_BYTES = 12582912; // 12 MB (supports direct /api/chat/file uploads)
 
     /**
      * @param array<string, string> $query
@@ -119,9 +120,22 @@ final class Request
             return [];
         }
 
+        $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+        $isMultipart = str_contains($contentType, 'multipart/form-data');
         $contentLength = isset($_SERVER['CONTENT_LENGTH']) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
-        if ($contentLength > self::MAX_BODY_BYTES) {
+        $limit = $isMultipart ? self::MAX_MULTIPART_BYTES : self::MAX_BODY_BYTES;
+        if ($contentLength > $limit) {
             throw new HttpException('Payload too large', 413);
+        }
+
+        if ($isMultipart) {
+            $multipartBody = [];
+            foreach ($_POST as $key => $value) {
+                if (is_string($key)) {
+                    $multipartBody[$key] = $value;
+                }
+            }
+            return $multipartBody;
         }
 
         $rawBody = file_get_contents('php://input');

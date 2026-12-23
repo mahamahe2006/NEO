@@ -44,6 +44,8 @@ return static function (Router $router): void {
     $router->get('/api/topics', [$chatController, 'getTopics']);
     $router->get('/api/chat/history', [$chatController, 'getHistory']);
     $router->post('/api/chat', [$chatController, 'sendMessage']);
+    $router->post('/api/chat/stream', [$chatController, 'streamMessage']);
+    $router->post('/api/chat/file', [$chatController, 'uploadChatFile']);
 
     $router->post('/api/agent/turn', [$agentController, 'processTurn']);
     $router->get('/api/actions', [$agentController, 'listActions']);
