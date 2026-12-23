@@ -1,5 +1,7 @@
 package com.example.neo_ai
 
+import android.app.Activity
+import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
@@ -12,13 +14,17 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.TimeZone
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL_NAME = "neo.ai/phone_automation"
+        private const val HEALTH_SCHEDULE_CHANNEL = "neo.ai/health_schedule"
+        private const val REQUEST_CODE_ENABLE_DEVICE_ADMIN = 9401
     }
 
     private var activePlayer: MediaPlayer? = null
+    private var pendingDeviceAdminResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -185,6 +191,144 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, HEALTH_SCHEDULE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getDeviceTimezone" -> {
+                        result.success(TimeZone.getDefault().id)
+                    }
+
+                    "getDiagnostics" -> {
+                        result.success(SmartScheduleEngine.collectDiagnostics(this))
+                    }
+
+                    "openExactAlarmSettings" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val intent = Intent(
+                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                Uri.parse("package:$packageName")
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            result.success(launchSettingsSafely(intent))
+                        } else {
+                            result.success(true)
+                        }
+                    }
+
+                    "openAppNotificationSettings" -> {
+                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        } else {
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:$packageName")
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        }
+                        result.success(launchSettingsSafely(intent))
+                    }
+
+                    "openBatteryOptimizationSettings" -> {
+                        val intent = Intent(
+                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        result.success(launchSettingsSafely(intent))
+                    }
+
+                    "requestDeviceAdminActivation" -> {
+                        if (SmartScheduleEngine.isDeviceAdminActive(this)) {
+                            result.success(true)
+                            return@setMethodCallHandler
+                        }
+                        pendingDeviceAdminResult?.success(false)
+                        pendingDeviceAdminResult = result
+                        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                            putExtra(
+                                DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                                SmartScheduleEngine.adminComponent(this@MainActivity)
+                            )
+                            putExtra(
+                                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                getString(R.string.device_admin_description)
+                            )
+                        }
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, REQUEST_CODE_ENABLE_DEVICE_ADMIN)
+                        } catch (_: Exception) {
+                            pendingDeviceAdminResult = null
+                            result.success(false)
+                        }
+                    }
+
+                    "disableDeviceAdmin" -> {
+                        val dpm = getSystemService(DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+                        val comp = SmartScheduleEngine.adminComponent(this)
+                        try {
+                            if (dpm != null && dpm.isAdminActive(comp)) {
+                                dpm.removeActiveAdmin(comp)
+                            }
+                            SmartScheduleEngine.cancelAllLockAlarms(this)
+                            result.success(!SmartScheduleEngine.isDeviceAdminActive(this))
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "syncNativeActionAlarms" -> {
+                        val scopeKey = call.argument<String>("scopeKey")?.trim().orEmpty()
+                        val schedulesJson = call.argument<String>("schedulesJson") ?: "[]"
+                        SmartScheduleEngine.saveAndSync(this, scopeKey, schedulesJson)
+                        result.success(true)
+                    }
+
+                    "cancelAllNativeAlarms" -> {
+                        SmartScheduleEngine.clearAllAndCancel(this)
+                        result.success(true)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun launchSettingsSafely(intent: Intent): Boolean {
+        return try {
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            try {
+                val fallback = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(fallback)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CODE_ENABLE_DEVICE_ADMIN) {
+            val active = resultCode == Activity.RESULT_OK &&
+                SmartScheduleEngine.isDeviceAdminActive(this)
+            pendingDeviceAdminResult?.success(active)
+            pendingDeviceAdminResult = null
+        }
     }
 
     private fun resolveLaunchPackage(pkgOrEmpty: String, appName: String): String? {

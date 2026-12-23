@@ -7,11 +7,13 @@ use NeoAi\Controllers\AuthController;
 use NeoAi\Controllers\ChatController;
 use NeoAi\Controllers\ConversationController;
 use NeoAi\Controllers\HealthController;
+use NeoAi\Controllers\HealthScheduleController;
 use NeoAi\Controllers\ProfileController;
 use NeoAi\Core\Router;
 
 return static function (Router $router): void {
     $healthController = new HealthController();
+    $healthScheduleController = new HealthScheduleController();
     $authController = new AuthController();
     $chatController = new ChatController();
     $agentController = new AgentController();
@@ -49,4 +51,11 @@ return static function (Router $router): void {
     $router->get('/api/actions', [$agentController, 'listActions']);
     $router->post('/api/actions/status', [$agentController, 'updateActionStatus']);
     $router->post('/api/ai/tunnel', [$agentController, 'updateAiTunnel']);
+
+    $router->get('/api/health-schedules', [$healthScheduleController, 'index']);
+    $router->post('/api/health-schedules', [$healthScheduleController, 'create']);
+    $router->patch('/api/health-schedules/{id}', [$healthScheduleController, 'update']);
+    $router->add('PUT', '/api/health-schedules/{id}', [$healthScheduleController, 'update']);
+    $router->patch('/api/health-schedules/{id}/toggle', [$healthScheduleController, 'toggle']);
+    $router->delete('/api/health-schedules/{id}', [$healthScheduleController, 'destroy']);
 };

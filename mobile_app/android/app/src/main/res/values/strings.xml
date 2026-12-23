@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="accessibility_service_description">Allows NEO AI to open approved apps like Calendar or Google Keep and populate fields only when you tap Approve &amp; Run.</string>
+    <string name="device_admin_label">NEOERA Smart Sleep Screen Lock</string>
+    <string name="device_admin_description">Allows NEOERA to lock your phone screen only at your explicitly configured Smart Health Schedule times (e.g. Bedtime).</string>
 </resources>

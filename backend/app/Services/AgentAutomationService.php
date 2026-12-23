@@ -221,6 +221,11 @@ final class AgentAutomationService
             if ($action === null) {
                 $action = $this->buildActionFromModelTag($tagMatch[1]);
             }
+        } elseif ($action === null && preg_match('/\{[\s\S]*"intent"\s*:\s*"(?:create|update|toggle|disable|enable|delete)_schedule"[\s\S]*\}/i', $replyText, $rawJsonMatch) === 1) {
+            $action = $this->buildHealthScheduleActionFromAiJson($rawJsonMatch[0]);
+            if ($action !== null) {
+                $replyText = $this->buildFallbackReply($action, $recentReminders);
+            }
         }
 
         if ($action === null && $aiResult['remote_action'] !== null && !$this->isSmallTalkGreeting($message)) {
@@ -412,11 +417,12 @@ final class AgentAutomationService
         }
 
         if ($this->matchesAny($message, [
-            '/^(?:please\s+)?(?:open|go\s+to|navigate\s+to|switch\s+to|take\s+me\s+to|show)\s+(?:the\s+|my\s+)?(chat(?:\s+screen)?|voice(?:\s+(?:mode|orb|assistant))?|home(?:\s+screen)?|welcome(?:\s+screen)?|login(?:\s+page)?|sign\s*in|sign\s*up|register|history|saved\s+(?:tasks|actions)|(?:personal\s+info(?:rmation)?|profile|account\s+info|personal\s+details))$/i',
-            '/^(chat|voice|home|login|sign\s*in|sign\s*up|history|profile|personal\s+info)\s+(?:open\s+pannu|po|kaatu)$/i',
+            '/^(?:please\s+)?(?:open|go\s+to|navigate\s+to|switch\s+to|take\s+me\s+to|show)\s+(?:the\s+|my\s+)?(chat(?:\s+screen)?|voice(?:\s+(?:mode|orb|assistant))?|home(?:\s+screen)?|welcome(?:\s+screen)?|login(?:\s+page)?|sign\s*in|sign\s*up|register|history|saved\s+(?:tasks|actions)|(?:smart\s+(?:health\s+)?schedule|health\s+(?:&|and)?\s*wellness|health\s+schedule|bedtime\s+settings?)|(?:personal\s+info(?:rmation)?|profile|account\s+info|personal\s+details))$/i',
+            '/^(chat|voice|home|login|sign\s*in|sign\s*up|history|profile|personal\s+info|smart\s+schedule|health\s+schedule)\s+(?:open\s+pannu|po|kaatu)$/i',
         ], $m)) {
             $target = strtolower(trim($m[1]));
             $routeInfo = match (true) {
+                str_contains($target, 'schedule') || str_contains($target, 'wellness') || str_contains($target, 'bedtime') => ['route' => '/health-schedule', 'title' => 'Open Smart Schedule'],
                 str_contains($target, 'chat') => ['route' => '/chat', 'title' => 'Open Chat'],
                 str_contains($target, 'voice') => ['route' => '/voice', 'title' => 'Open Voice Mode'],
                 str_contains($target, 'login') || str_contains($target, 'sign in') => ['route' => '/login', 'title' => 'Open Sign In'],
@@ -450,6 +456,10 @@ final class AgentAutomationService
                 'approval_status' => 'approved',
                 'execution_status' => 'succeeded',
             ];
+        }
+
+        if (($healthScheduleAction = $this->parseHealthScheduleIntent($message)) !== null) {
+            return $healthScheduleAction;
         }
 
         if (($alarmAction = $this->parseAlarmIntent($message)) !== null) {
@@ -1373,6 +1383,7 @@ final class AgentAutomationService
                 ? 'You have no saved reminders right now.'
                 : 'Here are your latest saved reminders.',
             'set_alarm' => 'Alarm ready for ' . ($action['subtitle'] ?? 'your selected time') . '. Say Approve to set it.',
+            'health_schedule' => 'Prepared Smart Schedule: ' . ($action['subtitle'] ?? 'Health schedule') . '. Tap Approve to save and activate.',
             'gmeet' => 'Google Meet is ready. Say Approve to open.',
             'gmeet_whatsapp_share' => 'Ready to create a Google Meet link and share it on WhatsApp. Say Approve to run.',
             'open_phone_app' => 'Opening ' . ($action['payload']['target_app'] ?? 'app') . '.',
@@ -2205,8 +2216,239 @@ final class AgentAutomationService
             'list_reminders' => $this->detectAction('show my reminders'),
             'call_phone' => $this->isValidTarget($target) ? $this->detectAction("call {$target}") : null,
             'send_sms' => $this->isValidTarget($target) ? $this->detectAction("send sms to {$target}") : null,
+            'health_schedule', 'create_schedule', 'update_schedule', 'disable_schedule', 'enable_schedule', 'delete_schedule' => $this->buildHealthScheduleActionFromAiJson($jsonString),
             default => null,
         };
+    }
+
+    /**
+     * Parses Smart Health Schedule voice/chat commands (bedtime, sleep lock,
+     * advance notification offset, wake-up, or repeating hydration/health reminders).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function parseHealthScheduleIntent(string $message): ?array
+    {
+        $clean = trim($this->stripEmojis($message));
+        $lower = strtolower($clean);
+
+        // 1. Recurring interval custom health reminders (e.g., "Remind me to drink water every two hours")
+        if (preg_match(
+            '/\b(?:remind\s+me(?:\s+to)?|set\s+(?:a\s+)?reminder(?:\s+to)?)\s+(.+?)\s+every\s+(1|2|3|4|5|6|one|two|three|four|five|six|\d+)\s+hours?\b/i',
+            $clean,
+            $intervalMatch
+        ) === 1) {
+            $task = trim($intervalMatch[1], " \t\n\r\0\x0B.,!?");
+            $wordToNum = ['one' => 1, 'two' => 2, 'three' => 3, 'four' => 4, 'five' => 5, 'six' => 6];
+            $rawHours = strtolower($intervalMatch[2]);
+            $hours = $wordToNum[$rawHours] ?? (int) $rawHours;
+            $hours = max(1, min(12, $hours));
+
+            return $this->makeHealthScheduleAction(
+                title: 'Smart Health Reminder',
+                subtitle: "{$task} (every {$hours} hours)",
+                payload: [
+                    'intent' => 'create_schedule',
+                    'schedule_type' => 'custom',
+                    'name' => ucfirst($task),
+                    'time' => '09:00',
+                    'notification_offset_minutes' => 0,
+                    'repeat' => 'interval',
+                    'interval_hours' => $hours,
+                    'action' => 'none',
+                ]
+            );
+        }
+
+        $mentionsSleepOrLock = preg_match('/\b(bedtime|bed\s*time|sleeping|sleep|thoonga|lock\s+(?:my\s+)?(?:phone|screen)|wake[\s-]*up\s+schedule)\b/i', $lower) === 1;
+        if (!$mentionsSleepOrLock) {
+            return null;
+        }
+
+        // 2. Disable / enable / delete bedtime or health schedule
+        if (preg_match('/\b(disable|turn\s+off|pause|stop|cancel|delete|remove|mute)\b/i', $lower) === 1) {
+            $isDelete = preg_match('/\b(delete|remove)\b/i', $lower) === 1;
+            $type = str_contains($lower, 'wake') ? 'wake_up' : 'bedtime';
+            return $this->makeHealthScheduleAction(
+                title: $isDelete ? 'Remove Health Schedule' : 'Disable Health Schedule',
+                subtitle: $isDelete ? "Delete {$type} schedule" : "Disable {$type} reminders",
+                payload: [
+                    'intent' => $isDelete ? 'delete_schedule' : 'disable_schedule',
+                    'schedule_type' => $type,
+                    'enabled' => false,
+                ]
+            );
+        }
+
+        if (preg_match('/\b(enable|turn\s+on|resume)\b/i', $lower) === 1 &&
+            preg_match('/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i', $lower) !== 1 &&
+            !str_contains($lower, 'lock')
+        ) {
+            $type = str_contains($lower, 'wake') ? 'wake_up' : 'bedtime';
+            return $this->makeHealthScheduleAction(
+                title: 'Enable Health Schedule',
+                subtitle: "Enable {$type} reminders",
+                payload: [
+                    'intent' => 'enable_schedule',
+                    'schedule_type' => $type,
+                    'enabled' => true,
+                ]
+            );
+        }
+
+        // 3. Extract optional time ("to 11 PM", "at 10:30 PM", "23:00")
+        $parsedTime = $this->extract24HourTime($lower);
+
+        // 4. Extract advance notification offset ("10 minutes before", "notify me 15 min before")
+        $offset = null;
+        if (preg_match('/(\d{1,3})\s*(?:min(?:ute)?s?)\s*(?:before|prior|advance|earlier)/i', $lower, $offMatch) === 1) {
+            $offset = max(0, min(120, (int) $offMatch[1]));
+        }
+
+        $wantsLock = preg_match('/\block\s+(?:my\s+)?(?:phone|screen|device)\b/i', $lower) === 1;
+        $isUpdate = preg_match('/\b(change|update|move|shift|modify|notify\s+me)\b/i', $lower) === 1 && !$wantsLock;
+        $type = str_contains($lower, 'wake') ? 'wake_up' : 'bedtime';
+        $repeat = match (true) {
+            str_contains($lower, 'weekday') => 'weekdays',
+            str_contains($lower, 'weekend') => 'weekends',
+            str_contains($lower, 'tonight') || str_contains($lower, 'today') || str_contains($lower, 'once') => 'once',
+            default => 'daily',
+        };
+
+        $payload = [
+            'intent' => $isUpdate ? 'update_schedule' : 'create_schedule',
+            'schedule_type' => $type,
+            'name' => $type === 'wake_up' ? 'Wake-Up Reminder' : 'Bedtime',
+            'repeat' => $repeat,
+            'action' => $wantsLock ? 'lock_screen' : 'none',
+        ];
+        if ($parsedTime !== null) {
+            $payload['time'] = $parsedTime;
+        }
+        if ($offset !== null) {
+            $payload['notification_offset_minutes'] = $offset;
+        } elseif (!$isUpdate) {
+            $payload['notification_offset_minutes'] = 10;
+        }
+
+        $parts = [];
+        $parts[] = $payload['name'];
+        if (isset($payload['time'])) {
+            $parts[] = 'at ' . $payload['time'];
+        }
+        if (isset($payload['notification_offset_minutes'])) {
+            $parts[] = $payload['notification_offset_minutes'] . 'm early reminder';
+        }
+        if ($wantsLock) {
+            $parts[] = 'Lock screen (requires confirmation)';
+        }
+
+        return $this->makeHealthScheduleAction(
+            title: $wantsLock ? 'Smart Bedtime + Screen Lock' : 'Smart Health Schedule',
+            subtitle: implode(' • ', $parts),
+            payload: $payload
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function makeHealthScheduleAction(string $title, string $subtitle, array $payload): array
+    {
+        return [
+            'name' => 'health_schedule',
+            'title' => $title,
+            'subtitle' => $subtitle,
+            'payload' => $payload,
+            'requires_approval' => true,
+            'approval_status' => 'pending',
+            'execution_status' => 'queued',
+        ];
+    }
+
+    /**
+     * Parses untrusted Qwen2.5 structured JSON schedule payloads safely.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function buildHealthScheduleActionFromAiJson(string $jsonString): ?array
+    {
+        try {
+            $data = json_decode($jsonString, true, 16, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+        if (!is_array($data)) {
+            return null;
+        }
+
+        $intent = strtolower(trim((string) ($data['intent'] ?? 'create_schedule')));
+        $allowedIntents = ['create_schedule', 'update_schedule', 'toggle_schedule', 'disable_schedule', 'enable_schedule', 'delete_schedule'];
+        if (!in_array($intent, $allowedIntents, true)) {
+            return null;
+        }
+
+        $type = strtolower(trim((string) ($data['schedule_type'] ?? 'bedtime')));
+        if (!in_array($type, ['bedtime', 'wake_up', 'custom'], true)) {
+            $type = 'custom';
+        }
+
+        $payload = [
+            'intent' => $intent,
+            'schedule_type' => $type,
+            'name' => isset($data['name']) && is_string($data['name']) && trim($data['name']) !== ''
+                ? trim($data['name'])
+                : ($type === 'bedtime' ? 'Bedtime' : ($type === 'wake_up' ? 'Wake-Up Reminder' : 'Health Reminder')),
+            'repeat' => isset($data['repeat']) && is_string($data['repeat']) ? strtolower(trim($data['repeat'])) : 'daily',
+            'action' => isset($data['action']) && is_string($data['action']) && strtolower(trim($data['action'])) === 'lock_screen'
+                ? 'lock_screen'
+                : 'none',
+        ];
+
+        if (isset($data['time']) && is_string($data['time']) && preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', trim($data['time'])) === 1) {
+            $payload['time'] = sprintf('%02d:%02d', ...(array_map('intval', explode(':', trim($data['time'])))));
+        }
+        if (isset($data['notification_offset_minutes']) && is_numeric($data['notification_offset_minutes'])) {
+            $payload['notification_offset_minutes'] = max(0, min(120, (int) $data['notification_offset_minutes']));
+        }
+        if (isset($data['interval_hours']) && is_numeric($data['interval_hours'])) {
+            $payload['interval_hours'] = max(1, min(12, (int) $data['interval_hours']));
+        }
+
+        return $this->makeHealthScheduleAction(
+            title: $payload['action'] === 'lock_screen' ? 'Smart Bedtime + Screen Lock' : 'Smart Health Schedule',
+            subtitle: $payload['name'] . (isset($payload['time']) ? ' • ' . $payload['time'] : ''),
+            payload: $payload
+        );
+    }
+
+    private function extract24HourTime(string $lower): ?string
+    {
+        if (preg_match('/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)\b/i', $lower, $m) === 1) {
+            $h = (int) $m[1];
+            $min = isset($m[2]) && $m[2] !== '' ? (int) $m[2] : 0;
+            $meridiem = str_replace(['.', ' '], '', strtolower($m[3]));
+            if ($h >= 1 && $h <= 12 && $min >= 0 && $min <= 59) {
+                if ($meridiem === 'pm' && $h !== 12) {
+                    $h += 12;
+                } elseif ($meridiem === 'am' && $h === 12) {
+                    $h = 0;
+                }
+                return sprintf('%02d:%02d', $h, $min);
+            }
+        }
+        if (preg_match('/\b([01]?\d|2[0-3]):([0-5]\d)\b/', $lower, $m24) === 1) {
+            return sprintf('%02d:%02d', (int) $m24[1], (int) $m24[2]);
+        }
+        if (preg_match('/\b(\d{1,2})\s*(?:manikku|mani)\b/i', $lower, $mt) === 1) {
+            $h = (int) $mt[1];
+            if ($h >= 1 && $h <= 12 && $h < 12) {
+                $h += 12;
+            }
+            return sprintf('%02d:00', $h % 24);
+        }
+        return null;
     }
 
     /**

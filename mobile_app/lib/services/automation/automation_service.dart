@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../features/health_schedule/providers/health_schedule_provider.dart';
+import '../../features/health_schedule/services/health_schedule_intent_validator.dart';
 import '../api/chat_api_service.dart';
 import '../neo_action_handler.dart';
 import 'phone_automation_service.dart';
@@ -30,20 +32,27 @@ class AutomationExecutionResult {
   final String? navigateRoute;
 }
 
+typedef HealthScheduleIntentExecutor = Future<AutomationExecutionResult> Function(
+  AgentActionModel action,
+  ValidatedScheduleIntent intent,
+);
+
 /// Executes allowlisted URL, search, maps, in-app navigation, dialer, contacts-based
 /// Android calls, alarms, calendar reminders/meetings, Google Meet, cross-app Android
-/// Accessibility automation, SMS, and webhook actions across Chrome Web and Android devices,
-/// syncing state to PHP/MySQL.
+/// Accessibility automation, Smart Health Schedules, SMS, and webhook actions across
+/// Chrome Web and Android devices, syncing state to PHP/MySQL.
 class AutomationService {
   AutomationService(
     this._chatApiService,
     this._actionHandler,
-    this._phoneAutomationService,
-  );
+    this._phoneAutomationService, {
+    this.healthScheduleExecutor,
+  });
 
   final ChatApiService _chatApiService;
   final NeoActionHandler _actionHandler;
   final PhoneAutomationService _phoneAutomationService;
+  final HealthScheduleIntentExecutor? healthScheduleExecutor;
 
   /// Returns true when [actionName] requires an authenticated account
   /// (personal contacts, calls, calendar meetings, reminders, messaging, webhooks).
@@ -148,6 +157,33 @@ class AutomationService {
       case 'alarm':
       case 'set_alarm':
         return _executeAlarmAction(action);
+
+      case 'health_schedule':
+        final ValidatedScheduleIntent? parsed =
+            HealthScheduleIntentValidator.parseAndValidate(action.payload);
+        if (parsed == null) {
+          return const AutomationExecutionResult(
+            executed: false,
+            message:
+                'Schedule parameters from AI could not be validated. Please configure it in Smart Schedule.',
+          );
+        }
+        if (healthScheduleExecutor == null) {
+          return const AutomationExecutionResult(
+            executed: false,
+            message: 'Smart Health Schedule service is unavailable here.',
+          );
+        }
+        final AutomationExecutionResult healthOutcome =
+            await healthScheduleExecutor!(action, parsed);
+        if (action.id != null) {
+          await _chatApiService.updateActionStatus(
+            action.id!,
+            approvalStatus: 'approved',
+            executionStatus: healthOutcome.executed ? 'succeeded' : 'failed',
+          );
+        }
+        return healthOutcome;
 
       case 'call':
       case 'call_phone':
@@ -1148,5 +1184,30 @@ final automationServiceProvider = Provider<AutomationService>(
     ref.watch(chatApiServiceProvider),
     ref.watch(neoActionHandlerProvider),
     ref.watch(phoneAutomationServiceProvider),
+    healthScheduleExecutor: (
+      AgentActionModel _,
+      ValidatedScheduleIntent intent,
+    ) async {
+      final HealthScheduleNotifier notifier =
+          ref.read(healthScheduleProvider.notifier);
+      bool lockConfirmed = false;
+      if (intent.requestsScreenLock) {
+        await notifier.refreshDiagnosticsAndReschedule();
+        final bool isActive =
+            ref.read(healthScheduleProvider).diagnostics.isDeviceAdminActive;
+        lockConfirmed = isActive
+            ? true
+            : await notifier.requestDeviceAdminActivation();
+      }
+      final ({bool applied, String message}) outcome =
+          await notifier.applyValidatedIntent(
+        intent,
+        userConfirmedLock: lockConfirmed,
+      );
+      return AutomationExecutionResult(
+        executed: outcome.applied,
+        message: outcome.message,
+      );
+    },
   ),
 );

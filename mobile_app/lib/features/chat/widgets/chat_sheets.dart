@@ -100,6 +100,7 @@ Future<void> showNeoModelSettingsSheet(
   BuildContext context, {
   required String? selectedModelId,
   required ValueChanged<String?> onSelectModel,
+  VoidCallback? onOpenSmartSchedule,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -222,6 +223,29 @@ Future<void> showNeoModelSettingsSheet(
                 ),
               ),
             ),
+            if (onOpenSmartSchedule != null) ...<Widget>[
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Health & Wellness',
+                  style: textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              _SheetActionTile(
+                icon: Icons.bedtime_outlined,
+                title: 'Smart Schedule',
+                subtitle: 'Bedtime reminders, health routines & optional sleep lock',
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  onOpenSmartSchedule();
+                },
+              ),
+            ],
           ],
         ),
       );

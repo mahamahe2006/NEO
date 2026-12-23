@@ -210,6 +210,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         ref.read(themeModeProvider.notifier).setTheme(
               targetRoute.endsWith('_dark') ? ThemeMode.dark : ThemeMode.light,
             );
+      } else if (targetRoute == AppRoutes.healthSchedule) {
+        context.push(targetRoute);
       } else if (targetRoute != AppRoutes.chat) {
         context.go(targetRoute);
       }
@@ -383,6 +385,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             : 'Switched AI model to ${ref.read(chatProvider).selectedModelLabel}.';
         _showComposerNotice(label);
       },
+      onOpenSmartSchedule: () => context.push(AppRoutes.healthSchedule),
     );
   }
 
