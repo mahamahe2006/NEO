@@ -74,7 +74,8 @@ class NeoActionCard extends StatelessWidget {
     }
     return switch (name) {
       'open_phone_app' => Icons.apps_rounded,
-      'gmeet' || 'gmeet_whatsapp_share' => Icons.video_call_rounded,
+      'gmeet' || 'gmeet_schedule' || 'gmeet_whatsapp_share' =>
+        Icons.video_call_rounded,
       'open_youtube' => Icons.play_circle_outline_rounded,
       'open_maps' => Icons.map_outlined,
       'web_search' => Icons.search_rounded,

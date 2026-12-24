@@ -71,6 +71,7 @@ class AutomationService {
       'reminder',
       'list_reminders',
       'gmeet',
+      'gmeet_schedule',
       'google_meet',
       'gmeet_whatsapp_share',
       'send_sms',
@@ -150,6 +151,9 @@ class AutomationService {
       case 'gmeet':
       case 'google_meet':
         return _executeGoogleMeet(action);
+
+      case 'gmeet_schedule':
+        return _executeGoogleMeetSchedule(action);
 
       case 'gmeet_whatsapp_share':
         return _executeGoogleMeetAndShareWhatsApp(action);
@@ -636,6 +640,86 @@ class AutomationService {
     );
   }
 
+  Future<AutomationExecutionResult> _executeGoogleMeetSchedule(
+    AgentActionModel action,
+  ) async {
+    final Map<String, String> fields = action.automationFields;
+    final ({int startMs, int endMs}) window = _parseCalendarWindow(fields);
+    final String description = (fields['description'] ?? '').trim().isNotEmpty
+        ? fields['description']!.trim()
+        : (fields['notes'] ?? '').trim();
+    final String eventTitle = (fields['title'] ?? '').trim().isNotEmpty
+        ? fields['title']!.trim()
+        : (description.isNotEmpty ? 'Google Meet: $description' : 'Google Meet');
+    final String calendarNotes = description.isNotEmpty
+        ? '$description\n\nGoogle Meet: https://meet.google.com/new'
+        : 'Google Meet: https://meet.google.com/new';
+    final String whenLabel = [
+      if ((fields['date'] ?? '').trim().isNotEmpty) fields['date']!.trim(),
+      if ((fields['time'] ?? '').trim().isNotEmpty) fields['time']!.trim(),
+    ].join(' ');
+
+    if (_phoneAutomationService.isSupportedPlatform) {
+      final bool opened = await _phoneAutomationService.openCalendarEvent(
+        title: eventTitle,
+        description: calendarNotes,
+        beginTimeMs: window.startMs,
+        endTimeMs: window.endMs,
+      );
+      if (opened) {
+        if (action.id != null) {
+          await _chatApiService.updateActionStatus(
+            action.id!,
+            approvalStatus: 'approved',
+            executionStatus: 'succeeded',
+          );
+        }
+        final String summaryWhen = whenLabel.isNotEmpty ? ' for $whenLabel' : '';
+        return AutomationExecutionResult(
+          executed: true,
+          message:
+              'Opened Calendar to schedule "$eventTitle"$summaryWhen with description "$description".',
+        );
+      }
+    }
+
+    // Web/desktop fallback: pre-fill Google Calendar template URL cleanly.
+    final DateTime startUtc =
+        DateTime.fromMillisecondsSinceEpoch(window.startMs).toUtc();
+    final DateTime endUtc =
+        DateTime.fromMillisecondsSinceEpoch(window.endMs).toUtc();
+    String twoDigits(int n) => n.toString().padLeft(2, '0');
+    String gcalTimestamp(DateTime dt) =>
+        '${dt.year}${twoDigits(dt.month)}${twoDigits(dt.day)}T'
+        '${twoDigits(dt.hour)}${twoDigits(dt.minute)}${twoDigits(dt.second)}Z';
+
+    final Uri gcalUri = Uri.https('calendar.google.com', '/calendar/render', <String, String>{
+      'action': 'TEMPLATE',
+      'text': eventTitle,
+      'details': calendarNotes,
+      'dates': '${gcalTimestamp(startUtc)}/${gcalTimestamp(endUtc)}',
+    });
+    final bool launched = await launchUrl(
+      gcalUri,
+      mode: LaunchMode.platformDefault,
+      webOnlyWindowName: '_blank',
+    );
+    if (action.id != null) {
+      await _chatApiService.updateActionStatus(
+        action.id!,
+        approvalStatus: 'approved',
+        executionStatus: launched ? 'succeeded' : 'failed',
+      );
+    }
+    return AutomationExecutionResult(
+      executed: launched,
+      requiresManualLaunch: !launched,
+      message: launched
+          ? 'Opened Google Calendar to schedule "$eventTitle" ($whenLabel).'
+          : 'Unable to open Calendar automatically.',
+    );
+  }
+
   Future<AutomationExecutionResult> _executeGoogleMeetAndShareWhatsApp(
     AgentActionModel action,
   ) async {
@@ -911,8 +995,49 @@ class AutomationService {
     final DateTime now = DateTime.now();
     DateTime baseDate = DateTime(now.year, now.month, now.day);
     final String dateText = (fields['date'] ?? '').trim().toLowerCase();
-    if (dateText.contains('tomorrow')) {
+    if (dateText.contains('day after tomorrow')) {
+      baseDate = baseDate.add(const Duration(days: 2));
+    } else if (dateText.contains('tomorrow') || dateText.contains('naalaiku')) {
       baseDate = baseDate.add(const Duration(days: 1));
+    } else {
+      const Map<String, int> weekdays = <String, int>{
+        'monday': DateTime.monday,
+        'tuesday': DateTime.tuesday,
+        'wednesday': DateTime.wednesday,
+        'thursday': DateTime.thursday,
+        'friday': DateTime.friday,
+        'saturday': DateTime.saturday,
+        'sunday': DateTime.sunday,
+      };
+      bool matchedWeekday = false;
+      for (final MapEntry<String, int> entry in weekdays.entries) {
+        if (dateText.contains(entry.key)) {
+          int delta = (entry.value - baseDate.weekday + 7) % 7;
+          if (delta == 0) delta = 7;
+          baseDate = baseDate.add(Duration(days: delta));
+          matchedWeekday = true;
+          break;
+        }
+      }
+      if (!matchedWeekday) {
+        final RegExpMatch? isoMatch =
+            RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(dateText);
+        final RegExpMatch? dmyMatch =
+            RegExp(r'^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?$')
+                .firstMatch(dateText);
+        if (isoMatch != null) {
+          final int y = int.parse(isoMatch.group(1)!);
+          final int m = int.parse(isoMatch.group(2)!);
+          final int d = int.parse(isoMatch.group(3)!);
+          baseDate = DateTime(y, m, d);
+        } else if (dmyMatch != null) {
+          final int d = int.parse(dmyMatch.group(1)!);
+          final int m = int.parse(dmyMatch.group(2)!);
+          int y = int.tryParse(dmyMatch.group(3) ?? '') ?? now.year;
+          if (y < 100) y += 2000;
+          baseDate = DateTime(y, m, d);
+        }
+      }
     }
 
     int hour = 10;

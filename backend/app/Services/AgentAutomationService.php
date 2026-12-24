@@ -108,6 +108,21 @@ final class AgentAutomationService
         float $temperature = 0.6,
         string $documentContext = ''
     ): array {
+        $effectiveLang = $this->resolveLanguagePreference($message, $preferredLang);
+        if ($documentContext === '') {
+            $gmeetClarification = $this->resolveGmeetScheduleClarification($message, $history, $effectiveLang);
+            if ($gmeetClarification !== null) {
+                return [
+                    'reply' => $gmeetClarification,
+                    'spoken_reply' => $this->toSpokenText($gmeetClarification),
+                    'detected_lang' => $effectiveLang,
+                    'action' => null,
+                    'requires_approval' => false,
+                    'audio_base64' => null,
+                ];
+            }
+        }
+
         $action = $this->detectAction($message, $history);
         $recentReminders = [];
 
@@ -128,8 +143,6 @@ final class AgentAutomationService
         $personalContext = $isExplicitProfileQuery
             ? $profileService->buildPromptContext($userId, $includeDbStats)
             : '';
-
-        $effectiveLang = $this->resolveLanguagePreference($message, $preferredLang);
 
         if ($profileCapture !== null) {
             $aiResult = [
@@ -300,6 +313,21 @@ final class AgentAutomationService
      */
     public function detectAction(string $rawMessage, array $history = []): ?array
     {
+        $gmeetState = $this->analyzeGmeetScheduleConversation($rawMessage, $history);
+        if ($gmeetState !== null) {
+            if (!empty($gmeetState['cancelled']) ||
+                !empty($gmeetState['missing_time']) ||
+                !empty($gmeetState['missing_description'])) {
+                return null;
+            }
+            return $this->buildScheduledGmeetAction(
+                (string) ($gmeetState['date'] ?? 'today'),
+                (string) ($gmeetState['time'] ?? ''),
+                (string) ($gmeetState['description'] ?? ''),
+                (string) ($gmeetState['recipient'] ?? '')
+            );
+        }
+
         $direct = $this->detectActionSingle($rawMessage);
         if ($direct !== null) {
             if (($direct['name'] ?? '') === 'send_sms' &&
@@ -1394,6 +1422,7 @@ final class AgentAutomationService
             'set_alarm' => 'Alarm ready for ' . ($action['subtitle'] ?? 'your selected time') . '. Say Approve to set it.',
             'health_schedule' => 'Prepared Smart Schedule: ' . ($action['subtitle'] ?? 'Health schedule') . '. Tap Approve to save and activate.',
             'gmeet' => 'Google Meet is ready. Say Approve to open.',
+            'gmeet_schedule' => 'Prepared Google Meet schedule (' . ($action['subtitle'] ?? 'Meeting') . '). Tap Approve & Run to schedule.',
             'gmeet_whatsapp_share' => 'Ready to create a Google Meet link and share it on WhatsApp. Say Approve to run.',
             'open_phone_app' => 'Opening ' . ($action['payload']['target_app'] ?? 'app') . '.',
             'share_contact_number' => 'Ready to copy ' . ($action['payload']['source_contact'] ?? 'contact') . ' number and send to ' . ($action['payload']['recipient'] ?? 'recipient') . '. Say Approve to send.',
@@ -1436,6 +1465,26 @@ final class AgentAutomationService
         ?int $userId = null,
         string $documentContext = ''
     ): array {
+        $effectiveLang = $this->resolveLanguagePreference($message, $preferredLang);
+        if ($documentContext === '') {
+            $gmeetClarification = $this->resolveGmeetScheduleClarification($message, $history, $effectiveLang);
+            if ($gmeetClarification !== null) {
+                return [
+                    'direct_turn' => [
+                        'reply' => $gmeetClarification,
+                        'spoken_reply' => $this->toSpokenText($gmeetClarification),
+                        'detected_lang' => $effectiveLang,
+                        'action' => null,
+                        'requires_approval' => false,
+                        'audio_base64' => null,
+                    ],
+                    'prompt_for_model' => $message,
+                    'clean_history' => [],
+                    'effective_lang' => $effectiveLang,
+                ];
+            }
+        }
+
         $action = $this->detectAction($message, $history);
         $recentReminders = [];
 
@@ -1456,8 +1505,6 @@ final class AgentAutomationService
         $personalContext = $isExplicitProfileQuery
             ? $profileService->buildPromptContext($userId, $includeDbStats)
             : '';
-
-        $effectiveLang = $this->resolveLanguagePreference($message, $preferredLang);
 
         $finalizeDirect = function (string $replyText) use ($action, $effectiveLang, $userId, $recentReminders): array {
             $resolvedAction = $action;
@@ -2025,6 +2072,391 @@ final class AgentAutomationService
                 'package_name' => $packageName,
                 'fields' => $fields,
                 'steps' => $steps,
+            ],
+            'requires_approval' => true,
+            'approval_status' => 'pending',
+            'execution_status' => 'queued',
+        ];
+    }
+
+    /**
+     * Checks whether the current message starts or answers a multi-turn Google Meet schedule flow
+     * and returns the clarifying question when time and/or description is still missing.
+     *
+     * @param array<int, array{role: string, content: string}> $history
+     */
+    private function resolveGmeetScheduleClarification(
+        string $message,
+        array $history,
+        string $effectiveLang
+    ): ?string {
+        $state = $this->analyzeGmeetScheduleConversation($message, $history);
+        if ($state === null) {
+            return null;
+        }
+
+        if (!empty($state['cancelled'])) {
+            return match ($effectiveLang) {
+                'ta-IN' => 'சரி, Google Meet schedule செய்வதை ரத்து செய்தேன்.',
+                'tanglish' => 'Okay, Google Meet schedule pannuratha cancel panniten.',
+                default => 'Okay, cancelled scheduling Google Meet.',
+            };
+        }
+
+        $missingTime = !empty($state['missing_time']);
+        $missingDesc = !empty($state['missing_description']);
+        if (!$missingTime && !$missingDesc) {
+            return null;
+        }
+
+        $dateStr = trim((string) ($state['date'] ?? ''));
+        $timeStr = trim((string) ($state['time'] ?? ''));
+        $descStr = trim((string) ($state['description'] ?? ''));
+        $whenLabel = trim(($dateStr !== '' ? "{$dateStr} " : '') . $timeStr);
+
+        if ($missingTime && $missingDesc) {
+            return match ($effectiveLang) {
+                'ta-IN' => 'Google Meet எந்த நேரத்திற்கு schedule செய்ய வேண்டும் (உதா: today 5:00 PM அல்லது tomorrow 10:00 AM), மற்றும் அதன் description என்ன சேர்க்க வேண்டும்?',
+                'tanglish' => 'Google Meet entha time-ku schedule pannanum (e.g., today 5:00 PM / tomorrow 10:00 AM), and description enna podanum?',
+                default => 'What time should I schedule the Google Meet for (e.g., today 5:00 PM or tomorrow 10:00 AM), and what description should I add?',
+            };
+        }
+
+        if ($missingDesc) {
+            return match ($effectiveLang) {
+                'ta-IN' => "சரி, {$whenLabel}-க்கு அமைக்கலாம். இந்த Google Meet-க்கான description என்ன சேர்க்க வேண்டும்?",
+                'tanglish' => "Okay, {$whenLabel}-ku set pannidalam. Intha Google Meet-oda description enna podanum?",
+                default => "Got it — {$whenLabel}. What description should I add for this Google Meet?",
+            };
+        }
+
+        return match ($effectiveLang) {
+            'ta-IN' => "சரி, description \"{$descStr}\" குறித்தேன். எந்த தேதி மற்றும் நேரத்திற்கு Google Meet schedule செய்ய வேண்டும்?",
+            'tanglish' => "Okay, description \"{$descStr}\" note panniten. Entha time-ku Google Meet schedule pannanum?",
+            default => "Got it — description: \"{$descStr}\". What date and time should I schedule this Google Meet for?",
+        };
+    }
+
+    /**
+     * Collects date, time, description, and optional recipient across turns for Google Meet scheduling.
+     *
+     * @param array<int, array{role: string, content: string}> $history
+     * @return array<string, mixed>|null
+     */
+    private function analyzeGmeetScheduleConversation(string $rawMessage, array $history): ?array
+    {
+        $message = $this->normalizeVoiceTranscript($this->stripEmojis($rawMessage));
+        if ($message === '' || $this->isSmallTalkGreeting($message)) {
+            return null;
+        }
+
+        $isDirectScheduleTrigger = $this->isGmeetScheduleTrigger($message);
+        $lastAssistant = '';
+        foreach (array_reverse($history) as $entry) {
+            if (($entry['role'] ?? '') === 'assistant') {
+                $lastAssistant = strtolower(trim((string) ($entry['content'] ?? '')));
+                break;
+            }
+        }
+
+        $inPendingGmeetPrompt = $lastAssistant !== ''
+            && str_contains($lastAssistant, 'google meet')
+            && preg_match('/(?:what\s+(?:date\s+and\s+)?time|entha\s+time|எந்த\s+நேர|what\s+description|description\s+enna|description\s+என்ன|description\s+should)/iu', $lastAssistant) === 1;
+
+        if (!$isDirectScheduleTrigger && !$inPendingGmeetPrompt) {
+            return null;
+        }
+
+        if ($inPendingGmeetPrompt && !$isDirectScheduleTrigger) {
+            if (preg_match('/^(?:cancel|stop|never\s*mind|no|abort|vendam|வேண்டாம்)$/i', $message) === 1) {
+                return ['cancelled' => true];
+            }
+            // Release flow cleanly if user switches to a completely unrelated device command.
+            $otherDirect = $this->detectActionSingle($message);
+            if ($otherDirect !== null && !in_array($otherDirect['name'] ?? '', ['gmeet', 'gmeet_schedule', 'PHONE_APP_AUTOMATION'], true)) {
+                return null;
+            }
+        }
+
+        $relevantUserTurns = [];
+        if ($isDirectScheduleTrigger) {
+            $relevantUserTurns = [$message];
+        } else {
+            // Walk backward from recent history until we hit the originating "schedule google meet" turn.
+            $collectedReverse = [$message];
+            $foundOrigin = false;
+            for ($i = count($history) - 1; $i >= 0; $i--) {
+                $entry = $history[$i];
+                if (($entry['role'] ?? '') !== 'user') {
+                    continue;
+                }
+                $turnText = $this->normalizeVoiceTranscript($this->stripEmojis((string) ($entry['content'] ?? '')));
+                if ($turnText === '') {
+                    continue;
+                }
+                $collectedReverse[] = $turnText;
+                if ($this->isGmeetScheduleTrigger($turnText)) {
+                    $foundOrigin = true;
+                    break;
+                }
+                if (count($collectedReverse) >= 5) {
+                    break;
+                }
+            }
+            if (!$foundOrigin) {
+                return null;
+            }
+            $relevantUserTurns = array_reverse($collectedReverse);
+        }
+
+        $date = '';
+        $time = '';
+        $description = '';
+        $recipient = '';
+
+        $expectedField = '';
+        if ($inPendingGmeetPrompt) {
+            $askedTime = preg_match('/(?:what\s+(?:date\s+and\s+)?time|entha\s+time|எந்த\s+நேர)/iu', $lastAssistant) === 1;
+            $askedDesc = preg_match('/(?:what\s+description|description\s+enna|description\s+என்ன|description\s+should)/iu', $lastAssistant) === 1;
+            if ($askedTime && !$askedDesc) {
+                $expectedField = 'time';
+            } elseif ($askedDesc && !$askedTime) {
+                $expectedField = 'description';
+            }
+        }
+
+        $lastIndex = count($relevantUserTurns) - 1;
+        foreach ($relevantUserTurns as $idx => $turnText) {
+            $isOriginTurn = $idx === 0 && $this->isGmeetScheduleTrigger($turnText);
+            $allowBareTime = ($idx === $lastIndex && $expectedField === 'time');
+            $allowImplicitDesc = !$isOriginTurn;
+
+            $parsed = $this->extractGmeetTurnFields(
+                $turnText,
+                allowBareTime: $allowBareTime,
+                allowImplicitDescription: $allowImplicitDesc
+            );
+            if ($parsed['date'] !== '') {
+                $date = $parsed['date'];
+            }
+            if ($parsed['time'] !== '') {
+                $time = $parsed['time'];
+            }
+            if ($parsed['description'] !== '') {
+                $description = $parsed['description'];
+            }
+            if ($parsed['recipient'] !== '') {
+                $recipient = $parsed['recipient'];
+            }
+        }
+
+        if ($time !== '' && $date === '') {
+            $date = 'today';
+        }
+
+        return [
+            'cancelled' => false,
+            'date' => $date,
+            'time' => $time,
+            'description' => $description,
+            'recipient' => $recipient,
+            'missing_time' => $time === '',
+            'missing_description' => $description === '',
+        ];
+    }
+
+    private function isGmeetScheduleTrigger(string $message): bool
+    {
+        if (preg_match('/https?:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}/i', $message) === 1) {
+            return false;
+        }
+        return preg_match('/\b(?:schedule|book|plan|fix|arrange|set(?:\s+up)?)\b.*\b(?:google\s+meet|gmeet)\b/i', $message) === 1
+            || preg_match('/\b(?:google\s+meet|gmeet)\b.*\b(?:schedule(?:\s+pannu)?|book|plan|fix|arrange)\b/i', $message) === 1;
+    }
+
+    /**
+     * Extracts date, time, description, and optional WhatsApp recipient from a single turn.
+     *
+     * @return array{date: string, time: string, description: string, recipient: string}
+     */
+    private function extractGmeetTurnFields(
+        string $text,
+        bool $allowBareTime = false,
+        bool $allowImplicitDescription = false
+    ): array {
+        $date = '';
+        $time = '';
+        $description = '';
+        $recipient = '';
+
+        $working = trim($text);
+
+        if (preg_match('/\b(?:whatsapp|send|sent|share)\b.*?\b(?:to|with)\s+([a-z0-9+.\s_-]{2,35})$/i', $working, $recMatch) === 1) {
+            $candRec = trim(preg_replace('/\b(?:on\s+whatsapp|in\s+whatsapp|whatsapp)\b/i', '', $recMatch[1]) ?? $recMatch[1], " \t\n\r\0\x0B.,!?");
+            if (strlen($candRec) >= 2) {
+                $recipient = $candRec;
+            }
+        }
+
+        // Extract explicit description field first if labelled (e.g. "description Project Demo")
+        if (preg_match('/\b(?:description|desc|topic|agenda|subject|title|notes?)\s*(?:is|=|:|-)?\s*(.+)$/i', $working, $dm) === 1) {
+            $rawDesc = trim($dm[1], " \t\n\r\0\x0B\"'");
+            $working = trim(substr($working, 0, strlen($working) - strlen($dm[0])));
+            // Strip any date/time accidentally trailed at the start or end of labelled description
+            $cleanedDesc = $this->stripDateAndTimeTokens($rawDesc, allowBareTime: false);
+            if ($cleanedDesc !== '') {
+                $description = $cleanedDesc;
+            }
+            // Still scan $dm[1] in case date/time were embedded alongside description
+            $date = $this->extractDateToken($rawDesc);
+            $time = $this->extractTimeToken($rawDesc, allowBareHour: false);
+        } elseif (preg_match('/\b(?:about|regarding)\s+(.+)$/i', $working, $am) === 1) {
+            $rawDesc = trim($am[1], " \t\n\r\0\x0B\"'");
+            $cleanedDesc = $this->stripDateAndTimeTokens($rawDesc, allowBareTime: false);
+            if ($cleanedDesc !== '' && strlen($cleanedDesc) >= 2) {
+                $description = $cleanedDesc;
+            }
+        }
+
+        if ($date === '') {
+            $date = $this->extractDateToken($working);
+        }
+        if ($time === '') {
+            $time = $this->extractTimeToken($working, allowBareHour: $allowBareTime);
+        }
+
+        if ($description === '' && $allowImplicitDescription) {
+            $remainder = $this->stripDateAndTimeTokens($working, allowBareTime: $allowBareTime);
+            $remainder = preg_replace('/^(?:it\s+is|its|it\'s|for|about|on|at|meeting\s+is)\s+/i', '', $remainder) ?? $remainder;
+            $remainder = trim($remainder, " \t\n\r\0\x0B.,;:-'\"");
+            if ($remainder !== '' &&
+                strlen($remainder) >= 2 &&
+                preg_match('/^(?:ok|okay|yes|yeah|sure|am|pm|today|tomorrow|inniku|naalaiku)$/i', $remainder) !== 1) {
+                $description = $remainder;
+            }
+        }
+
+        return [
+            'date' => $date,
+            'time' => $time,
+            'description' => $description,
+            'recipient' => $recipient,
+        ];
+    }
+
+    private function extractDateToken(string $text): string
+    {
+        if (preg_match('/\b(day\s+after\s+tomorrow)\b/i', $text) === 1) {
+            return 'day after tomorrow';
+        }
+        if (preg_match('/\b(tomorrow|naalaiku)\b/i', $text) === 1) {
+            return 'tomorrow';
+        }
+        if (preg_match('/\b(today|inniku)\b/i', $text) === 1) {
+            return 'today';
+        }
+        if (preg_match('/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i', $text, $wm) === 1) {
+            return strtolower($wm[1]);
+        }
+        if (preg_match('/\b(\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2}(?:[\/-]\d{2,4})?)\b/', $text, $dm) === 1) {
+            return $dm[1];
+        }
+        return '';
+    }
+
+    private function extractTimeToken(string $text, bool $allowBareHour = false): string
+    {
+        if (preg_match('/\b(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)\b/i', $text, $m) === 1) {
+            $hour = max(1, min(12, (int) $m[1]));
+            $min = isset($m[2]) && $m[2] !== '' ? str_pad((string) min(59, (int) $m[2]), 2, '0', STR_PAD_LEFT) : '00';
+            $meridiem = str_contains(strtolower($m[3]), 'p') ? 'PM' : 'AM';
+            return "{$hour}:{$min} {$meridiem}";
+        }
+        if (preg_match('/\b(morning|afternoon|evening|night)\s+(\d{1,2})(?:[:.](\d{2}))?\b/i', $text, $m) === 1) {
+            $period = strtolower($m[1]);
+            $hour = max(1, min(12, (int) $m[2]));
+            $min = isset($m[3]) && $m[3] !== '' ? str_pad((string) min(59, (int) $m[3]), 2, '0', STR_PAD_LEFT) : '00';
+            $meridiem = ($period === 'morning' && $hour !== 12) ? 'AM' : 'PM';
+            return "{$hour}:{$min} {$meridiem}";
+        }
+        if (preg_match('/\b([01]?\d|2[0-3]):([0-5]\d)\b/', $text, $m) === 1) {
+            $h24 = (int) $m[1];
+            $min = $m[2];
+            $meridiem = $h24 >= 12 ? 'PM' : 'AM';
+            $h12 = $h24 % 12;
+            if ($h12 === 0) {
+                $h12 = 12;
+            }
+            return "{$h12}:{$min} {$meridiem}";
+        }
+        if (preg_match('/\b(?:at\s+)(\d{1,2})(?:\s*o\'?clock)?\b/i', $text, $m) === 1 ||
+            preg_match('/\b(\d{1,2})\s*o\'?clock\b/i', $text, $m) === 1 ||
+            ($allowBareHour && preg_match('/^\s*(\d{1,2})\s*$/', $text, $m) === 1)) {
+            $h = (int) $m[1];
+            if ($h >= 0 && $h <= 23) {
+                $meridiem = ($h >= 8 && $h <= 11) ? 'AM' : 'PM';
+                $h12 = $h % 12;
+                if ($h12 === 0) {
+                    $h12 = 12;
+                }
+                return "{$h12}:00 {$meridiem}";
+            }
+        }
+        return '';
+    }
+
+    private function stripDateAndTimeTokens(string $text, bool $allowBareTime = false): string
+    {
+        $patterns = [
+            '/\bday\s+after\s+tomorrow\b/i',
+            '/\b(?:today|inniku|tomorrow|naalaiku)\b/i',
+            '/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i',
+            '/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2}(?:[\/-]\d{2,4})?)\b/',
+            '/\b\d{1,2}(?:[:.]\d{2})?\s*(?:a\.?\s*m\.?|p\.?\s*m\.?)\b/i',
+            '/\b(?:morning|afternoon|evening|night)\s+\d{1,2}(?:[:.]\d{2})?\b/i',
+            '/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/',
+            '/\bat\s+\d{1,2}(?:\s*o\'?clock)?\b/i',
+            '/\b\d{1,2}\s*o\'?clock\b/i',
+        ];
+        if ($allowBareTime) {
+            $patterns[] = '/^\s*\d{1,2}\s*$/';
+        }
+        $stripped = preg_replace($patterns, ' ', $text) ?? $text;
+        $stripped = preg_replace('/\b(?:on|at|for|and)\b(?=\s*(?:[,.;-]|$))/i', ' ', $stripped) ?? $stripped;
+        $stripped = preg_replace('/\s+/', ' ', $stripped) ?? $stripped;
+        return trim($stripped, " \t\n\r\0\x0B.,;:-'\"");
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildScheduledGmeetAction(
+        string $date,
+        string $time,
+        string $description,
+        string $recipient = ''
+    ): array {
+        $resolvedDate = $date !== '' ? $date : 'today';
+        $subtitleParts = array_filter([$description, $resolvedDate, $time]);
+        $fields = array_filter([
+            'title' => "Google Meet: {$description}",
+            'date' => $resolvedDate,
+            'time' => $time,
+            'description' => $description,
+            'notes' => "{$description}\nGoogle Meet: https://meet.google.com/new",
+        ], static fn (string $v): bool => $v !== '');
+
+        return [
+            'name' => 'gmeet_schedule',
+            'title' => 'Schedule Google Meet',
+            'subtitle' => implode(' • ', $subtitleParts),
+            'payload' => [
+                'type' => 'gmeet_schedule',
+                'target_app' => 'calendar',
+                'package_name' => $this->resolveAndroidPackage('calendar'),
+                'url' => 'https://meet.google.com/new',
+                'recipient' => $recipient,
+                'fields' => $fields,
             ],
             'requires_approval' => true,
             'approval_status' => 'pending',
